@@ -84,6 +84,16 @@ class AnalysisCacheStore(
         )
     }
 
+    fun saveWatchedMatches(keys: Set<String>) {
+        prefs.edit()
+            .putStringSet("watched_match_keys_v1", keys.toSet())
+            .apply()
+    }
+
+    fun loadWatchedMatches(): Set<String> {
+        return prefs.getStringSet("watched_match_keys_v1", emptySet()).orEmpty().toSet()
+    }
+
     suspend fun saveLatestAnalysis(result: GroundedFetchResult) {
         val json = serializeFetchResult(result)
         val entity = CachedAnalysisEntity(

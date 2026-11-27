@@ -86,6 +86,7 @@ fun QuantMatrixTab(
     onCalibrateMatchAi: (SportMode, String) -> Unit = { _, _ -> },
     onToggleLiveAutoRefresh: () -> Unit = {},
     onPulseLiveNow: () -> Unit = {},
+    onToggleWatchMatch: (SportMode, String, String) -> Unit = { _, _, _ -> },
     onNavigateToAnalyze: () -> Unit
 ) {
     if (uiState.sportMode == SportMode.BASKETBALL) {
@@ -97,6 +98,7 @@ fun QuantMatrixTab(
             onCalibrateMatchAi = { matchId -> onCalibrateMatchAi(SportMode.BASKETBALL, matchId) },
             onToggleLiveAutoRefresh = onToggleLiveAutoRefresh,
             onPulseLiveNow = onPulseLiveNow,
+            onToggleWatchMatch = onToggleWatchMatch,
             onNavigateToAnalyze = onNavigateToAnalyze
         )
         return
@@ -110,6 +112,7 @@ fun QuantMatrixTab(
             onCalibrateMatchAi = { matchId -> onCalibrateMatchAi(SportMode.TENNIS, matchId) },
             onToggleLiveAutoRefresh = onToggleLiveAutoRefresh,
             onPulseLiveNow = onPulseLiveNow,
+            onToggleWatchMatch = onToggleWatchMatch,
             onNavigateToAnalyze = onNavigateToAnalyze
         )
         return
@@ -264,6 +267,21 @@ fun QuantMatrixTab(
             }
         }
 
+        item(key = "match_watch_pill_${selectedMatch.rawMatch.id}") {
+            val isWatched = ProTipsterEngine.watchKey(SportMode.FOOTBALL, selectedMatch.rawMatch.id) in uiState.watchedMatchKeys
+            WatchMatchActionPill(
+                isWatched = isWatched,
+                onClick = {
+                    onToggleWatchMatch(
+                        SportMode.FOOTBALL,
+                        selectedMatch.rawMatch.id,
+                        "${selectedMatch.rawMatch.equipaCasa} vs ${selectedMatch.rawMatch.equipaFora}"
+                    )
+                },
+                testTag = "football_matrix_watch_pill"
+            )
+        }
+
         item(key = "match_intel_${selectedMatch.rawMatch.id}") {
             MatchIntelCard(match = selectedMatch)
         }
@@ -292,6 +310,11 @@ fun QuantMatrixTab(
                     halfProfile = proTriple.first,
                     liveTelemetry = proTriple.second,
                     rawMatch = selectedMatch.rawMatch
+                )
+                FootballBookieLineCheckerCard(
+                    analysis = selectedMatch,
+                    halfProfile = proTriple.first,
+                    live = proTriple.second
                 )
             }
         }

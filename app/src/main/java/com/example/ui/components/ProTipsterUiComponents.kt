@@ -878,19 +878,19 @@ fun LiveBasketballPulseCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HalfKpiPill(
-                    label = "Total Proj. Live",
+                    label = "Proj. Live",
                     value = String.format(Locale.US, "%.1f pts", liveTelemetry.liveProjectedTotal),
                     accent = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
                 )
                 HalfKpiPill(
-                    label = "Seguro Live (−1σ)",
+                    label = "Seguro −1σ",
                     value = "Mais ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver1SdLine)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 HalfKpiPill(
-                    label = "Ultra Live (−1.5σ)",
+                    label = "Ultra −1.5σ",
                     value = "Mais ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver15SdLine)}",
                     accent = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)

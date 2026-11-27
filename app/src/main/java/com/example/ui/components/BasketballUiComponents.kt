@@ -461,6 +461,7 @@ fun BasketballMatrixContent(
     onCalibrateMatchAi: (String) -> Unit = {},
     onToggleLiveAutoRefresh: () -> Unit = {},
     onPulseLiveNow: () -> Unit = {},
+    onToggleWatchMatch: (SportMode, String, String) -> Unit = { _, _, _ -> },
     onNavigateToAnalyze: () -> Unit
 ) {
     val successState = uiState.basketballState as? BasketballUiState.Success
@@ -655,6 +656,21 @@ fun BasketballMatrixContent(
             }
         }
 
+        item(key = "basket_watch_pill_${selectedMatch.rawMatch.id}") {
+            val isWatched = com.example.quant.ProTipsterEngine.watchKey(SportMode.BASKETBALL, selectedMatch.rawMatch.id) in uiState.watchedMatchKeys
+            WatchMatchActionPill(
+                isWatched = isWatched,
+                onClick = {
+                    onToggleWatchMatch(
+                        SportMode.BASKETBALL,
+                        selectedMatch.rawMatch.id,
+                        "${selectedMatch.rawMatch.equipaCasa} vs ${selectedMatch.rawMatch.equipaFora}"
+                    )
+                },
+                testTag = "basket_matrix_watch_pill"
+            )
+        }
+
         item(key = "basket_intel_${selectedMatch.rawMatch.id}") {
             BasketballIntelCard(match = selectedMatch)
         }
@@ -683,6 +699,10 @@ fun BasketballMatrixContent(
                     insight = proPair.second,
                     bankrollAmount = uiState.budgetAmount,
                     stakeMode = uiState.stakeMode
+                )
+                BasketballBookieLineCheckerCard(
+                    analysis = selectedMatch,
+                    live = proPair.first
                 )
             }
         }

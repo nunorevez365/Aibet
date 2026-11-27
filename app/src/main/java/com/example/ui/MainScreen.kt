@@ -1,11 +1,16 @@
 package com.example.ui
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -54,10 +59,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.quant.ProTipsterEngine
+import com.example.quant.SportMode
 import com.example.ui.components.BoletinsTab
 import com.example.ui.components.HistoryRoiTab
 import com.example.ui.components.HourlyScheduleTab
 import com.example.ui.components.QuantMatrixTab
+import com.example.ui.components.RadarInstantAlertBanner
 import com.example.ui.theme.DeepSlateNavy
 import com.example.ui.theme.ObsidianVoid
 import kotlinx.coroutines.delay
@@ -97,7 +105,11 @@ private val QUANT_TABS = listOf(
 )
 
 @Composable
-fun MainScreen(viewModel: BetViewModel) {
+fun MainScreen(
+    viewModel: BetViewModel,
+    pendingAlertDeepLink: Pair<SportMode, String>? = null,
+    onConsumeAlertDeepLink: () -> Unit = {}
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val savedSlips by viewModel.savedSlips.collectAsStateWithLifecycle()
     val roiSummary by viewModel.roiSummary.collectAsStateWithLifecycle()
@@ -105,17 +117,43 @@ fun MainScreen(viewModel: BetViewModel) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Permission granted or gracefully falls back to in-app alert banner */ }
+
+    val handleToggleWatch: (SportMode, String, String) -> Unit = { sport, matchId, label ->
+        val key = ProTipsterEngine.watchKey(sport, matchId)
+        val willAdd = key !in uiState.watchedMatchKeys
+        if (willAdd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        viewModel.toggleWatchMatch(sport, matchId, label)
+    }
+
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
 
-    // Agile 20-second real-time scoreboard auto-refresh while viewing Todos (tab 1) or Matriz Quant (tab 2)
-    LaunchedEffect(uiState.liveAutoRefreshEnabled, selectedTab) {
-        if (uiState.liveAutoRefreshEnabled && (selectedTab == 1 || selectedTab == 2)) {
+    // Handle tapping an Android Radar notification: open that exact match directly in Matriz Quant
+    LaunchedEffect(pendingAlertDeepLink) {
+        val target = pendingAlertDeepLink ?: return@LaunchedEffect
+        viewModel.openMatchByIdFromHourly(target.first, target.second)
+        selectedTab = 2
+        viewModel.dismissLatestRadarAlert()
+        onConsumeAlertDeepLink()
+    }
+
+    // Agile real-time Radar loop:
+    // - 15s across ALL tabs whenever the user has watched (marked) matches
+    // - 20s on Todos (tab 1) and Matriz Quant (tab 2)
+    val hasWatched = uiState.watchedMatchKeys.isNotEmpty()
+    LaunchedEffect(uiState.liveAutoRefreshEnabled, selectedTab, hasWatched) {
+        if (uiState.liveAutoRefreshEnabled && (hasWatched || selectedTab == 1 || selectedTab == 2)) {
+            val intervalMs = if (hasWatched) 15_000L else 20_000L
             while (true) {
-                delay(20_000L)
+                delay(intervalMs)
                 viewModel.pulseLiveNow(silent = true)
             }
         }
@@ -250,15 +288,28 @@ fun MainScreen(viewModel: BetViewModel) {
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .widthIn(max = 840.dp)
                     ) {
+                        uiState.latestTriggeredAlert?.let { alertSignal ->
+                            RadarInstantAlertBanner(
+                                signal = alertSignal,
+                                onOpenSignal = {
+                                    viewModel.openMatchByIdFromHourly(alertSignal.sport, alertSignal.matchId)
+                                    viewModel.dismissLatestRadarAlert()
+                                    selectedTab = 2
+                                },
+                                onDismiss = viewModel::dismissLatestRadarAlert
+                            )
+                        }
+
                         Crossfade(
                             targetState = selectedTab,
                             animationSpec = tween(220),
-                            label = "quant_tab_transition"
+                            label = "quant_tab_transition",
+                            modifier = Modifier.weight(1f)
                         ) { tabIndex ->
                             when (tabIndex) {
                                 0 -> BoletinsTab(
@@ -304,7 +355,8 @@ fun MainScreen(viewModel: BetViewModel) {
                                         selectedTab = 2
                                     },
                                     onToggleLiveAutoRefresh = viewModel::toggleLiveAutoRefresh,
-                                    onPulseLiveNow = { viewModel.pulseLiveNow(silent = false) }
+                                    onPulseLiveNow = { viewModel.pulseLiveNow(silent = false) },
+                                    onToggleWatchMatch = handleToggleWatch
                                 )
                                 2 -> QuantMatrixTab(
                                     uiState = uiState,
@@ -319,6 +371,7 @@ fun MainScreen(viewModel: BetViewModel) {
                                     onCalibrateMatchAi = viewModel::calibrateSingleMatchWithAi,
                                     onToggleLiveAutoRefresh = viewModel::toggleLiveAutoRefresh,
                                     onPulseLiveNow = { viewModel.pulseLiveNow(silent = false) },
+                                    onToggleWatchMatch = handleToggleWatch,
                                     onNavigateToAnalyze = { selectedTab = 0 }
                                 )
                                 else -> HistoryRoiTab(

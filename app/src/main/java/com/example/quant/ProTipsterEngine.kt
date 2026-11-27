@@ -17,12 +17,66 @@ enum class SharpGrade(val badge: String, val label: String) {
 }
 
 enum class EntryTiming(val badge: String) {
-    LIVE_HOT("SINAL LIVE QUENTE"),
+    LIVE_HOT("LIVE QUENTE"),
     ENTER_PRE("ENTRAR PRÉ"),
-    WAIT_LIVE_15("ESPERAR LIVE 15'–20'"),
-    WAIT_Q1_DIP("ESPERAR QUEBRA LIVE"),
-    PASS_TRAP("PASSAR / EVITAR")
+    WAIT_LIVE_15("ESPERAR 15'"),
+    WAIT_Q1_DIP("QUEBRA LIVE"),
+    PASS_TRAP("EVITAR")
 }
+
+enum class BookieLineVerdict(val label: String) {
+    BET_OVER("APOSTAR MAIS"),
+    BET_UNDER("APOSTAR MENOS"),
+    BOOKIE_TRAP("ARMADILHA 50/50 — EVITAR")
+}
+
+enum class FootballLineScope(val label: String) {
+    FULL_MATCH("Jogo Todo"),
+    FIRST_HALF("1.ª Parte"),
+    SECOND_HALF("2.ª Parte")
+}
+
+data class BookieLineEvaluation(
+    val line: Double,
+    val probOver: Double,
+    val probUnder: Double,
+    val fairOddOver: Double,
+    val fairOddUnder: Double,
+    val verdict: BookieLineVerdict,
+    val verdictTitle: String,
+    val verdictDetail: String,
+    val bestSideLabel: String,
+    val bestSideProb: Double,
+    val bestSideFairOdd: Double,
+    val edgeAtProvidedOdd: Double?
+)
+
+enum class RadarSignalType(val badge: String) {
+    LIVE_GOAL_WINDOW("LIVE QUENTE"),
+    LIVE_PACE_WINDOW("RITMO LIVE"),
+    LIVE_TENNIS_EDGE("MARKOV LIVE"),
+    PRE_LIVE_ELITE("PRÉ-LIVE TOP"),
+    PRE_STARTING_SOON("ARRANCA JÁ")
+}
+
+data class RadarSignal(
+    val alertKey: String,
+    val watchKey: String,
+    val sport: SportMode,
+    val matchId: String,
+    val matchTitle: String,
+    val competition: String,
+    val isLive: Boolean,
+    val isWatched: Boolean,
+    val signalType: RadarSignalType,
+    val grade: SharpGrade,
+    val betclicActionLabel: String,
+    val probability: Double,
+    val fairOdd: Double,
+    val urgencyScore: Double,
+    val liveScoreOrTime: String,
+    val summary: String
+)
 
 data class HalfTimeProfile(
     val lambda1HHome: Double,
@@ -805,6 +859,565 @@ object ProTipsterEngine {
             (bankroll * 0.02).coerceAtLeast(0.50)
         }
         return round2((unitSize * units).coerceAtMost(bankroll * 0.25))
+    }
+
+    /**
+     * Evaluates ANY real-world Basketball Total Points line currently offered by Betclic
+     * (both Over AND Under) using live pace + shrinking σ when live, or pre-game μ & σ.
+     * Exposes 50/50 bookmaker trap lines and highlights when UNDER is the real edge.
+     */
+    fun evaluateBasketballCustomLine(
+        analysis: BasketballMatchAnalysis,
+        live: LiveBasketballTelemetry,
+        targetLine: Double,
+        betclicOddOver: Double? = null,
+        betclicOddUnder: Double? = null
+    ): BookieLineEvaluation {
+        val currentPts = if (live.isLive) (live.homePts + live.awayPts).toDouble() else 0.0
+        val mean = if (live.isLive) live.liveProjectedTotal else analysis.projectedCombinedTotal
+        val sigma = (if (live.isLive) live.liveRemainingStdDev else analysis.totalStdDev).coerceAtLeast(3.0)
+
+        val probOver = when {
+            live.isLive && currentPts > targetLine -> 0.99
+            else -> (1.0 - normalCdf((targetLine - mean) / sigma)).coerceIn(0.02, 0.98)
+        }
+        val probUnder = (1.0 - probOver).coerceIn(0.02, 0.98)
+        return buildBookieVerdict(
+            line = targetLine,
+            unitSuffix = "pts",
+            probOver = probOver,
+            probUnder = probUnder,
+            betclicOddOver = betclicOddOver,
+            betclicOddUnder = betclicOddUnder,
+            contextHint = if (live.isLive) {
+                "Projeção Live ${fmt1(mean)} pts (σ restante ${fmt1(sigma)})"
+            } else {
+                "Projeção Pré ${fmt1(mean)} pts (σ=${fmt1(sigma)})"
+            }
+        )
+    }
+
+    /**
+     * Realistic Betclic ladder around the current live/pre projected total (-6 to +6 pts in 2-pt steps)
+     * so the user immediately sees which actually-available Betclic Over OR Under line has high probability.
+     */
+    fun buildBasketballBookieLadder(
+        analysis: BasketballMatchAnalysis,
+        live: LiveBasketballTelemetry
+    ): List<BookieLineEvaluation> {
+        val center = BasketballQuantEngine.roundHalf(
+            if (live.isLive) live.liveProjectedTotal else analysis.projectedCombinedTotal
+        )
+        val offsets = listOf(-6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0)
+        return offsets
+            .map { BasketballQuantEngine.roundHalf((center + it).coerceAtLeast(10.5)) }
+            .distinct()
+            .map { line -> evaluateBasketballCustomLine(analysis, live, line) }
+    }
+
+    /**
+     * Evaluates ANY real-world Football Goals line currently open on Betclic
+     * (Full Match, 1st Half, or 2nd Half), accounting for live score and remaining time.
+     */
+    fun evaluateFootballGoalLine(
+        analysis: MatchQuantAnalysis,
+        halfProfile: HalfTimeProfile,
+        live: LiveFootballTelemetry,
+        targetLine: Double,
+        scope: FootballLineScope,
+        betclicOddOver: Double? = null,
+        betclicOddUnder: Double? = null
+    ): BookieLineEvaluation {
+        val currentGoalsForScope: Int
+        val remainingLambda: Double
+
+        if (!live.isLive) {
+            currentGoalsForScope = 0
+            remainingLambda = when (scope) {
+                FootballLineScope.FULL_MATCH -> analysis.adjustedLambdaHome + analysis.adjustedLambdaAway
+                FootballLineScope.FIRST_HALF -> halfProfile.lambda1HHome + halfProfile.lambda1HAway
+                FootballLineScope.SECOND_HALF -> halfProfile.lambda2HHome + halfProfile.lambda2HAway
+            }
+        } else {
+            val totalNow = live.homeGoals + live.awayGoals
+            val rem1HFrac = if (live.isFirstHalf) ((46 - live.minute).coerceIn(1, 45) / 45.0) else 0.0
+            val rem2HFrac = when {
+                live.isFirstHalf || live.isHalfTime -> 1.0
+                else -> ((93 - live.minute).coerceIn(1, 48) / 48.0)
+            }
+            val l1 = halfProfile.lambda1HHome + halfProfile.lambda1HAway
+            val l2 = halfProfile.lambda2HHome + halfProfile.lambda2HAway
+
+            when (scope) {
+                FootballLineScope.FULL_MATCH -> {
+                    currentGoalsForScope = totalNow
+                    remainingLambda = l1 * rem1HFrac + l2 * rem2HFrac
+                }
+                FootballLineScope.FIRST_HALF -> {
+                    currentGoalsForScope = if (live.isFirstHalf || live.isHalfTime) totalNow else totalNow
+                    remainingLambda = l1 * rem1HFrac
+                }
+                FootballLineScope.SECOND_HALF -> {
+                    currentGoalsForScope = if (live.isFirstHalf || live.isHalfTime) 0 else 0
+                    remainingLambda = l2 * rem2HFrac
+                }
+            }
+        }
+
+        val goalsNeededForOver = kotlin.math.floor(targetLine).toInt() + 1 - currentGoalsForScope
+        val probOver = when {
+            goalsNeededForOver <= 0 -> 0.99
+            remainingLambda <= 0.01 -> 0.02
+            else -> {
+                val vec = poissonVec(remainingLambda, 10)
+                var p = 0.0
+                for (k in goalsNeededForOver..10) p += vec[k]
+                p.coerceIn(0.02, 0.98)
+            }
+        }
+        val probUnder = (1.0 - probOver).coerceIn(0.02, 0.98)
+        val scopeLabel = if (live.isLive) "${scope.label} (${live.periodLabel})" else scope.label
+        return buildBookieVerdict(
+            line = targetLine,
+            unitSuffix = "golos",
+            probOver = probOver,
+            probUnder = probUnder,
+            betclicOddOver = betclicOddOver,
+            betclicOddUnder = betclicOddUnder,
+            contextHint = "$scopeLabel • xG restante: ${fmt2(remainingLambda)}"
+        )
+    }
+
+    /**
+     * Evaluates ANY real-world Tennis Total Games line currently offered by Betclic.
+     */
+    fun evaluateTennisGamesLine(
+        analysis: TennisMatchAnalysis,
+        targetGamesLine: Double,
+        betclicOddOver: Double? = null,
+        betclicOddUnder: Double? = null
+    ): BookieLineEvaluation {
+        val mean = analysis.expectedTotalGames
+        val sigma = if (analysis.rawMatch.bestOfSets >= 5) 5.8 else 3.9
+        val probOver = (1.0 - normalCdf((targetGamesLine - mean) / sigma)).coerceIn(0.02, 0.98)
+        val probUnder = (1.0 - probOver).coerceIn(0.02, 0.98)
+        return buildBookieVerdict(
+            line = targetGamesLine,
+            unitSuffix = "jogos",
+            probOver = probOver,
+            probUnder = probUnder,
+            betclicOddOver = betclicOddOver,
+            betclicOddUnder = betclicOddUnder,
+            contextHint = "Total esperado: ${fmt1(mean)} jogos (${analysis.rawMatch.superficie.label})"
+        )
+    }
+
+    private fun buildBookieVerdict(
+        line: Double,
+        unitSuffix: String,
+        probOver: Double,
+        probUnder: Double,
+        betclicOddOver: Double?,
+        betclicOddUnder: Double?,
+        contextHint: String
+    ): BookieLineEvaluation {
+        val fairOver = fairBetclicOdd(probOver)
+        val fairUnder = fairBetclicOdd(probUnder)
+        val isOverBetter = probOver >= probUnder
+        val bestProb = if (isOverBetter) probOver else probUnder
+        val bestFairOdd = if (isOverBetter) fairOver else fairUnder
+        val bestLabel = if (isOverBetter) "Mais ${fmt1(line)} $unitSuffix" else "Menos ${fmt1(line)} $unitSuffix"
+
+        val providedOdd = if (isOverBetter) betclicOddOver else betclicOddUnder
+        val edgeAtOdd = if (providedOdd != null && providedOdd > 1.01) {
+            (bestProb - (1.0 / providedOdd))
+        } else {
+            null
+        }
+
+        // Anti-Trap Rule:
+        // If bookie placed the line right in the 43%-57% coin-flip zone without clear positive edge, flag as TRAP!
+        val isCoinFlipTrap = bestProb < 0.59 && (edgeAtOdd == null || edgeAtOdd < 0.035)
+        val isBadOddTrap = edgeAtOdd != null && edgeAtOdd < -0.05 && bestProb < 0.72
+
+        val verdict = when {
+            isCoinFlipTrap || isBadOddTrap -> BookieLineVerdict.BOOKIE_TRAP
+            isOverBetter -> BookieLineVerdict.BET_OVER
+            else -> BookieLineVerdict.BET_UNDER
+        }
+
+        val verdictTitle = when (verdict) {
+            BookieLineVerdict.BOOKIE_TRAP ->
+                if (isBadOddTrap) "ARMADILHA DE ODD — CASA COMEU O VALOR" else "ARMADILHA 50/50 DA CASA — NÃO APOSTAR"
+            BookieLineVerdict.BET_OVER -> "ENTRADA VÁLIDA: MAIS ${fmt1(line)} (${pct(probOver)})"
+            BookieLineVerdict.BET_UNDER -> "ENTRADA VÁLIDA: MENOS ${fmt1(line)} (${pct(probUnder)})"
+        }
+
+        val verdictDetail = when (verdict) {
+            BookieLineVerdict.BOOKIE_TRAP ->
+                "$contextHint. A Betclic centrou esta linha na moeda ao ar (${pct(probOver)} vs ${pct(probUnder)}). Passa ou espera 2–3 min em direto para a linha mexer."
+            BookieLineVerdict.BET_OVER ->
+                "$contextHint. Mais ${fmt1(line)} tem ${pct(probOver)} de probabilidade real (aceitar odd Betclic ≥ @${fmt2(fairOver)})."
+            BookieLineVerdict.BET_UNDER ->
+                "$contextHint. Dica Pro: quando a casa bloqueia linhas baixas de Mais, o MENOS ${fmt1(line)} dá-te ${pct(probUnder)} (aceitar odd ≥ @${fmt2(fairUnder)})."
+        }
+
+        return BookieLineEvaluation(
+            line = line,
+            probOver = probOver,
+            probUnder = probUnder,
+            fairOddOver = fairOver,
+            fairOddUnder = fairUnder,
+            verdict = verdict,
+            verdictTitle = verdictTitle,
+            verdictDetail = verdictDetail,
+            bestSideLabel = bestLabel,
+            bestSideProb = bestProb,
+            bestSideFairOdd = bestFairOdd,
+            edgeAtProvidedOdd = edgeAtOdd
+        )
+    }
+
+    private fun normalCdf(z: Double): Double {
+        val sign = if (z < 0.0) -1.0 else 1.0
+        val x = abs(z) / sqrt(2.0)
+        val t = 1.0 / (1.0 + 0.3275911 * x)
+        val erf = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-x * x)
+        return 0.5 * (1.0 + sign * erf)
+    }
+
+    fun watchKey(sport: SportMode, matchId: String): String = "${sport.name}:$matchId"
+
+    /**
+     * Multi-Sport Live & Pre-Live Radar Scanner (Football + Basketball + Tennis).
+     * Evaluates EVERY match in real time and surfaces actionable Betclic opportunities:
+     * - LIVE Football: 1st-half next goal window (12'-38'), HT/2nd-half goal window, live high-prob 1X/X2.
+     * - LIVE Basketball: Slow-pace Under/Over window, fast-pace Over surge, shrinking-σ live edges.
+     * - LIVE Tennis: Set-adjusted Markov closure (≥74%) or favorite 1st-set dip comeback window.
+     * - PRE-LIVE (All 3 Sports): S / A+ high-conviction pre-match entries + "Arranca Já" (<25 min) for watched matches.
+     */
+    fun scanAllRadarSignals(
+        footballMatches: List<MatchQuantAnalysis>,
+        basketballMatches: List<BasketballMatchAnalysis>,
+        tennisMatches: List<TennisMatchAnalysis>,
+        watchedKeys: Set<String>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<RadarSignal> {
+        val signals = mutableListOf<RadarSignal>()
+
+        // 1. FOOTBALL RADAR (LIVE & PRE-LIVE)
+        for (m in footballMatches) {
+            val raw = m.rawMatch
+            val wKey = watchKey(SportMode.FOOTBALL, raw.id)
+            val isWatched = wKey in watchedKeys
+            val half = computeFootballHalfTimeProfile(m)
+            val live = computeLiveFootballTelemetry(m, half)
+            val insight = evaluateFootballTipster(m, half, live)
+            val title = "${raw.equipaCasa} vs ${raw.equipaFora}"
+
+            if (live.isLive) {
+                val totalGoals = live.homeGoals + live.awayGoals
+                val p1H = live.probAnotherGoal1H ?: 0.0
+                when {
+                    live.isFirstHalf && p1H >= 0.56 -> {
+                        val line = totalGoals + 0.5
+                        signals.add(
+                            RadarSignal(
+                                alertKey = "fb_1h_${raw.id}_${totalGoals}",
+                                watchKey = wKey,
+                                sport = SportMode.FOOTBALL,
+                                matchId = raw.id,
+                                matchTitle = title,
+                                competition = raw.competicao,
+                                isLive = true,
+                                isWatched = isWatched,
+                                signalType = RadarSignalType.LIVE_GOAL_WINDOW,
+                                grade = insight.grade,
+                                betclicActionLabel = "1.ª Parte Mais ${fmt1(line)} Golos",
+                                probability = p1H,
+                                fairOdd = fairBetclicOdd(p1H),
+                                urgencyScore = (if (isWatched) 120.0 else 85.0) + p1H * 30.0,
+                                liveScoreOrTime = "${live.homeGoals}-${live.awayGoals} (${live.minute}')",
+                                summary = "Janela quente na 1.ª parte: ${pct(p1H)} de sair +1 golo antes do intervalo."
+                            )
+                        )
+                    }
+                    (live.isHalfTime || (!live.isFirstHalf && live.minute <= 76)) && live.probAnotherGoal2H >= 0.68 -> {
+                        val line = totalGoals + 0.5
+                        signals.add(
+                            RadarSignal(
+                                alertKey = "fb_2h_${raw.id}_${totalGoals}",
+                                watchKey = wKey,
+                                sport = SportMode.FOOTBALL,
+                                matchId = raw.id,
+                                matchTitle = title,
+                                competition = raw.competicao,
+                                isLive = true,
+                                isWatched = isWatched,
+                                signalType = RadarSignalType.LIVE_GOAL_WINDOW,
+                                grade = insight.grade,
+                                betclicActionLabel = "Mais ${fmt1(line)} Golos (Jogo / 2P)",
+                                probability = live.probAnotherGoal2H,
+                                fairOdd = fairBetclicOdd(live.probAnotherGoal2H),
+                                urgencyScore = (if (isWatched) 118.0 else 82.0) + live.probAnotherGoal2H * 28.0,
+                                liveScoreOrTime = "${live.homeGoals}-${live.awayGoals} (${live.periodLabel})",
+                                summary = "2.ª parte aberta: ${pct(live.probAnotherGoal2H)} para sair mais golo."
+                            )
+                        )
+                    }
+                    max(live.liveProb1X, live.liveProbX2) >= 0.78 -> {
+                        val is1X = live.liveProb1X >= live.liveProbX2
+                        val p = max(live.liveProb1X, live.liveProbX2)
+                        val side = if (is1X) "Live 1X (${raw.equipaCasa.take(12)})" else "Live X2 (${raw.equipaFora.take(12)})"
+                        signals.add(
+                            RadarSignal(
+                                alertKey = "fb_dc_${raw.id}_${live.homeGoals}_${live.awayGoals}",
+                                watchKey = wKey,
+                                sport = SportMode.FOOTBALL,
+                                matchId = raw.id,
+                                matchTitle = title,
+                                competition = raw.competicao,
+                                isLive = true,
+                                isWatched = isWatched,
+                                signalType = RadarSignalType.LIVE_GOAL_WINDOW,
+                                grade = insight.grade,
+                                betclicActionLabel = side,
+                                probability = p,
+                                fairOdd = fairBetclicOdd(p),
+                                urgencyScore = (if (isWatched) 112.0 else 76.0) + p * 22.0,
+                                liveScoreOrTime = "${live.homeGoals}-${live.awayGoals} (${live.periodLabel})",
+                                summary = "Dupla hipótese segura em direto ajustada ao marcador atual."
+                            )
+                        )
+                    }
+                    isWatched -> {
+                        signals.add(
+                            RadarSignal(
+                                alertKey = "fb_watch_live_${raw.id}_${live.homeGoals}_${live.awayGoals}",
+                                watchKey = wKey,
+                                sport = SportMode.FOOTBALL,
+                                matchId = raw.id,
+                                matchTitle = title,
+                                competition = raw.competicao,
+                                isLive = true,
+                                isWatched = true,
+                                signalType = RadarSignalType.LIVE_GOAL_WINDOW,
+                                grade = insight.grade,
+                                betclicActionLabel = insight.primaryPickLabel,
+                                probability = insight.primaryPickProb,
+                                fairOdd = insight.primaryPickOdd,
+                                urgencyScore = 108.0 + insight.primaryPickProb * 15.0,
+                                liveScoreOrTime = "${live.homeGoals}-${live.awayGoals} (${live.periodLabel})",
+                                summary = live.liveHeadline
+                            )
+                        )
+                    }
+                }
+            } else {
+                val minsToKickoff = if (raw.kickoffMillis > 0L) (raw.kickoffMillis - nowMillis) / 60_000L else Long.MAX_VALUE
+                val startingSoon = minsToKickoff in 1L..25L
+                val isElitePre = (insight.grade == SharpGrade.S_ELITE || insight.grade == SharpGrade.A_SHARP) &&
+                    insight.primaryPickProb >= 0.72
+                if (isElitePre || (isWatched && startingSoon) || (isWatched && insight.grade != SharpGrade.AVOID)) {
+                    val bestPreAction = if (half.prob1HOver05 >= 0.76 && insight.primaryPickProb < 0.76) {
+                        "1.ª Parte Mais 0.5 Golos"
+                    } else {
+                        insight.primaryPickLabel
+                    }
+                    val bestPreProb = if (half.prob1HOver05 >= 0.76 && insight.primaryPickProb < 0.76) {
+                        half.prob1HOver05
+                    } else {
+                        insight.primaryPickProb
+                    }
+                    signals.add(
+                        RadarSignal(
+                            alertKey = if (startingSoon) "fb_soon_${raw.id}" else "fb_pre_${raw.id}",
+                            watchKey = wKey,
+                            sport = SportMode.FOOTBALL,
+                            matchId = raw.id,
+                            matchTitle = title,
+                            competition = raw.competicao,
+                            isLive = false,
+                            isWatched = isWatched,
+                            signalType = if (startingSoon) RadarSignalType.PRE_STARTING_SOON else RadarSignalType.PRE_LIVE_ELITE,
+                            grade = insight.grade,
+                            betclicActionLabel = bestPreAction,
+                            probability = bestPreProb,
+                            fairOdd = fairBetclicOdd(bestPreProb),
+                            urgencyScore = (if (isWatched && startingSoon) 115.0 else if (isWatched) 95.0 else 65.0) + bestPreProb * 25.0,
+                            liveScoreOrTime = if (startingSoon) "Começa em ${minsToKickoff}m" else raw.dataHoraWet,
+                            summary = "${half.tacticalHalfLabel} • 1P +0.5: ${pct(half.prob1HOver05)} | 2P +0.5: ${pct(half.prob2HOver05)}."
+                        )
+                    )
+                }
+            }
+        }
+
+        // 2. BASKETBALL RADAR (LIVE & PRE-LIVE)
+        for (m in basketballMatches) {
+            val raw = m.rawMatch
+            val wKey = watchKey(SportMode.BASKETBALL, raw.id)
+            val isWatched = wKey in watchedKeys
+            val live = computeLiveBasketballTelemetry(m)
+            val insight = evaluateBasketballTipster(m, live)
+            val title = "${raw.equipaCasa} vs ${raw.equipaFora}"
+
+            if (live.isLive) {
+                val slowWindow = live.paceDeltaVsPre <= -4.5
+                val fastWindow = live.paceDeltaVsPre >= 4.5
+                val blowout = abs(live.homePts - live.awayPts) >= 22 && live.elapsedMinutes >= live.totalGameMinutes * 0.65
+                if (!blowout && (slowWindow || fastWindow || isWatched)) {
+                    val actionableLine = if (slowWindow) {
+                        // In a slow game where Betclic keeps lines higher, highlight realistic playable UNDER (+4 pts above live proj)
+                        val underLine = BasketballQuantEngine.roundHalf(live.liveProjectedTotal + 4.0)
+                        val evalU = evaluateBasketballCustomLine(m, live, underLine)
+                        Triple("Menos ${fmt1(underLine)} pts (ou Mais ${fmt1(live.liveSafeOver1SdLine)})", evalU.probUnder, evalU.fairOddUnder)
+                    } else {
+                        val overLine = BasketballQuantEngine.roundHalf(live.liveProjectedTotal - 4.0)
+                        val evalO = evaluateBasketballCustomLine(m, live, overLine)
+                        Triple("Mais ${fmt1(overLine)} pts (Ritmo Live)", evalO.probOver, evalO.fairOddOver)
+                    }
+                    signals.add(
+                        RadarSignal(
+                            alertKey = "bk_live_${raw.id}_${live.quarterLabel}_${if (slowWindow) "slow" else "fast"}",
+                            watchKey = wKey,
+                            sport = SportMode.BASKETBALL,
+                            matchId = raw.id,
+                            matchTitle = title,
+                            competition = raw.competicao,
+                            isLive = true,
+                            isWatched = isWatched,
+                            signalType = RadarSignalType.LIVE_PACE_WINDOW,
+                            grade = insight.grade,
+                            betclicActionLabel = actionableLine.first,
+                            probability = actionableLine.second,
+                            fairOdd = actionableLine.third,
+                            urgencyScore = (if (isWatched) 122.0 else 86.0) + abs(live.paceDeltaVsPre) * 1.6,
+                            liveScoreOrTime = "${live.homePts}-${live.awayPts} (${live.quarterLabel})",
+                            summary = "${live.paceStatusLabel}. Proj. Live: ${fmt1(live.liveProjectedTotal)} pts."
+                        )
+                    )
+                }
+            } else {
+                val minsToKickoff = if (raw.kickoffMillis > 0L) (raw.kickoffMillis - nowMillis) / 60_000L else Long.MAX_VALUE
+                val startingSoon = minsToKickoff in 1L..25L
+                val isElitePre = (insight.grade == SharpGrade.S_ELITE || insight.grade == SharpGrade.A_SHARP)
+                if (isElitePre || isWatched) {
+                    val playableLine = BasketballQuantEngine.roundHalf(m.projectedCombinedTotal - 4.5)
+                    val evalPre = evaluateBasketballCustomLine(m, live, playableLine)
+                    signals.add(
+                        RadarSignal(
+                            alertKey = if (startingSoon) "bk_soon_${raw.id}" else "bk_pre_${raw.id}",
+                            watchKey = wKey,
+                            sport = SportMode.BASKETBALL,
+                            matchId = raw.id,
+                            matchTitle = title,
+                            competition = raw.competicao,
+                            isLive = false,
+                            isWatched = isWatched,
+                            signalType = if (startingSoon) RadarSignalType.PRE_STARTING_SOON else RadarSignalType.PRE_LIVE_ELITE,
+                            grade = insight.grade,
+                            betclicActionLabel = "Mais ${fmt1(playableLine)} pts (Proj. ${fmt1(m.projectedCombinedTotal)})",
+                            probability = evalPre.probOver,
+                            fairOdd = evalPre.fairOddOver,
+                            urgencyScore = (if (isWatched && startingSoon) 114.0 else if (isWatched) 94.0 else 64.0) + evalPre.probOver * 22.0,
+                            liveScoreOrTime = if (startingSoon) "Começa em ${minsToKickoff}m" else raw.dataHoraWet,
+                            summary = "Linha realista Betclic (-4.5 pts abaixo da projeção) • σ=${fmt1(m.totalStdDev)}."
+                        )
+                    )
+                }
+            }
+        }
+
+        // 3. TENNIS RADAR (LIVE & PRE-LIVE)
+        for (m in tennisMatches) {
+            val raw = m.rawMatch
+            val wKey = watchKey(SportMode.TENNIS, raw.id)
+            val isWatched = wKey in watchedKeys
+            val live = computeLiveTennisTelemetry(m)
+            val insight = evaluateTennisTipster(m, live)
+            val p1Short = TennisQuantEngine.shortSurname(raw.jogador1)
+            val p2Short = TennisQuantEngine.shortSurname(raw.jogador2)
+            val title = "$p1Short vs $p2Short"
+
+            if (live.isLive) {
+                val preFavIsP1 = m.probP1Win >= 0.55
+                val preFavIsP2 = m.probP2Win >= 0.55
+                val favDownSet = (preFavIsP1 && live.setsP2 > live.setsP1) || (preFavIsP2 && live.setsP1 > live.setsP2)
+                val liveFavProb = max(live.liveProbP1Win, live.liveProbP2Win)
+                val liveFavName = if (live.liveProbP1Win >= live.liveProbP2Win) p1Short else p2Short
+
+                if (favDownSet || liveFavProb >= 0.72 || isWatched) {
+                    val action = if (favDownSet) {
+                        val favName = if (preFavIsP1) p1Short else p2Short
+                        "Janela Live: $favName (a recuperar set)"
+                    } else {
+                        "Live Vencedor: $liveFavName"
+                    }
+                    val probToShow = if (favDownSet) {
+                        if (preFavIsP1) live.liveProbP1Win else live.liveProbP2Win
+                    } else {
+                        liveFavProb
+                    }
+                    signals.add(
+                        RadarSignal(
+                            alertKey = "tn_live_${raw.id}_${live.setsP1}_${live.setsP2}",
+                            watchKey = wKey,
+                            sport = SportMode.TENNIS,
+                            matchId = raw.id,
+                            matchTitle = title,
+                            competition = "${raw.circuito} • ${raw.torneio}",
+                            isLive = true,
+                            isWatched = isWatched,
+                            signalType = RadarSignalType.LIVE_TENNIS_EDGE,
+                            grade = insight.grade,
+                            betclicActionLabel = action,
+                            probability = probToShow,
+                            fairOdd = fairBetclicOdd(probToShow),
+                            urgencyScore = (if (isWatched) 121.0 else 84.0) + (if (favDownSet) 18.0 else probToShow * 22.0),
+                            liveScoreOrTime = "Sets ${live.setsP1}-${live.setsP2} (${live.currentSetLabel})",
+                            summary = if (favDownSet) {
+                                "Favorito pré-jogo perdeu o set — confirmar serviço para odd valorizada na Betclic!"
+                            } else {
+                                live.liveHeadline
+                            }
+                        )
+                    )
+                }
+            } else {
+                val minsToKickoff = if (raw.kickoffMillis > 0L) (raw.kickoffMillis - nowMillis) / 60_000L else Long.MAX_VALUE
+                val startingSoon = minsToKickoff in 1L..25L
+                val isElitePre = (insight.grade == SharpGrade.S_ELITE || insight.grade == SharpGrade.A_SHARP)
+                if (isElitePre || isWatched) {
+                    signals.add(
+                        RadarSignal(
+                            alertKey = if (startingSoon) "tn_soon_${raw.id}" else "tn_pre_${raw.id}",
+                            watchKey = wKey,
+                            sport = SportMode.TENNIS,
+                            matchId = raw.id,
+                            matchTitle = title,
+                            competition = "${raw.circuito} • ${raw.torneio}",
+                            isLive = false,
+                            isWatched = isWatched,
+                            signalType = if (startingSoon) RadarSignalType.PRE_STARTING_SOON else RadarSignalType.PRE_LIVE_ELITE,
+                            grade = insight.grade,
+                            betclicActionLabel = insight.primaryPickLabel,
+                            probability = insight.primaryPickProb,
+                            fairOdd = insight.primaryPickOdd,
+                            urgencyScore = (if (isWatched && startingSoon) 114.0 else if (isWatched) 93.0 else 63.0) + insight.primaryPickProb * 24.0,
+                            liveScoreOrTime = if (startingSoon) "Começa em ${minsToKickoff}m" else raw.dataHoraWet,
+                            summary = "Hold ${(raw.serveHoldProb1 * 100).toInt()}% vs ${(raw.serveHoldProb2 * 100).toInt()}% em ${raw.superficie.label}."
+                        )
+                    )
+                }
+            }
+        }
+
+        return signals.sortedWith(
+            compareByDescending<RadarSignal> { it.isWatched && it.isLive }
+                .thenByDescending { it.isLive }
+                .thenByDescending { it.urgencyScore }
+        )
     }
 
     private fun remainingSetsWinProb(need1: Int, need2: Int, pSet: Double): Double {

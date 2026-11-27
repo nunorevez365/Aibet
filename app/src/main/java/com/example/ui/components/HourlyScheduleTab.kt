@@ -101,6 +101,7 @@ private enum class HourlySportFilter(val label: String, val tag: String) {
 private enum class HourlyStatusFilter(val label: String, val tag: String) {
     ALL("Todos", "hourly_status_all"),
     LIVE("Ao Vivo", "hourly_status_live"),
+    WATCHED("Marcados", "hourly_status_watched"),
     PRE("Pré-Jogo", "hourly_status_pre"),
     HIGH_PROB("Alta Prob. ≥70%", "hourly_status_high_prob")
 }
@@ -344,7 +345,8 @@ fun HourlyScheduleTab(
     onAnalyzeSport: (SportMode) -> Unit,
     onOpenMatchById: (SportMode, String) -> Unit,
     onToggleLiveAutoRefresh: () -> Unit = {},
-    onPulseLiveNow: () -> Unit = {}
+    onPulseLiveNow: () -> Unit = {},
+    onToggleWatchMatch: (SportMode, String, String) -> Unit = { _, _, _ -> }
 ) {
     var selectedSport by rememberSaveable { mutableStateOf(HourlySportFilter.ALL) }
     var selectedStatus by rememberSaveable { mutableStateOf(HourlyStatusFilter.ALL) }
@@ -391,7 +393,8 @@ fun HourlyScheduleTab(
 
     val normalizedQuery = remember(searchQuery) { searchQuery.trim().lowercase(Locale.ROOT) }
 
-    val filteredEntries = remember(allCombinedEntries, selectedSport, selectedStatus, normalizedQuery) {
+    val watchedKeys = uiState.watchedMatchKeys
+    val filteredEntries = remember(allCombinedEntries, selectedSport, selectedStatus, normalizedQuery, watchedKeys) {
         allCombinedEntries.filter { entry ->
             val sportOk = when (selectedSport) {
                 HourlySportFilter.ALL -> true
@@ -404,6 +407,7 @@ fun HourlyScheduleTab(
             val statusOk = when (selectedStatus) {
                 HourlyStatusFilter.ALL -> true
                 HourlyStatusFilter.LIVE -> entry.isLive
+                HourlyStatusFilter.WATCHED -> ProTipsterEngine.watchKey(entry.sport, entry.rawId) in watchedKeys
                 HourlyStatusFilter.PRE -> !entry.isLive
                 HourlyStatusFilter.HIGH_PROB -> (entry.bestPick?.probability ?: 0.0) >= 0.70
             }
@@ -431,9 +435,9 @@ fun HourlyScheduleTab(
 
     // Compute exact LazyColumn item indices for 1-tap quick hour jumping
     val headerCountBeforeTimeline = if (filteredEntries.isNotEmpty() && (liveEntries.isNotEmpty() || hourGroups.isNotEmpty())) {
-        7 // header + turboLiveBar + liveStatusBanner + search + sportFilters + statusFilters + quickHourBar
+        8 // header + turboLiveBar + multiSportRadar + liveStatusBanner + search + sportFilters + statusFilters + quickHourBar
     } else {
-        6 // header + turboLiveBar + liveStatusBanner + search + sportFilters + statusFilters
+        7 // header + turboLiveBar + multiSportRadar + liveStatusBanner + search + sportFilters + statusFilters
     }
 
     val liveSectionIndex = headerCountBeforeTimeline
@@ -477,6 +481,15 @@ fun HourlyScheduleTab(
                 lastUpdatedLabel = slate.lastUpdatedLabel,
                 onToggleAutoRefresh = onToggleLiveAutoRefresh,
                 onPulseNow = onPulseLiveNow
+            )
+        }
+
+        item(key = "hourly_multi_sport_radar") {
+            MultiSportRadarStrip(
+                signals = uiState.radarSignals,
+                watchedCount = watchedKeys.size,
+                onOpenSignal = onOpenMatchById,
+                onToggleWatch = onToggleWatchMatch
             )
         }
 
@@ -570,6 +583,7 @@ fun HourlyScheduleTab(
                 items(HourlyStatusFilter.entries) { stFilter ->
                     val chipLabel = when (stFilter) {
                         HourlyStatusFilter.LIVE -> "Ao Vivo ($totalLiveAll)"
+                        HourlyStatusFilter.WATCHED -> "Marcados (${watchedKeys.size})"
                         HourlyStatusFilter.PRE -> "Pré-Jogo ($totalPreAll)"
                         else -> stFilter.label
                     }
@@ -646,8 +660,11 @@ fun HourlyScheduleTab(
                     )
                 }
                 items(items = liveEntries, key = { "live_${it.uniqueKey}" }) { entry ->
+                    val isWatched = ProTipsterEngine.watchKey(entry.sport, entry.rawId) in watchedKeys
                     HourlyMatchAnalysisCard(
                         entry = entry,
+                        isWatched = isWatched,
+                        onToggleWatch = { onToggleWatchMatch(entry.sport, entry.rawId, entryDisplayLabel(entry)) },
                         onClick = { onOpenMatchById(entry.sport, entry.rawId) }
                     )
                 }
@@ -663,8 +680,11 @@ fun HourlyScheduleTab(
                     )
                 }
                 items(items = group.entries, key = { "up_${group.bucketKey}_${it.uniqueKey}" }) { entry ->
+                    val isWatched = ProTipsterEngine.watchKey(entry.sport, entry.rawId) in watchedKeys
                     HourlyMatchAnalysisCard(
                         entry = entry,
+                        isWatched = isWatched,
+                        onToggleWatch = { onToggleWatchMatch(entry.sport, entry.rawId, entryDisplayLabel(entry)) },
                         onClick = { onOpenMatchById(entry.sport, entry.rawId) }
                     )
                 }
@@ -1116,9 +1136,17 @@ private fun HourlyEmptyCard(
     }
 }
 
+private fun entryDisplayLabel(entry: HourlyMatchEntry): String = when (entry) {
+    is HourlyMatchEntry.Football -> "${entry.analysis.rawMatch.equipaCasa} vs ${entry.analysis.rawMatch.equipaFora}"
+    is HourlyMatchEntry.Basketball -> "${entry.analysis.rawMatch.equipaCasa} vs ${entry.analysis.rawMatch.equipaFora}"
+    is HourlyMatchEntry.Tennis -> "${TennisQuantEngine.shortSurname(entry.analysis.rawMatch.jogador1)} vs ${TennisQuantEngine.shortSurname(entry.analysis.rawMatch.jogador2)}"
+}
+
 @Composable
 private fun HourlyMatchAnalysisCard(
     entry: HourlyMatchEntry,
+    isWatched: Boolean,
+    onToggleWatch: () -> Unit,
     onClick: () -> Unit
 ) {
     val accent = when (entry.sport) {
@@ -1205,8 +1233,13 @@ private fun HourlyMatchAnalysisCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 SentimentCompactChip(sentiment = sentiment)
+                WatchMatchBellButton(
+                    isWatched = isWatched,
+                    onClick = onToggleWatch,
+                    testTag = "hourly_watch_${entry.uniqueKey}"
+                )
             }
 
             // Highlight banner: Best High-Probability Pick for Pré / Live

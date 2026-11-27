@@ -9,6 +9,7 @@ import com.example.data.BasketballRepository
 import com.example.data.BetHistoryRepository
 import com.example.data.BetSlipEntity
 import com.example.data.GeminiRepository
+import com.example.data.RadarAlertNotifier
 import com.example.data.SavedUserSettings
 import com.example.data.TennisRepository
 import com.example.quant.AnalysisBundle
@@ -22,7 +23,9 @@ import com.example.quant.CyclePreset
 import com.example.quant.GeneratedSlip
 import com.example.quant.GroundedFetchResult
 import com.example.quant.MatchQuantAnalysis
+import com.example.quant.ProTipsterEngine
 import com.example.quant.QuantEngine
+import com.example.quant.RadarSignal
 import com.example.quant.RawBasketballMatchData
 import com.example.quant.RawMatchData
 import com.example.quant.RawTennisMatchData
@@ -131,7 +134,10 @@ data class BetUiState(
     val allTodaySlate: AllTodaySlateState = AllTodaySlateState(),
     val calibratingMatchId: String? = null,
     val liveAutoRefreshEnabled: Boolean = true,
-    val isLivePulsing: Boolean = false
+    val isLivePulsing: Boolean = false,
+    val watchedMatchKeys: Set<String> = emptySet(),
+    val radarSignals: List<RadarSignal> = emptyList(),
+    val latestTriggeredAlert: RadarSignal? = null
 )
 
 class BetViewModel(
@@ -139,7 +145,8 @@ class BetViewModel(
     private val basketballRepository: BasketballRepository = BasketballRepository(),
     private val tennisRepository: TennisRepository = TennisRepository(),
     private val historyRepository: BetHistoryRepository,
-    private val cacheStore: AnalysisCacheStore? = null
+    private val cacheStore: AnalysisCacheStore? = null,
+    private val radarNotifier: RadarAlertNotifier? = null
 ) : ViewModel() {
 
     private var lastFetchResult: GroundedFetchResult? = null
@@ -149,6 +156,9 @@ class BetViewModel(
     private var allTodayFootballRaw: List<RawMatchData> = emptyList()
     private var allTodayBasketRaw: List<RawBasketballMatchData> = emptyList()
     private var allTodayTennisRaw: List<RawTennisMatchData> = emptyList()
+
+    private val firedRadarAlertKeys = HashSet<String>()
+    private val lastWatchedScoreSnapshot = HashMap<String, String>()
 
     private val _uiState = MutableStateFlow(BetUiState())
     val uiState: StateFlow<BetUiState> = _uiState.asStateFlow()
@@ -245,6 +255,13 @@ class BetViewModel(
                 }
                 _uiState.update { it.copy(tennisState = TennisUiState.Success(restoredTennis)) }
             }
+            val savedWatched = withContext(Dispatchers.IO) {
+                store.loadWatchedMatches()
+            }
+            if (savedWatched.isNotEmpty()) {
+                _uiState.update { it.copy(watchedMatchKeys = savedWatched) }
+            }
+            refreshRadarSignals(triggerPushAlerts = false)
         }
     }
 
@@ -582,6 +599,104 @@ class BetViewModel(
                     )
                 )
             }
+            refreshRadarSignals(triggerPushAlerts = true)
+        }
+    }
+
+    fun toggleWatchMatch(sport: SportMode, matchId: String, matchLabel: String) {
+        val key = ProTipsterEngine.watchKey(sport, matchId)
+        val current = _uiState.value.watchedMatchKeys
+        val added = key !in current
+        val next = if (added) current + key else current - key
+        _uiState.update { it.copy(watchedMatchKeys = next) }
+        cacheStore?.saveWatchedMatches(next)
+
+        if (!added) {
+            lastWatchedScoreSnapshot.remove(key)
+            _snackbarMessages.tryEmit("Alerta removido para $matchLabel.")
+        } else {
+            _snackbarMessages.tryEmit("🔔 $matchLabel marcado! Vais ser notificado de imediato em Live e Pré-Live.")
+        }
+
+        viewModelScope.launch {
+            refreshRadarSignals(triggerPushAlerts = added)
+        }
+    }
+
+    fun dismissLatestRadarAlert() {
+        _uiState.update { it.copy(latestTriggeredAlert = null) }
+    }
+
+    /**
+     * Scans ALL loaded Football, Basketball, and Tennis matches (from Todos Hoje + Boletins)
+     * for Live & Pre-Live Radar opportunities and immediately triggers Android push notifications
+     * + in-app alert banner whenever a watched (marked) game has a live goal/set/pace change or signal.
+     */
+    private suspend fun refreshRadarSignals(triggerPushAlerts: Boolean) {
+        val snapshot = _uiState.value
+        val fbList = LinkedHashMap<String, MatchQuantAnalysis>().apply {
+            snapshot.allTodaySlate.footballMatches.forEach { put(it.rawMatch.id, it) }
+            (snapshot.analysisState as? AnalysisUiState.Success)?.bundle?.matches?.forEach { putIfAbsent(it.rawMatch.id, it) }
+        }.values.toList()
+        val bkList = LinkedHashMap<String, BasketballMatchAnalysis>().apply {
+            snapshot.allTodaySlate.basketballMatches.forEach { put(it.rawMatch.id, it) }
+            (snapshot.basketballState as? BasketballUiState.Success)?.bundle?.matches?.forEach { putIfAbsent(it.rawMatch.id, it) }
+        }.values.toList()
+        val tnList = LinkedHashMap<String, TennisMatchAnalysis>().apply {
+            snapshot.allTodaySlate.tennisMatches.forEach { put(it.rawMatch.id, it) }
+            (snapshot.tennisState as? TennisUiState.Success)?.bundle?.matches?.forEach { putIfAbsent(it.rawMatch.id, it) }
+        }.values.toList()
+
+        val signals = withContext(Dispatchers.Default) {
+            ProTipsterEngine.scanAllRadarSignals(
+                footballMatches = fbList,
+                basketballMatches = bkList,
+                tennisMatches = tnList,
+                watchedKeys = snapshot.watchedMatchKeys
+            )
+        }
+
+        var newlyTriggered: RadarSignal? = null
+        if (triggerPushAlerts && snapshot.watchedMatchKeys.isNotEmpty()) {
+            val watchedSignals = signals.filter { it.isWatched }
+            for (sig in watchedSignals) {
+                val prevSnapshot = lastWatchedScoreSnapshot[sig.watchKey]
+                val scoreChanged = prevSnapshot != null && prevSnapshot != sig.liveScoreOrTime
+                lastWatchedScoreSnapshot[sig.watchKey] = sig.liveScoreOrTime
+
+                val effectiveKey = if (scoreChanged) "${sig.alertKey}_${sig.liveScoreOrTime}" else sig.alertKey
+                val shouldFire = (sig.isLive || sig.signalType == com.example.quant.RadarSignalType.PRE_STARTING_SOON || prevSnapshot == null) &&
+                    effectiveKey !in firedRadarAlertKeys
+
+                if (shouldFire) {
+                    firedRadarAlertKeys.add(effectiveKey)
+                    if (newlyTriggered == null) {
+                        newlyTriggered = sig
+                    }
+                    val pctText = QuantFormatters.percent(sig.probability)
+                    val oddText = QuantFormatters.odd(sig.fairOdd)
+                    val notifTitle = if (sig.isLive) {
+                        "🔥 LIVE ${sig.sport.label}: ${sig.matchTitle}"
+                    } else {
+                        "🔔 PRÉ-LIVE ${sig.sport.label}: ${sig.matchTitle}"
+                    }
+                    val notifBody = "${sig.liveScoreOrTime} • ${sig.betclicActionLabel} ($pctText, ≥@$oddText). ${sig.summary}"
+                    radarNotifier?.sendRadarAlert(
+                        title = notifTitle,
+                        body = notifBody,
+                        sport = sig.sport,
+                        matchId = sig.matchId,
+                        alertKey = effectiveKey
+                    )
+                }
+            }
+        }
+
+        _uiState.update { st ->
+            st.copy(
+                radarSignals = signals,
+                latestTriggeredAlert = newlyTriggered ?: st.latestTriggeredAlert
+            )
         }
     }
 
@@ -785,6 +900,7 @@ class BetViewModel(
                 if (activeBundleChanged) {
                     recalculateLocallyIfReady()
                 }
+                refreshRadarSignals(triggerPushAlerts = true)
 
                 if (!silent) {
                     val liveCount = _uiState.value.allTodaySlate.let { sl ->
@@ -1126,6 +1242,7 @@ class BetViewModel(
                         analysisState = AnalysisUiState.Success(bundle)
                     )
                 }
+                refreshRadarSignals(triggerPushAlerts = true)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Football pipeline timed out", e)
                 _uiState.update {
@@ -1234,6 +1351,7 @@ class BetViewModel(
                         basketballState = BasketballUiState.Success(bundle)
                     )
                 }
+                refreshRadarSignals(triggerPushAlerts = true)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Basketball pipeline timed out", e)
                 _uiState.update {
@@ -1342,6 +1460,7 @@ class BetViewModel(
                         tennisState = TennisUiState.Success(bundle)
                     )
                 }
+                refreshRadarSignals(triggerPushAlerts = true)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Tennis pipeline timed out", e)
                 _uiState.update {
@@ -1682,7 +1801,8 @@ class BetViewModel(
         private val basketballRepository: BasketballRepository = BasketballRepository(),
         private val tennisRepository: TennisRepository = TennisRepository(),
         private val historyRepository: BetHistoryRepository,
-        private val cacheStore: AnalysisCacheStore? = null
+        private val cacheStore: AnalysisCacheStore? = null,
+        private val radarNotifier: RadarAlertNotifier? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1691,7 +1811,8 @@ class BetViewModel(
                 basketballRepository = basketballRepository,
                 tennisRepository = tennisRepository,
                 historyRepository = historyRepository,
-                cacheStore = cacheStore
+                cacheStore = cacheStore,
+                radarNotifier = radarNotifier
             ) as T
         }
     }

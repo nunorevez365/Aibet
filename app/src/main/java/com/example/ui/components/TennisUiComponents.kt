@@ -391,6 +391,7 @@ fun TennisMatrixContent(
     onCalibrateMatchAi: (String) -> Unit = {},
     onToggleLiveAutoRefresh: () -> Unit = {},
     onPulseLiveNow: () -> Unit = {},
+    onToggleWatchMatch: (SportMode, String, String) -> Unit = { _, _, _ -> },
     onNavigateToAnalyze: () -> Unit
 ) {
     val successState = uiState.tennisState as? TennisUiState.Success
@@ -585,6 +586,21 @@ fun TennisMatrixContent(
             }
         }
 
+        item(key = "tennis_watch_pill_${selectedMatch.rawMatch.id}") {
+            val isWatched = com.example.quant.ProTipsterEngine.watchKey(SportMode.TENNIS, selectedMatch.rawMatch.id) in uiState.watchedMatchKeys
+            WatchMatchActionPill(
+                isWatched = isWatched,
+                onClick = {
+                    onToggleWatchMatch(
+                        SportMode.TENNIS,
+                        selectedMatch.rawMatch.id,
+                        "${TennisQuantEngine.shortSurname(selectedMatch.rawMatch.jogador1)} vs ${TennisQuantEngine.shortSurname(selectedMatch.rawMatch.jogador2)}"
+                    )
+                },
+                testTag = "tennis_matrix_watch_pill"
+            )
+        }
+
         item(key = "tennis_intel_${selectedMatch.rawMatch.id}") {
             TennisIntelCard(match = selectedMatch)
         }
@@ -613,6 +629,10 @@ fun TennisMatrixContent(
                     insight = proPair.second,
                     bankrollAmount = uiState.budgetAmount,
                     stakeMode = uiState.stakeMode
+                )
+                TennisBookieLineCheckerCard(
+                    analysis = selectedMatch,
+                    live = proPair.first
                 )
             }
         }
