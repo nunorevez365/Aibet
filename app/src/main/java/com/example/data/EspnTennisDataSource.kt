@@ -181,6 +181,101 @@ class EspnTennisDataSource {
             )
         }
 
+    /**
+     * Uncapped "Todos os Jogos Hoje (Pré & Live)" tennis fetch: pulls all ATP & WTA matches
+     * for today's Portugal date (up to 80 matches), prioritizing Live and Singles in chronological order.
+     */
+    suspend fun fetchAllTodayMatches(todayCycleInfo: TemporalCycleInfo): TennisFetchPayload =
+        withContext(Dispatchers.IO) {
+            val allowedDatesWet = todayCycleInfo.exactDatesIso.toSet()
+            val compactDays = todayCycleInfo.exactDatesIso
+                .mapNotNull { isoToCompactDate(it) }
+                .distinct()
+
+            val successHttp = AtomicInteger(0)
+            val failedHttp = AtomicInteger(0)
+            val semaphore = Semaphore(6)
+
+            val tourResults = coroutineScope {
+                tours.map { tour ->
+                    async {
+                        runCatching {
+                            val rankings = semaphore.withPermit { fetchRankingsMap(tour.slug) }
+                            val collected = LinkedHashMap<String, DatedTennisMatch>()
+                            val observedDates = LinkedHashSet<String>()
+
+                            for (dayCompact in compactDays) {
+                                val url = "https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard?dates=$dayCompact"
+                                val body = semaphore.withPermit { httpGet(url, successHttp, failedHttp) } ?: continue
+                                parseScoreboardJson(
+                                    body = body,
+                                    tour = tour,
+                                    rankings = rankings,
+                                    allowedDatesWet = allowedDatesWet,
+                                    outMatches = collected,
+                                    observedUpcomingDates = observedDates
+                                )
+                            }
+
+                            if (collected.isEmpty()) {
+                                val defUrl = "https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard"
+                                val body = semaphore.withPermit { httpGet(defUrl, successHttp, failedHttp) }
+                                if (body != null) {
+                                    parseScoreboardJson(
+                                        body = body,
+                                        tour = tour,
+                                        rankings = rankings,
+                                        allowedDatesWet = allowedDatesWet,
+                                        outMatches = collected,
+                                        observedUpcomingDates = observedDates
+                                    )
+                                }
+                            }
+
+                            val matchList = collected.values.toList()
+                            val source = if (matchList.isNotEmpty()) {
+                                GroundingSource(
+                                    title = "ESPN • ${tour.displayName}",
+                                    uri = "https://www.espn.com/tennis/scoreboard/_/tour/${tour.slug}"
+                                )
+                            } else null
+                            matchList to source
+                        }.onFailure { err ->
+                            Log.w(TAG, "All-today tennis fetch skipped for ${tour.slug}: ${err.message}")
+                        }.getOrNull()
+                    }
+                }.awaitAll().filterNotNull()
+            }
+
+            val allDated = tourResults.flatMap { it.first }
+            val singles = allDated.filter { it.isSingles }
+            val pool = if (singles.size >= 4) singles else allDated
+
+            val sortedMatches = pool
+                .sortedWith(
+                    compareByDescending<DatedTennisMatch> { it.isLive }
+                        .thenByDescending { it.isSingles }
+                        .thenBy { it.kickoffMillis }
+                )
+                .map { it.match }
+                .distinctBy { "${it.jogador1.lowercase(Locale.ROOT)}_${it.jogador2.lowercase(Locale.ROOT)}" }
+                .take(80)
+
+            val allSources = tourResults.mapNotNull { it.second }.distinctBy { it.uri }
+            val diag = if (sortedMatches.isEmpty() && successHttp.get() == 0 && failedHttp.get() > 0) {
+                "Sem ligação aos servidores oficiais de Ténis."
+            } else {
+                null
+            }
+
+            TennisFetchPayload(
+                effectiveCycleInfo = todayCycleInfo,
+                matches = sortedMatches,
+                sources = allSources,
+                diagnosticError = diag
+            )
+        }
+
     internal fun parseScoreboardJson(
         body: String,
         tourSlug: String,

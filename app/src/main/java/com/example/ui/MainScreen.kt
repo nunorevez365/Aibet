@@ -153,7 +153,12 @@ fun MainScreen(viewModel: BetViewModel) {
                             val isSelected = selectedTab == index
                             NavigationBarItem(
                                 selected = isSelected,
-                                onClick = { selectedTab = index },
+                                onClick = {
+                                    selectedTab = index
+                                    if (index == 1) {
+                                        viewModel.loadAllTodayMatches(forceRefresh = false)
+                                    }
+                                },
                                 modifier = Modifier.testTag(tab.testTag),
                                 icon = {
                                     Icon(
@@ -197,7 +202,12 @@ fun MainScreen(viewModel: BetViewModel) {
                             val isSelected = selectedTab == index
                             NavigationRailItem(
                                 selected = isSelected,
-                                onClick = { selectedTab = index },
+                                onClick = {
+                                    selectedTab = index
+                                    if (index == 1) {
+                                        viewModel.loadAllTodayMatches(forceRefresh = false)
+                                    }
+                                },
                                 modifier = Modifier.testTag(tab.testTag),
                                 icon = {
                                     Icon(
@@ -268,14 +278,18 @@ fun MainScreen(viewModel: BetViewModel) {
                                     onOpenMatrixForTennisMatch = { matchIdx ->
                                         viewModel.selectTennisMatchIndex(matchIdx)
                                         selectedTab = 2
+                                    },
+                                    onOpenAllToday = {
+                                        selectedTab = 1
+                                        viewModel.loadAllTodayMatches(forceRefresh = false)
                                     }
                                 )
                                 1 -> HourlyScheduleTab(
                                     uiState = uiState,
-                                    onAnalyzeAllSports = viewModel::analyzeAllSportsForHourly,
+                                    onLoadAllToday = { viewModel.loadAllTodayMatches(forceRefresh = true) },
                                     onAnalyzeSport = viewModel::analyzeSpecificSport,
-                                    onOpenMatchDetail = { sport, matchIdx ->
-                                        viewModel.openMatchFromHourly(sport, matchIdx)
+                                    onOpenMatchById = { sport, matchId ->
+                                        viewModel.openMatchByIdFromHourly(sport, matchId)
                                         selectedTab = 2
                                     }
                                 )
@@ -289,6 +303,7 @@ fun MainScreen(viewModel: BetViewModel) {
                                     onUpdateMatchOdds = viewModel::updateMatchOdds,
                                     onUpdateBasketballOdds = viewModel::updateBasketballLinesAndOdds,
                                     onUpdateTennisOdds = viewModel::updateTennisLinesAndOdds,
+                                    onCalibrateMatchAi = viewModel::calibrateSingleMatchWithAi,
                                     onNavigateToAnalyze = { selectedTab = 0 }
                                 )
                                 else -> HistoryRoiTab(

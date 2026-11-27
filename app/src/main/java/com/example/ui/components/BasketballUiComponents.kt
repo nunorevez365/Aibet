@@ -458,6 +458,7 @@ fun BasketballMatrixContent(
     onSelectSport: (SportMode) -> Unit,
     onSelectMatch: (Int) -> Unit,
     onUpdateLinesAndOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
+    onCalibrateMatchAi: (String) -> Unit = {},
     onNavigateToAnalyze: () -> Unit
 ) {
     val successState = uiState.basketballState as? BasketballUiState.Success
@@ -642,6 +643,13 @@ fun BasketballMatrixContent(
 
         item(key = "basket_intel_${selectedMatch.rawMatch.id}") {
             BasketballIntelCard(match = selectedMatch)
+        }
+
+        item(key = "basket_calibrate_ai_${selectedMatch.rawMatch.id}") {
+            SingleMatchAiCalibrateButton(
+                isCalibrating = uiState.calibratingMatchId == selectedMatch.rawMatch.id,
+                onClick = { onCalibrateMatchAi(selectedMatch.rawMatch.id) }
+            )
         }
 
         item(key = "basket_safe_over_sd_${selectedMatch.rawMatch.id}") {

@@ -79,6 +79,28 @@ class TennisRepository(
         return tryEnrichWithGemini(payload.effectiveCycleInfo, payload.matches, payload.sources)
     }
 
+    /**
+     * Fast uncapped fetch of ALL tennis matches today (Pré & Live) with zero bulk Gemini latency.
+     */
+    suspend fun fetchAllTodayFast(todayCycleInfo: TemporalCycleInfo): EspnTennisDataSource.TennisFetchPayload {
+        return espnTennis.fetchAllTodayMatches(todayCycleInfo)
+    }
+
+    /**
+     * Ultra-fast on-demand Gemini AI + Market Sentiment calibration for a single selected tennis match.
+     */
+    suspend fun calibrateSingleMatch(
+        match: RawTennisMatchData,
+        cycleInfo: TemporalCycleInfo
+    ): RawTennisMatchData {
+        val enriched = tryEnrichWithGemini(
+            cycleInfo = cycleInfo,
+            baseMatches = listOf(match),
+            sources = emptyList()
+        )
+        return enriched.matches.firstOrNull() ?: match
+    }
+
     private suspend fun tryEnrichWithGemini(
         cycleInfo: TemporalCycleInfo,
         baseMatches: List<RawTennisMatchData>,

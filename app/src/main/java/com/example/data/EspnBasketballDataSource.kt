@@ -156,6 +156,67 @@ class EspnBasketballDataSource {
             )
         }
 
+    /**
+     * Uncapped "Todos os Jogos Hoje (Pré & Live)" basketball fetch: pulls NBA, WNBA, and NCAA Div. I
+     * in parallel for today's Portugal calendar date (including midnight US-evening tip-offs),
+     * keeping up to 80 games sorted Live first, then chronologically by Portugal hour.
+     */
+    suspend fun fetchAllTodayMatches(todayCycleInfo: TemporalCycleInfo): BasketFetchPayload =
+        withContext(Dispatchers.IO) {
+            val allowedDatesWet = todayCycleInfo.exactDatesIso.toSet()
+            val queryCompactDays = expandCompactDaysForUsTimezone(todayCycleInfo.exactDatesIso)
+            val successHttp = AtomicInteger(0)
+            val failedHttp = AtomicInteger(0)
+
+            val (primaryRes, secondaryRes) = coroutineScope {
+                val pJob = async {
+                    fetchLeagues(
+                        leagues = primaryLeagues,
+                        compactDays = queryCompactDays,
+                        allowedDatesWet = allowedDatesWet,
+                        priorityBase = 0,
+                        successHttp = successHttp,
+                        failedHttp = failedHttp
+                    )
+                }
+                val sJob = async {
+                    fetchLeagues(
+                        leagues = secondaryLeagues,
+                        compactDays = queryCompactDays,
+                        allowedDatesWet = allowedDatesWet,
+                        priorityBase = 1,
+                        successHttp = successHttp,
+                        failedHttp = failedHttp
+                    )
+                }
+                pJob.await() to sJob.await()
+            }
+
+            val allMatches = (primaryRes.first + secondaryRes.first)
+                .sortedWith(
+                    compareByDescending<DatedBasketMatch> { it.isLive }
+                        .thenBy { it.kickoffMillis }
+                        .thenBy { it.priority }
+                )
+                .map { it.match }
+                .distinctBy { "${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
+                .take(80)
+
+            val allSources = (primaryRes.second + secondaryRes.second).distinctBy { it.uri }
+            val diag = if (allMatches.isEmpty() && successHttp.get() == 0 && failedHttp.get() > 0) {
+                "Sem ligação aos servidores oficiais de Basquetebol."
+            } else {
+                null
+            }
+
+            BasketFetchPayload(
+                effectiveCycleInfo = todayCycleInfo,
+                matches = allMatches,
+                sources = allSources,
+                diagnosticError = diag
+            )
+        }
+
     private suspend fun fetchLeagues(
         leagues: List<BasketLeagueConfig>,
         compactDays: List<String>,

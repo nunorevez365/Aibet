@@ -13,6 +13,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -23,6 +24,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.round
 
@@ -87,6 +89,26 @@ class EspnLiveDataSource {
         LeagueConfig("esp.copa_del_rey", "Copa del Rey", 1.38, 1650.0),
         LeagueConfig("uefa.nations", "UEFA Nations League", 1.35, 1700.0)
     )
+
+    private val extendedCatalogBySlug: Map<String, LeagueConfig> = (
+        leagueCatalog + listOf(
+            LeagueConfig("por.2", "Liga Portugal 2", 1.28, 1500.0),
+            LeagueConfig("eng.2", "Championship", 1.36, 1590.0),
+            LeagueConfig("esp.2", "LaLiga 2", 1.24, 1540.0),
+            LeagueConfig("ita.2", "Serie B", 1.26, 1530.0),
+            LeagueConfig("ger.2", "2. Bundesliga", 1.50, 1560.0),
+            LeagueConfig("fra.2", "Ligue 2", 1.24, 1520.0),
+            LeagueConfig("tur.1", "Süper Lig", 1.44, 1590.0),
+            LeagueConfig("bel.1", "Pro League Bélgica", 1.44, 1590.0),
+            LeagueConfig("sco.1", "Premiership Escócia", 1.40, 1550.0),
+            LeagueConfig("bra.1", "Brasileirão Série A", 1.30, 1620.0),
+            LeagueConfig("arg.1", "Liga Profesional Argentina", 1.18, 1580.0),
+            LeagueConfig("usa.1", "MLS", 1.50, 1560.0),
+            LeagueConfig("ksa.1", "Saudi Pro League", 1.48, 1560.0),
+            LeagueConfig("mex.1", "Liga MX", 1.40, 1570.0),
+            LeagueConfig("conmebol.libertadores", "Copa Libertadores", 1.32, 1630.0)
+        )
+        ).associateBy { it.slug }
 
     data class EspnFetchPayload(
         val effectiveCycleInfo: TemporalCycleInfo,
@@ -168,6 +190,189 @@ class EspnLiveDataSource {
                 diagnosticError = diag
             )
         }
+
+    /**
+     * Ultra-fast global "Todos os Jogos Hoje (Pré & Live)" fetch using ESPN's single-endpoint
+     * `soccer/all/scoreboard?dates=YYYYMMDD` (covers ~90% of Betclic daily football slate in 1 call),
+     * augmented with parallel standings for major leagues and odds/form-calibrated xG for all others.
+     * Uncapped (up to 120 matches) and bounded by strict timeouts so the UI never freezes.
+     */
+    suspend fun fetchAllTodayMatches(todayCycleInfo: TemporalCycleInfo): EspnFetchPayload =
+        withContext(Dispatchers.IO) {
+            val allowedDatesWet = todayCycleInfo.exactDatesIso.toSet()
+            val compactDays = todayCycleInfo.exactDatesIso
+                .mapNotNull { isoToCompactDate(it) }
+                .distinct()
+
+            val successHttp = AtomicInteger(0)
+            val failedHttp = AtomicInteger(0)
+
+            val uniqueEventsById = LinkedHashMap<String, JSONObject>()
+            val observedDates = LinkedHashSet<String>()
+            val leagueNamesBySlug = HashMap<String, String>()
+
+            // 1. Primary fast call: ESPN global soccer/all/scoreboard (single request per date!)
+            for (dayCompact in compactDays) {
+                val allUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=$dayCompact"
+                val body = httpGet(allUrl, successHttp, failedHttp, timeoutMs = 7_000)
+                if (body != null) {
+                    collectGlobalSoccerEvents(body, uniqueEventsById, observedDates, leagueNamesBySlug)
+                }
+            }
+
+            // Filter to live ("in") or upcoming ("pre") matching today's Portugal date
+            val matchingGlobal = uniqueEventsById.values.filter { ev ->
+                val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return@filter false
+                val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state", "")
+                    .orEmpty().lowercase(Locale.ROOT)
+                if (state == "post") return@filter false
+                val utcStr = comp.optString("date", ev.optString("date", ""))
+                val wetIso = extractPortugalIsoDate(utcStr)
+                wetIso != null && wetIso in allowedDatesWet
+            }
+
+            val allDated = mutableListOf<DatedMatch>()
+            val sources = mutableListOf<GroundingSource>()
+
+            if (matchingGlobal.isNotEmpty()) {
+                // Group events by resolved league slug so we only fetch standings for active known leagues
+                val grouped = LinkedHashMap<String, MutableList<JSONObject>>()
+                for (ev in matchingGlobal) {
+                    val slug = resolveEventLeagueSlug(ev)
+                    grouped.getOrPut(slug) { mutableListOf() }.add(ev)
+                }
+
+                // Fetch standings in parallel ONLY for recognized leagues (strict 4.5s budget so it never stalls)
+                val activeKnownSlugs = grouped.keys.filter { it in extendedCatalogBySlug }.take(12)
+                val standingsBySlug: Map<String, Map<String, TeamSeasonStats>> =
+                    withTimeoutOrNull(4_500L) {
+                        coroutineScope {
+                            val sem = Semaphore(8)
+                            activeKnownSlugs.map { slug ->
+                                async {
+                                    slug to sem.withPermit { fetchLeagueStandings(slug, timeoutMs = 4_000) }
+                                }
+                            }.awaitAll().toMap()
+                        }
+                    } ?: emptyMap()
+
+                for ((slug, eventsInLeague) in grouped) {
+                    val config = extendedCatalogBySlug[slug] ?: LeagueConfig(
+                        slug = slug,
+                        displayName = leagueNamesBySlug[slug]
+                            ?: resolveEventLeagueName(eventsInLeague.firstOrNull())
+                            ?: slug.replace(".", " ").uppercase(Locale.ROOT),
+                        defaultAvgGoalsPerTeam = 1.35,
+                        baseElo = 1560.0
+                    )
+                    val standings = standingsBySlug[slug].orEmpty()
+                    allDated.addAll(
+                        parseScoreboardEvents(
+                            events = eventsInLeague,
+                            league = config,
+                            standings = standings,
+                            allowedDatesWet = allowedDatesWet
+                        )
+                    )
+                }
+
+                sources.add(
+                    GroundingSource(
+                        title = "ESPN Global • Todos os Jogos de Futebol Hoje",
+                        uri = "https://www.espn.com/soccer/scoreboard"
+                    )
+                )
+            }
+
+            // 2. Fallback: if soccer/all returned < 6 games, also check our primary league catalog
+            if (allDated.size < 6) {
+                val fallbackOutcomes = withTimeoutOrNull(7_000L) {
+                    fetchAcrossLeagues(
+                        leagues = leagueCatalog,
+                        compactDays = compactDays,
+                        allowedDatesWet = allowedDatesWet,
+                        successHttp = successHttp,
+                        failedHttp = failedHttp
+                    )
+                }.orEmpty()
+                allDated.addAll(fallbackOutcomes.flatMap { it.matches })
+                sources.addAll(fallbackOutcomes.mapNotNull { it.source })
+            }
+
+            val sortedMatches = allDated
+                .sortedWith(compareByDescending<DatedMatch> { it.isLive }.thenBy { it.kickoffMillis })
+                .map { it.match }
+                .distinctBy { "${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
+                .take(120)
+
+            val diag = if (sortedMatches.isEmpty() && successHttp.get() == 0 && failedHttp.get() > 0) {
+                "Sem ligação aos servidores oficiais de Futebol. Verifica a internet."
+            } else {
+                null
+            }
+
+            EspnFetchPayload(
+                effectiveCycleInfo = todayCycleInfo,
+                matches = sortedMatches,
+                sources = sources.distinctBy { it.uri },
+                expandedWindow = false,
+                diagnosticError = diag
+            )
+        }
+
+    private fun collectGlobalSoccerEvents(
+        body: String,
+        targetById: MutableMap<String, JSONObject>,
+        observedUpcomingDates: MutableSet<String>,
+        leagueNamesBySlug: MutableMap<String, String>
+    ) {
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return
+        val leaguesArr = json.optJSONArray("leagues")
+        if (leaguesArr != null) {
+            for (l in 0 until leaguesArr.length()) {
+                val lg = leaguesArr.optJSONObject(l) ?: continue
+                val slug = lg.optString("slug", "").trim().lowercase(Locale.ROOT)
+                val name = lg.optString("name", lg.optString("abbreviation", "")).trim()
+                if (slug.isNotBlank() && name.isNotBlank()) {
+                    leagueNamesBySlug[slug] = name
+                }
+            }
+        }
+        collectScoreboardEvents(body, targetById, observedUpcomingDates)
+    }
+
+    private fun resolveEventLeagueSlug(event: JSONObject): String {
+        val seasonSlug = event.optJSONObject("season")?.optString("slug", "").orEmpty().trim()
+        val leagueSlug = event.optJSONObject("league")?.optString("slug", "").orEmpty().trim()
+        val uid = event.optString("uid", "")
+        if (leagueSlug.isNotBlank()) return leagueSlug.lowercase(Locale.ROOT)
+        // Sometimes ESPN puts slug in links[0].href like ".../league/eng.1"
+        val links = event.optJSONArray("links")
+        if (links != null) {
+            for (i in 0 until links.length()) {
+                val href = links.optJSONObject(i)?.optString("href", "").orEmpty()
+                val match = Regex("/league/([a-z0-9._-]+)", RegexOption.IGNORE_CASE).find(href)
+                if (match != null) return match.groupValues[1].lowercase(Locale.ROOT)
+            }
+        }
+        if (seasonSlug.isNotBlank() && !seasonSlug.equals("regular-season", ignoreCase = true)) {
+            return seasonSlug.lowercase(Locale.ROOT)
+        }
+        return if (uid.isNotBlank()) "espn_${uid.take(12)}" else "soccer.world"
+    }
+
+    private fun resolveEventLeagueName(event: JSONObject?): String? {
+        if (event == null) return null
+        val direct = event.optJSONObject("league")?.optString("name", "")?.trim()
+        if (!direct.isNullOrBlank()) return direct
+        val shortDirect = event.optJSONObject("league")?.optString("shortName", "")?.trim()
+        if (!shortDirect.isNullOrBlank()) return shortDirect
+        val seasonName = event.optJSONObject("season")?.optString("displayName", "")?.trim()
+        if (!seasonName.isNullOrBlank() && seasonName.length > 4 && !seasonName.all { it.isDigit() || it == '-' }) {
+            return seasonName
+        }
+        return null
+    }
 
     private suspend fun fetchAcrossLeagues(
         leagues: List<LeagueConfig>,
@@ -278,9 +483,9 @@ class EspnLiveDataSource {
         }
     }
 
-    private fun fetchLeagueStandings(slug: String): Map<String, TeamSeasonStats> {
+    private fun fetchLeagueStandings(slug: String, timeoutMs: Int = 9_000): Map<String, TeamSeasonStats> {
         val url = "https://site.api.espn.com/apis/v2/sports/soccer/$slug/standings"
-        val body = runCatching { httpGet(url, null, null) }.getOrNull() ?: return emptyMap()
+        val body = runCatching { httpGet(url, null, null, timeoutMs) }.getOrNull() ?: return emptyMap()
         return runCatching { parseStandingsMap(JSONObject(body)) }.getOrDefault(emptyMap())
     }
 
@@ -387,7 +592,7 @@ class EspnLiveDataSource {
             val homeStats = standings[homeId] ?: standings[homeName.lowercase(Locale.ROOT)]
             val awayStats = standings[awayId] ?: standings[awayName.lowercase(Locale.ROOT)]
 
-            val (xgHome, xgAway) = estimateEmpiricalXg(
+            var (xgHome, xgAway) = estimateEmpiricalXg(
                 homeStats = homeStats,
                 awayStats = awayStats,
                 homeForm = homeObj.optString("form", ""),
@@ -395,14 +600,37 @@ class EspnLiveDataSource {
                 leagueAvg = leagueAvgGf
             )
 
-            val eloHome = estimateEmpiricalElo(homeStats, homeObj.optString("form", ""), league.baseElo)
-            val eloAway = estimateEmpiricalElo(awayStats, awayObj.optString("form", ""), league.baseElo)
+            var eloHome = estimateEmpiricalElo(homeStats, homeObj.optString("form", ""), league.baseElo)
+            var eloAway = estimateEmpiricalElo(awayStats, awayObj.optString("form", ""), league.baseElo)
 
             val extractedOdds = extractRealOrBaselineOdds(
                 oddsArray = comp.optJSONArray("odds"),
                 xgHome = xgHome,
                 xgAway = xgAway
             )
+
+            // When a league from global `soccer/all` has no separate standings table fetched,
+            // anchor xG & Elo cleanly using real live market odds + W-D-L records so probability precision stays razor-sharp!
+            if ((homeStats == null || awayStats == null) && extractedOdds.fromProviderName != null) {
+                val inv1 = 1.0 / extractedOdds.odd1.coerceAtLeast(1.04)
+                val invX = 1.0 / extractedOdds.oddX.coerceAtLeast(1.04)
+                val inv2 = 1.0 / extractedOdds.odd2.coerceAtLeast(1.04)
+                val sumInv = (inv1 + invX + inv2).coerceAtLeast(0.01)
+                val p1 = (inv1 / sumInv).coerceIn(0.05, 0.90)
+                val p2 = (inv2 / sumInv).coerceIn(0.05, 0.90)
+
+                val marketTotal = extractedOdds.realOverUnder?.coerceIn(1.75, 4.10) ?: (xgHome + xgAway).coerceIn(2.15, 3.15)
+                val strengthShare = ((p1 + 0.5 * (1.0 - p1 - p2))).coerceIn(0.22, 0.78)
+                val marketXgH = (marketTotal * strengthShare).coerceIn(0.45, 3.25)
+                val marketXgA = (marketTotal * (1.0 - strengthShare)).coerceIn(0.35, 3.00)
+                xgHome = round2(xgHome * 0.30 + marketXgH * 0.70)
+                xgAway = round2(xgAway * 0.30 + marketXgA * 0.70)
+
+                val ratio = (p1 / p2).coerceIn(0.10, 10.0)
+                val marketEloGap = (ln(ratio) / ln(10.0) * 260.0).coerceIn(-340.0, 340.0)
+                eloHome = round((league.baseElo + marketEloGap / 2.0).coerceIn(1350.0, 2050.0))
+                eloAway = round((league.baseElo - marketEloGap / 2.0).coerceIn(1350.0, 2050.0))
+            }
 
             val kickoffWet = formatDateToPortugalLabel(parsedDate)
             val isLiveMatch = statusState == "in"
@@ -542,7 +770,8 @@ class EspnLiveDataSource {
         val oddOver25: Double,
         val oddUnder35: Double,
         val oddBtts: Double,
-        val fromProviderName: String?
+        val fromProviderName: String?,
+        val realOverUnder: Double? = null
     )
 
     private fun extractRealOrBaselineOdds(
@@ -554,6 +783,7 @@ class EspnLiveDataSource {
         var realOdd1: Double? = null
         var realOddX: Double? = null
         var realOdd2: Double? = null
+        var realOverUnder: Double? = null
 
         if (oddsArray != null && oddsArray.length() > 0) {
             val first = oddsArray.optJSONObject(0)
@@ -562,6 +792,10 @@ class EspnLiveDataSource {
                 realOdd1 = parseEspnOddObject(first.optJSONObject("homeTeamOdds"))
                 realOddX = parseEspnOddObject(first.optJSONObject("drawOdds"))
                 realOdd2 = parseEspnOddObject(first.optJSONObject("awayTeamOdds"))
+                val ou = first.optDouble("overUnder", Double.NaN)
+                if (!ou.isNaN() && ou in 1.25..5.5) {
+                    realOverUnder = ou
+                }
             }
         }
 
@@ -599,7 +833,8 @@ class EspnLiveDataSource {
             oddOver25 = fairToBookOdd(pO25),
             oddUnder35 = fairToBookOdd(pU35),
             oddBtts = fairToBookOdd(pBtts),
-            fromProviderName = if (realOdd1 != null && realOdd2 != null) providerName ?: "ESPN Odds" else null
+            fromProviderName = if (realOdd1 != null && realOdd2 != null) providerName ?: "ESPN Odds" else null,
+            realOverUnder = realOverUnder
         )
     }
 
@@ -718,13 +953,14 @@ class EspnLiveDataSource {
     private fun httpGet(
         urlString: String,
         successCounter: AtomicInteger?,
-        failedCounter: AtomicInteger?
+        failedCounter: AtomicInteger?,
+        timeoutMs: Int = 9_000
     ): String? {
         return try {
             val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 9_000
-                readTimeout = 9_000
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) BetQuantAI/1.0")
                 setRequestProperty("Accept", "application/json")

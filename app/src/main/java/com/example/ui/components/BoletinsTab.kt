@@ -116,7 +116,8 @@ fun BoletinsTab(
     onSaveAllTennisSlips: () -> Unit,
     onOpenMatrixForMatch: (Int) -> Unit,
     onOpenMatrixForBasketballMatch: (Int) -> Unit,
-    onOpenMatrixForTennisMatch: (Int) -> Unit
+    onOpenMatrixForTennisMatch: (Int) -> Unit,
+    onOpenAllToday: () -> Unit = {}
 ) {
     val isCurrentlyLoading = when (uiState.sportMode) {
         SportMode.FOOTBALL -> uiState.analysisState is AnalysisUiState.Analyzing
@@ -141,6 +142,41 @@ fun BoletinsTab(
                 sportMode = uiState.sportMode,
                 onSelectSport = onSelectSport
             )
+        }
+
+        item(key = "all_today_quick_cta") {
+            val todayCount = uiState.allTodaySlate.totalCount
+            OutlinedButton(
+                onClick = onOpenAllToday,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("boletins_all_today_button"),
+                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.30f),
+                    contentColor = MaterialTheme.colorScheme.secondary
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Public,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (todayCount > 0) {
+                        "TODOS os Jogos Hoje • Pré & Live ($todayCount)"
+                    } else {
+                        "TODOS os Jogos Hoje • Pré & Live"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         item(key = "cycle_day_selector") {

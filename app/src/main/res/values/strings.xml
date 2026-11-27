@@ -2,7 +2,7 @@
     <string name="app_name">BetQuant AI</string>
     <string name="app_subtitle">Motor Quantitativo • Betclic PT</string>
     <string name="tab_slips">Boletins</string>
-    <string name="tab_hourly">Por Hora</string>
+    <string name="tab_hourly">Todos</string>
     <string name="tab_matrix">Matriz Quant</string>
     <string name="tab_history">Histórico/ROI</string>
     <string name="cta_analyze_generate">Analisar &amp; Gerar Boletins</string>

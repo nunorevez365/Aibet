@@ -20,16 +20,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsBasketball
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.SportsTennis
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,14 +44,18 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.quant.BasketballMarketType
 import com.example.quant.BasketballMatchAnalysis
 import com.example.quant.MarketSentimentInfo
@@ -66,6 +78,7 @@ import com.example.quant.SportMode
 import com.example.quant.TennisMarketType
 import com.example.quant.TennisMatchAnalysis
 import com.example.quant.TennisQuantEngine
+import com.example.ui.AllTodaySlateState
 import com.example.ui.AnalysisUiState
 import com.example.ui.BasketballUiState
 import com.example.ui.BetUiState
@@ -84,49 +97,108 @@ private enum class HourlySportFilter(val label: String, val tag: String) {
     TENNIS("Ténis", "hourly_filter_tennis")
 }
 
+private enum class HourlyStatusFilter(val label: String, val tag: String) {
+    ALL("Todos", "hourly_status_all"),
+    LIVE("Ao Vivo", "hourly_status_live"),
+    PRE("Pré-Jogo", "hourly_status_pre"),
+    HIGH_PROB("Alta Prob. ≥70%", "hourly_status_high_prob")
+}
+
+private data class BestSafePick(
+    val label: String,
+    val probability: Double,
+    val odd: Double
+)
+
+private data class HourBucketGroup(
+    val bucketKey: String,
+    val shortChipLabel: String,
+    val headerTitle: String,
+    val hourBadge: String,
+    val isToday: Boolean,
+    val sortMillis: Long,
+    val entries: List<HourlyMatchEntry>
+)
+
 private sealed interface HourlyMatchEntry {
-    val id: String
+    val uniqueKey: String
+    val rawId: String
     val sport: SportMode
-    val matchIndex: Int
     val kickoffMillis: Long
     val kickoffLabel: String
     val isLive: Boolean
     val liveScoreText: String
+    val searchText: String
+    val bestPick: BestSafePick?
 
     data class Football(
-        override val matchIndex: Int,
         val analysis: MatchQuantAnalysis,
         override val kickoffMillis: Long
     ) : HourlyMatchEntry {
-        override val id: String = "f_${analysis.rawMatch.id}"
+        override val uniqueKey: String = "f_${analysis.rawMatch.id}"
+        override val rawId: String = analysis.rawMatch.id
         override val sport: SportMode = SportMode.FOOTBALL
         override val kickoffLabel: String = analysis.rawMatch.dataHoraWet
         override val isLive: Boolean = analysis.rawMatch.isLive
         override val liveScoreText: String = analysis.rawMatch.liveScoreText
+        override val searchText: String =
+            "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao}".lowercase(Locale.ROOT)
+        override val bestPick: BestSafePick? = analysis.markets
+            .filter { it.market != MarketType.DRAW }
+            .maxByOrNull { it.trueProbability }
+            ?.let { BestSafePick(it.market.displayName, it.trueProbability, it.odd) }
     }
 
     data class Basketball(
-        override val matchIndex: Int,
         val analysis: BasketballMatchAnalysis,
         override val kickoffMillis: Long
     ) : HourlyMatchEntry {
-        override val id: String = "b_${analysis.rawMatch.id}"
+        override val uniqueKey: String = "b_${analysis.rawMatch.id}"
+        override val rawId: String = analysis.rawMatch.id
         override val sport: SportMode = SportMode.BASKETBALL
         override val kickoffLabel: String = analysis.rawMatch.dataHoraWet
         override val isLive: Boolean = analysis.rawMatch.isLive
         override val liveScoreText: String = analysis.rawMatch.liveScoreText
+        override val searchText: String =
+            "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao}".lowercase(Locale.ROOT)
+        override val bestPick: BestSafePick? = (
+            analysis.markets.firstOrNull { it.market == BasketballMarketType.OVER_SAFE_1SD }
+                ?: analysis.markets.firstOrNull { it.market == BasketballMarketType.OVER_ULTRA_SAFE_SD }
+            )?.let {
+                BestSafePick(
+                    label = "Mais ${String.format(Locale.US, "%.1f", it.numericLine)} pts (−σ)",
+                    probability = it.trueProbability,
+                    odd = it.odd
+                )
+            }
     }
 
     data class Tennis(
-        override val matchIndex: Int,
         val analysis: TennisMatchAnalysis,
         override val kickoffMillis: Long
     ) : HourlyMatchEntry {
-        override val id: String = "t_${analysis.rawMatch.id}"
+        override val uniqueKey: String = "t_${analysis.rawMatch.id}"
+        override val rawId: String = analysis.rawMatch.id
         override val sport: SportMode = SportMode.TENNIS
         override val kickoffLabel: String = analysis.rawMatch.dataHoraWet
         override val isLive: Boolean = analysis.rawMatch.isLive
         override val liveScoreText: String = analysis.rawMatch.liveScoreText
+        override val searchText: String =
+            "${analysis.rawMatch.jogador1} ${analysis.rawMatch.jogador2} ${analysis.rawMatch.torneio} ${analysis.rawMatch.circuito}".lowercase(Locale.ROOT)
+        override val bestPick: BestSafePick? = run {
+            val winSet = if (analysis.probP1Win >= 0.5) {
+                analysis.markets.firstOrNull { it.market == TennisMarketType.P1_WIN_A_SET }
+            } else {
+                analysis.markets.firstOrNull { it.market == TennisMarketType.P2_WIN_A_SET }
+            }
+            val ml = if (analysis.probP1Win >= 0.5) {
+                analysis.markets.firstOrNull { it.market == TennisMarketType.P1_ML }
+            } else {
+                analysis.markets.firstOrNull { it.market == TennisMarketType.P2_ML }
+            }
+            val chosen = if (ml != null && ml.trueProbability >= 0.68) ml else (winSet ?: ml)
+            chosen?.let { BestSafePick(it.lineLabel, it.trueProbability, it.odd) }
+        }
     }
 }
 
@@ -220,80 +292,247 @@ fun MarketSentimentBanner(
 }
 
 @Composable
+fun SingleMatchAiCalibrateButton(
+    isCalibrating: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = !isCalibrating,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("matrix_calibrate_ai_button"),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f))
+    ) {
+        if (isCalibrating) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "A calibrar Sentimento IA para este jogo…",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Calibrar Sentimento IA (só este jogo)",
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 fun HourlyScheduleTab(
     uiState: BetUiState,
-    onAnalyzeAllSports: () -> Unit,
+    onLoadAllToday: () -> Unit,
     onAnalyzeSport: (SportMode) -> Unit,
-    onOpenMatchDetail: (SportMode, Int) -> Unit
+    onOpenMatchById: (SportMode, String) -> Unit
 ) {
-    var selectedFilter by rememberSaveable { mutableStateOf(HourlySportFilter.ALL) }
+    var selectedSport by rememberSaveable { mutableStateOf(HourlySportFilter.ALL) }
+    var selectedStatus by rememberSaveable { mutableStateOf(HourlyStatusFilter.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
+    val slate = uiState.allTodaySlate
     val footballBundle = (uiState.analysisState as? AnalysisUiState.Success)?.bundle
     val basketBundle = (uiState.basketballState as? BasketballUiState.Success)?.bundle
     val tennisBundle = (uiState.tennisState as? TennisUiState.Success)?.bundle
 
-    val isFootballLoading = uiState.analysisState is AnalysisUiState.Analyzing
-    val isBasketLoading = uiState.basketballState is BasketballUiState.Analyzing
-    val isTennisLoading = uiState.tennisState is TennisUiState.Analyzing
-    val isAnyLoading = isFootballLoading || isBasketLoading || isTennisLoading
+    // Merge uncapped Todos Hoje slate with any active Boletins bundle matches (deduplicated by rawId)
+    val mergedFootball = remember(slate.footballMatches, footballBundle) {
+        val map = LinkedHashMap<String, MatchQuantAnalysis>()
+        slate.footballMatches.forEach { map[it.rawMatch.id] = it }
+        footballBundle?.matches?.forEach { map.putIfAbsent(it.rawMatch.id, it) }
+        map.values.toList()
+    }
+    val mergedBasket = remember(slate.basketballMatches, basketBundle) {
+        val map = LinkedHashMap<String, BasketballMatchAnalysis>()
+        slate.basketballMatches.forEach { map[it.rawMatch.id] = it }
+        basketBundle?.matches?.forEach { map.putIfAbsent(it.rawMatch.id, it) }
+        map.values.toList()
+    }
+    val mergedTennis = remember(slate.tennisMatches, tennisBundle) {
+        val map = LinkedHashMap<String, TennisMatchAnalysis>()
+        slate.tennisMatches.forEach { map[it.rawMatch.id] = it }
+        tennisBundle?.matches?.forEach { map.putIfAbsent(it.rawMatch.id, it) }
+        map.values.toList()
+    }
 
-    val allEntries = remember(footballBundle, basketBundle, tennisBundle, selectedFilter) {
-        val list = mutableListOf<HourlyMatchEntry>()
-        if (selectedFilter == HourlySportFilter.ALL || selectedFilter == HourlySportFilter.FOOTBALL) {
-            footballBundle?.matches?.forEachIndexed { idx, m ->
-                val ts = resolveSortMillis(m.rawMatch.kickoffMillis, m.rawMatch.dataHoraWet)
-                list.add(HourlyMatchEntry.Football(idx, m, ts))
-            }
+    val allCombinedEntries = remember(mergedFootball, mergedBasket, mergedTennis) {
+        val list = ArrayList<HourlyMatchEntry>(mergedFootball.size + mergedBasket.size + mergedTennis.size)
+        mergedFootball.forEach { m ->
+            list.add(HourlyMatchEntry.Football(m, resolveSortMillis(m.rawMatch.kickoffMillis, m.rawMatch.dataHoraWet)))
         }
-        if (selectedFilter == HourlySportFilter.ALL || selectedFilter == HourlySportFilter.BASKETBALL) {
-            basketBundle?.matches?.forEachIndexed { idx, m ->
-                val ts = resolveSortMillis(m.rawMatch.kickoffMillis, m.rawMatch.dataHoraWet)
-                list.add(HourlyMatchEntry.Basketball(idx, m, ts))
-            }
+        mergedBasket.forEach { m ->
+            list.add(HourlyMatchEntry.Basketball(m, resolveSortMillis(m.rawMatch.kickoffMillis, m.rawMatch.dataHoraWet)))
         }
-        if (selectedFilter == HourlySportFilter.ALL || selectedFilter == HourlySportFilter.TENNIS) {
-            tennisBundle?.matches?.forEachIndexed { idx, m ->
-                val ts = resolveSortMillis(m.rawMatch.kickoffMillis, m.rawMatch.dataHoraWet)
-                list.add(HourlyMatchEntry.Tennis(idx, m, ts))
-            }
+        mergedTennis.forEach { m ->
+            list.add(HourlyMatchEntry.Tennis(m, resolveSortMillis(m.rawMatch.kickoffMillis, m.rawMatch.dataHoraWet)))
         }
         list.sortedWith(compareByDescending<HourlyMatchEntry> { it.isLive }.thenBy { it.kickoffMillis })
     }
 
-    val liveEntries = remember(allEntries) { allEntries.filter { it.isLive } }
-    val upcomingEntries = remember(allEntries) { allEntries.filterNot { it.isLive } }
+    val normalizedQuery = remember(searchQuery) { searchQuery.trim().lowercase(Locale.ROOT) }
+
+    val filteredEntries = remember(allCombinedEntries, selectedSport, selectedStatus, normalizedQuery) {
+        allCombinedEntries.filter { entry ->
+            val sportOk = when (selectedSport) {
+                HourlySportFilter.ALL -> true
+                HourlySportFilter.FOOTBALL -> entry.sport == SportMode.FOOTBALL
+                HourlySportFilter.BASKETBALL -> entry.sport == SportMode.BASKETBALL
+                HourlySportFilter.TENNIS -> entry.sport == SportMode.TENNIS
+            }
+            if (!sportOk) return@filter false
+
+            val statusOk = when (selectedStatus) {
+                HourlyStatusFilter.ALL -> true
+                HourlyStatusFilter.LIVE -> entry.isLive
+                HourlyStatusFilter.PRE -> !entry.isLive
+                HourlyStatusFilter.HIGH_PROB -> (entry.bestPick?.probability ?: 0.0) >= 0.70
+            }
+            if (!statusOk) return@filter false
+
+            if (normalizedQuery.isNotBlank() && !entry.searchText.contains(normalizedQuery)) {
+                return@filter false
+            }
+            true
+        }
+    }
+
+    val totalLiveAll = remember(allCombinedEntries) { allCombinedEntries.count { it.isLive } }
+    val totalPreAll = allCombinedEntries.size - totalLiveAll
+    val liveEntries = remember(filteredEntries) { filteredEntries.filter { it.isLive } }
+    val upcomingEntries = remember(filteredEntries) { filteredEntries.filterNot { it.isLive } }
+
+    // Group upcoming matches into chronological Portugal hour slots (e.g. 15:00, 16:00, 20:00)
+    val hourGroups = remember(upcomingEntries) {
+        buildHourBucketGroups(upcomingEntries)
+    }
+
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+
+    // Compute exact LazyColumn item indices for 1-tap quick hour jumping
+    val headerCountBeforeTimeline = if (filteredEntries.isNotEmpty() && (liveEntries.isNotEmpty() || hourGroups.isNotEmpty())) {
+        6 // header + liveStatusBanner + search + sportFilters + statusFilters + quickHourBar
+    } else {
+        5 // header + liveStatusBanner + search + sportFilters + statusFilters
+    }
+
+    val liveSectionIndex = headerCountBeforeTimeline
+    val hourGroupStartIndices = remember(hourGroups, liveEntries, headerCountBeforeTimeline) {
+        val map = HashMap<String, Int>(hourGroups.size)
+        var cursor = headerCountBeforeTimeline
+        if (liveEntries.isNotEmpty()) {
+            cursor += 1 + liveEntries.size
+        }
+        hourGroups.forEach { group ->
+            map[group.bucketKey] = cursor
+            cursor += 1 + group.entries.size
+        }
+        map
+    }
+
+    val nextKickoffLabel = remember(upcomingEntries) {
+        upcomingEntries.firstOrNull()?.let { extractShortHourLabel(it.kickoffLabel) }
+    }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "hourly_header") {
-            HourlyHeaderCard(
-                cycleLabel = "${uiState.cycleInfo.startDateIso} a ${uiState.cycleInfo.endDateIso}",
-                totalCount = allEntries.size,
-                liveCount = liveEntries.size,
-                isFootballLoading = isFootballLoading,
-                isBasketLoading = isBasketLoading,
-                isTennisLoading = isTennisLoading,
-                onRefreshAll = onAnalyzeAllSports
+            AllTodayHeaderCard(
+                slate = slate,
+                totalCount = allCombinedEntries.size,
+                liveCount = totalLiveAll,
+                preCount = totalPreAll,
+                onLoadAllToday = onLoadAllToday
             )
         }
 
-        item(key = "hourly_filters") {
+        item(key = "hourly_live_status_strip") {
+            LiveStatusQuickStrip(
+                liveCount = liveEntries.size,
+                nextKickoffLabel = nextKickoffLabel,
+                onJumpLive = {
+                    if (liveEntries.isNotEmpty()) {
+                        coroutineScope.launch { listState.animateScrollToItem(liveSectionIndex) }
+                    }
+                }
+            )
+        }
+
+        item(key = "hourly_search") {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hourly_search_input"),
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = "Pesquisar equipa, jogador ou liga (Pré & Live)…",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = "Pesquisar jogos",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Filled.Clear,
+                                contentDescription = "Limpar pesquisa"
+                            )
+                        }
+                    }
+                },
+                shape = MaterialTheme.shapes.medium,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            )
+        }
+
+        item(key = "hourly_sport_filters") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(HourlySportFilter.entries) { filter ->
                     val count = when (filter) {
-                        HourlySportFilter.ALL -> (footballBundle?.matches?.size ?: 0) +
-                            (basketBundle?.matches?.size ?: 0) +
-                            (tennisBundle?.matches?.size ?: 0)
-                        HourlySportFilter.FOOTBALL -> footballBundle?.matches?.size ?: 0
-                        HourlySportFilter.BASKETBALL -> basketBundle?.matches?.size ?: 0
-                        HourlySportFilter.TENNIS -> tennisBundle?.matches?.size ?: 0
+                        HourlySportFilter.ALL -> allCombinedEntries.size
+                        HourlySportFilter.FOOTBALL -> mergedFootball.size
+                        HourlySportFilter.BASKETBALL -> mergedBasket.size
+                        HourlySportFilter.TENNIS -> mergedTennis.size
                     }
                     FilterChip(
-                        selected = selectedFilter == filter,
-                        onClick = { selectedFilter = filter },
+                        selected = selectedSport == filter,
+                        onClick = { selectedSport = filter },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag(filter.tag),
@@ -313,42 +552,107 @@ fun HourlyScheduleTab(
             }
         }
 
-        if (allEntries.isEmpty()) {
+        item(key = "hourly_status_filters") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(HourlyStatusFilter.entries) { stFilter ->
+                    val chipLabel = when (stFilter) {
+                        HourlyStatusFilter.LIVE -> "Ao Vivo ($totalLiveAll)"
+                        HourlyStatusFilter.PRE -> "Pré-Jogo ($totalPreAll)"
+                        else -> stFilter.label
+                    }
+                    FilterChip(
+                        selected = selectedStatus == stFilter,
+                        onClick = { selectedStatus = stFilter },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag(stFilter.tag),
+                        label = {
+                            Text(
+                                text = chipLabel,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = if (stFilter == HourlyStatusFilter.LIVE) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            selectedLabelColor = if (stFilter == HourlyStatusFilter.LIVE) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.secondary
+                            }
+                        )
+                    )
+                }
+            }
+        }
+
+        if (filteredEntries.isNotEmpty() && (liveEntries.isNotEmpty() || hourGroups.isNotEmpty())) {
+            item(key = "hourly_quick_jump_bar") {
+                QuickHourJumpBar(
+                    liveCount = liveEntries.size,
+                    hourGroups = hourGroups,
+                    onJumpLive = {
+                        coroutineScope.launch { listState.animateScrollToItem(liveSectionIndex) }
+                    },
+                    onJumpHour = { bucketKey ->
+                        val target = hourGroupStartIndices[bucketKey]
+                        if (target != null) {
+                            coroutineScope.launch { listState.animateScrollToItem(target) }
+                        }
+                    }
+                )
+            }
+        }
+
+        if (filteredEntries.isEmpty()) {
             item(key = "hourly_empty") {
                 HourlyEmptyCard(
-                    selectedFilter = selectedFilter,
-                    isLoading = isAnyLoading,
-                    onLoadAll = onAnalyzeAllSports,
-                    onLoadSport = onAnalyzeSport
+                    hasAnyLoaded = allCombinedEntries.isNotEmpty(),
+                    selectedSport = selectedSport,
+                    isLoading = slate.isLoading,
+                    errorMessage = slate.errorMessage,
+                    onLoadAllToday = onLoadAllToday,
+                    onLoadSport = onAnalyzeSport,
+                    onResetFilters = {
+                        selectedSport = HourlySportFilter.ALL
+                        selectedStatus = HourlyStatusFilter.ALL
+                        searchQuery = ""
+                    }
                 )
             }
         } else {
             if (liveEntries.isNotEmpty()) {
                 item(key = "hourly_live_section_title") {
                     HourlySectionDivider(
-                        title = "AO VIVO AGORA (${liveEntries.size})",
+                        title = "A DAR AGORA (AO VIVO) • ${liveEntries.size} ${if (liveEntries.size == 1) "JOGO" else "JOGOS"}",
                         accent = MaterialTheme.colorScheme.error
                     )
                 }
-                items(items = liveEntries, key = { "live_${it.id}" }) { entry ->
+                items(items = liveEntries, key = { "live_${it.uniqueKey}" }) { entry ->
                     HourlyMatchAnalysisCard(
                         entry = entry,
-                        onClick = { onOpenMatchDetail(entry.sport, entry.matchIndex) }
+                        onClick = { onOpenMatchById(entry.sport, entry.rawId) }
                     )
                 }
             }
 
-            if (upcomingEntries.isNotEmpty()) {
-                item(key = "hourly_upcoming_section_title") {
-                    HourlySectionDivider(
-                        title = "PRÓXIMOS POR HORA (PT) • ${upcomingEntries.size} JOGOS",
-                        accent = MaterialTheme.colorScheme.primary
+            hourGroups.forEach { group ->
+                item(key = "hour_header_${group.bucketKey}") {
+                    HourSlotHeaderBar(
+                        hourBadge = group.hourBadge,
+                        title = group.headerTitle,
+                        matchCount = group.entries.size,
+                        isToday = group.isToday
                     )
                 }
-                items(items = upcomingEntries, key = { "up_${it.id}" }) { entry ->
+                items(items = group.entries, key = { "up_${group.bucketKey}_${it.uniqueKey}" }) { entry ->
                     HourlyMatchAnalysisCard(
                         entry = entry,
-                        onClick = { onOpenMatchDetail(entry.sport, entry.matchIndex) }
+                        onClick = { onOpenMatchById(entry.sport, entry.rawId) }
                     )
                 }
             }
@@ -357,20 +661,239 @@ fun HourlyScheduleTab(
 }
 
 @Composable
-private fun HourlyHeaderCard(
-    cycleLabel: String,
+private fun LiveStatusQuickStrip(
+    liveCount: Int,
+    nextKickoffLabel: String?,
+    onJumpLive: () -> Unit
+) {
+    val hasLive = liveCount > 0
+    val accent = if (hasLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val bg = if (hasLive) {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(enabled = hasLive, onClick = onJumpLive)
+            .testTag("hourly_live_status_banner"),
+        shape = MaterialTheme.shapes.small,
+        color = bg,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+                Text(
+                    text = if (hasLive) {
+                        "$liveCount ${if (liveCount == 1) "jogo a dar AGORA" else "jogos a dar AGORA"} (Ao Vivo)"
+                    } else if (nextKickoffLabel != null) {
+                        "Sem jogos ao vivo agora • Próximo às $nextKickoffLabel"
+                    } else {
+                        "Toca em Carregar para ver os jogos por hora"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (hasLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (hasLive) {
+                Text(
+                    text = "Ver Live ↓",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickHourJumpBar(
+    liveCount: Int,
+    hourGroups: List<HourBucketGroup>,
+    onJumpLive: () -> Unit,
+    onJumpHour: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Ir direto para a hora (Portugal):",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (liveCount > 0) {
+                item(key = "jump_live") {
+                    Surface(
+                        onClick = onJumpLive,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("hour_jump_live"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.error)
+                            )
+                            Text(
+                                text = "Ao Vivo ($liveCount)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+            items(items = hourGroups, key = { "jump_${it.bucketKey}" }) { group ->
+                Surface(
+                    onClick = { onJumpHour(group.bucketKey) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("hour_jump_${group.bucketKey}"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccessTime,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "${group.shortChipLabel} (${group.entries.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HourSlotHeaderBar(
+    hourBadge: String,
+    title: String,
+    matchCount: Int,
+    isToday: Boolean
+) {
+    val accent = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = accent.copy(alpha = 0.18f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AccessTime,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = hourBadge,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+        Text(
+            text = "$matchCount ${if (matchCount == 1) "jogo" else "jogos"}",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = MonoFontFamily,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun AllTodayHeaderCard(
+    slate: AllTodaySlateState,
     totalCount: Int,
     liveCount: Int,
-    isFootballLoading: Boolean,
-    isBasketLoading: Boolean,
-    isTennisLoading: Boolean,
-    onRefreshAll: () -> Unit
+    preCount: Int,
+    onLoadAllToday: () -> Unit
 ) {
-    val isAnyLoading = isFootballLoading || isBasketLoading || isTennisLoading
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(
@@ -388,19 +911,20 @@ private fun HourlyHeaderCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.AccessTime,
+                        imageVector = Icons.Filled.Public,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Column {
                         Text(
-                            text = "Análise por Hora (Portugal)",
+                            text = "Todos os Jogos Hoje • Pré & Live",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        val stamp = if (slate.lastUpdatedLabel.isNotBlank()) " • Atualizado ${slate.lastUpdatedLabel}" else ""
                         Text(
-                            text = "$cycleLabel • $totalCount jogos ($liveCount ao vivo)",
+                            text = "$totalCount jogos ($liveCount ao vivo • $preCount pré)$stamp",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -411,34 +935,38 @@ private fun HourlyHeaderCard(
             }
 
             Text(
-                text = "Todos os jogos a decorrer e próximos ordenados por hora, com sentimento de mercado, resultados corretos, Mais Pontos (−σ) e resultados mais prováveis.",
+                text = "Motor instantâneo sem travar: cálculos de alta probabilidade (1X/X2, Res. Exatos, Basquet Mais Pontos −σ, Ténis Markov) + sentimento de mercado. Toca em qualquer jogo para ajustar odds Pré ou Live.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            OutlinedButton(
-                onClick = onRefreshAll,
-                enabled = !isAnyLoading,
+            Button(
+                onClick = onLoadAllToday,
+                enabled = !slate.isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("hourly_refresh_all_button"),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                    .heightIn(min = 50.dp)
+                    .testTag("hourly_load_all_today_button"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
             ) {
-                if (isAnyLoading) {
+                if (slate.isLoading) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     val active = buildList {
-                        if (isFootballLoading) add("Futebol")
-                        if (isBasketLoading) add("Basquet")
-                        if (isTennisLoading) add("Ténis")
+                        if (slate.isLoadingFootball) add("Futebol")
+                        if (slate.isLoadingBasketball) add("Basquet")
+                        if (slate.isLoadingTennis) add("Ténis")
                     }.joinToString(", ")
                     Text(
-                        text = "A atualizar: $active…",
+                        text = "A carregar: ${active.ifBlank { "Todos" }}…",
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -450,7 +978,12 @@ private fun HourlyHeaderCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Carregar / Atualizar Todos os Desportos",
+                        text = if (totalCount > 0) {
+                            "Atualizar TODOS os Jogos de Hoje"
+                        } else {
+                            "Carregar TODOS os Jogos de Hoje"
+                        },
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -484,10 +1017,13 @@ private fun HourlySectionDivider(title: String, accent: Color) {
 
 @Composable
 private fun HourlyEmptyCard(
-    selectedFilter: HourlySportFilter,
+    hasAnyLoaded: Boolean,
+    selectedSport: HourlySportFilter,
     isLoading: Boolean,
-    onLoadAll: () -> Unit,
-    onLoadSport: (SportMode) -> Unit
+    errorMessage: String?,
+    onLoadAllToday: () -> Unit,
+    onLoadSport: (SportMode) -> Unit,
+    onResetFilters: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -507,41 +1043,61 @@ private fun HourlyEmptyCard(
                 modifier = Modifier.size(42.dp)
             )
             Text(
-                text = "Sem jogos carregados para ${selectedFilter.label}",
+                text = if (hasAnyLoaded) {
+                    "Nenhum jogo corresponde aos filtros"
+                } else {
+                    "Pronto para carregar TODOS os jogos de hoje"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Toca abaixo para consultar agora os jogos oficiais em direto e próximos por hora com análise completa e sentimento de mercado.",
+                text = errorMessage ?: if (hasAnyLoaded) {
+                    "Limpa a pesquisa ou muda o filtro de estado (Ao Vivo / Pré-Jogo / Alta Prob.) para ver todos os jogos disponíveis."
+                } else {
+                    "Toca abaixo para carregar todas as ligas de Futebol, NBA/NCAA e ATP/WTA de hoje em segundos, sem travar."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Button(
-                onClick = {
-                    when (selectedFilter) {
-                        HourlySportFilter.ALL -> onLoadAll()
-                        HourlySportFilter.FOOTBALL -> onLoadSport(SportMode.FOOTBALL)
-                        HourlySportFilter.BASKETBALL -> onLoadSport(SportMode.BASKETBALL)
-                        HourlySportFilter.TENNIS -> onLoadSport(SportMode.TENNIS)
-                    }
-                },
-                enabled = !isLoading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("hourly_empty_load_button")
-            ) {
-                Text(
-                    text = if (selectedFilter == HourlySportFilter.ALL) {
-                        "Carregar Futebol, Basquet & Ténis"
-                    } else {
-                        "Carregar ${selectedFilter.label}"
+            if (hasAnyLoaded) {
+                OutlinedButton(
+                    onClick = onResetFilters,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("hourly_reset_filters_button")
+                ) {
+                    Text(text = "Mostrar Todos os Jogos Carregados")
+                }
+            } else {
+                Button(
+                    onClick = {
+                        when (selectedSport) {
+                            HourlySportFilter.ALL -> onLoadAllToday()
+                            HourlySportFilter.FOOTBALL -> onLoadSport(SportMode.FOOTBALL)
+                            HourlySportFilter.BASKETBALL -> onLoadSport(SportMode.BASKETBALL)
+                            HourlySportFilter.TENNIS -> onLoadSport(SportMode.TENNIS)
+                        }
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    enabled = !isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("hourly_empty_load_button")
+                ) {
+                    Text(
+                        text = if (selectedSport == HourlySportFilter.ALL) {
+                            "Carregar TODOS os Jogos Hoje"
+                        } else {
+                            "Carregar ${selectedSport.label}"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -568,7 +1124,7 @@ private fun HourlyMatchAnalysisCard(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
-            .testTag("hourly_card_${entry.id}"),
+            .testTag("hourly_card_${entry.uniqueKey}"),
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(
             width = if (entry.isLive) 1.5.dp else 1.dp,
@@ -580,7 +1136,6 @@ private fun HourlyMatchAnalysisCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top bar: Time / Live pill + Sport & Competition + Sentiment Score
             val competition = when (entry) {
                 is HourlyMatchEntry.Football -> entry.analysis.rawMatch.competicao
                 is HourlyMatchEntry.Basketball -> entry.analysis.rawMatch.competicao
@@ -592,6 +1147,7 @@ private fun HourlyMatchAnalysisCard(
                 is HourlyMatchEntry.Tennis -> entry.analysis.sentiment
             }
 
+            // Top row: Live/Pre pill + League + Sentiment score
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -608,9 +1164,9 @@ private fun HourlyMatchAnalysisCard(
                     ) {
                         Text(
                             text = if (entry.isLive) {
-                                "AO VIVO ${entry.liveScoreText.ifBlank { "" }}".trim()
+                                "LIVE ${entry.liveScoreText.ifBlank { "" }}".trim()
                             } else {
-                                extractShortHourLabel(entry.kickoffLabel)
+                                "PRÉ ${extractShortHourLabel(entry.kickoffLabel)}"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = MonoFontFamily,
@@ -640,16 +1196,67 @@ private fun HourlyMatchAnalysisCard(
                 SentimentCompactChip(sentiment = sentiment)
             }
 
-            // Sport-specific body
+            // Highlight banner: Best High-Probability Pick for Pré / Live
+            entry.bestPick?.let { pick ->
+                val isHighProb = pick.probability >= 0.70
+                val pickColor = if (isHighProb) MaterialTheme.colorScheme.primary else accent
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = pickColor.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, pickColor.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Verified,
+                                contentDescription = null,
+                                tint = pickColor,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Melhor Entrada: ${pick.label}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = pickColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${QuantFormatters.percent(pick.probability)} • @${QuantFormatters.odd(pick.odd)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = pickColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            // Sport-specific quantitative metrics
             when (entry) {
                 is HourlyMatchEntry.Football -> FootballHourlyBody(entry.analysis)
                 is HourlyMatchEntry.Basketball -> BasketballHourlyBody(entry.analysis)
                 is HourlyMatchEntry.Tennis -> TennisHourlyBody(entry.analysis)
             }
 
-            // Compact Market Sentiment line + tap hint
+            // Compact Market Sentiment + action hint
             Text(
-                text = "Sentimento: ${sentiment.summary}",
+                text = "Sentimento: ${sentiment.summary} • Toca para Matriz & Odds Live",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
@@ -717,7 +1324,6 @@ private fun FootballHourlyBody(match: MatchQuantAnalysis) {
             }
         }
 
-        // Top 3 Exact Scores (Resultados Corretos Betclic)
         val topScores = match.topScorelines.take(3)
         if (topScores.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -910,11 +1516,79 @@ private fun HourlyMetricBox(
     }
 }
 
+private fun buildHourBucketGroups(entries: List<HourlyMatchEntry>): List<HourBucketGroup> {
+    if (entries.isEmpty()) return emptyList()
+    val lisbonTz = TimeZone.getTimeZone("Europe/Lisbon")
+    val todayCal = Calendar.getInstance(lisbonTz)
+    val todayDayKey = String.format(
+        Locale.US,
+        "%04d-%02d-%02d",
+        todayCal.get(Calendar.YEAR),
+        todayCal.get(Calendar.MONTH) + 1,
+        todayCal.get(Calendar.DAY_OF_MONTH)
+    )
+
+    val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = lisbonTz }
+    val shortDateFmt = SimpleDateFormat("dd/MM", Locale("pt", "PT")).apply { timeZone = lisbonTz }
+    val hourFmt = SimpleDateFormat("HH", Locale.US).apply { timeZone = lisbonTz }
+
+    val grouped = LinkedHashMap<String, MutableList<HourlyMatchEntry>>()
+    val metaByKey = HashMap<String, Triple<String, String, Pair<String, Boolean>>>() // chip, title, (badge, isToday)
+    val sortByKey = HashMap<String, Long>()
+
+    for (entry in entries) {
+        val ts = entry.kickoffMillis
+        if (ts > 0L && ts < Long.MAX_VALUE) {
+            val dateObj = java.util.Date(ts)
+            val dayKey = dayFmt.format(dateObj)
+            val hourStr = hourFmt.format(dateObj)
+            val isToday = dayKey == todayDayKey
+            val bucketKey = "${dayKey}_$hourStr"
+            grouped.getOrPut(bucketKey) { mutableListOf() }.add(entry)
+            if (!metaByKey.containsKey(bucketKey)) {
+                val shortDate = shortDateFmt.format(dateObj)
+                val chipLabel = if (isToday) "${hourStr}h" else "$shortDate ${hourStr}h"
+                val headerTitle = if (isToday) {
+                    "Hoje • ${hourStr}:00 – ${hourStr}:59"
+                } else {
+                    "$shortDate • ${hourStr}:00 – ${hourStr}:59"
+                }
+                val badge = "${hourStr}:00"
+                metaByKey[bucketKey] = Triple(chipLabel, headerTitle, badge to isToday)
+                sortByKey[bucketKey] = ts
+            }
+        } else {
+            val rawHour = extractShortHourLabel(entry.kickoffLabel).take(2).padStart(2, '0')
+            val bucketKey = "other_$rawHour"
+            grouped.getOrPut(bucketKey) { mutableListOf() }.add(entry)
+            if (!metaByKey.containsKey(bucketKey)) {
+                val chip = if (rawHour.all { it.isDigit() }) "${rawHour}h" else "Hora PT"
+                val badge = if (rawHour.all { it.isDigit() }) "${rawHour}:00" else "PT"
+                metaByKey[bucketKey] = Triple(chip, "Horário $badge", badge to true)
+                sortByKey[bucketKey] = Long.MAX_VALUE
+            }
+        }
+    }
+
+    return grouped.entries.map { (key, list) ->
+        val meta = metaByKey[key]!!
+        HourBucketGroup(
+            bucketKey = key,
+            shortChipLabel = meta.first,
+            headerTitle = meta.second,
+            hourBadge = meta.third.first,
+            isToday = meta.third.second,
+            sortMillis = sortByKey[key] ?: Long.MAX_VALUE,
+            entries = list.sortedBy { it.kickoffMillis }
+        )
+    }.sortedBy { it.sortMillis }
+}
+
 private fun extractShortHourLabel(kickoffWet: String): String {
     val trimmed = kickoffWet.trim()
     val tokens = trimmed.split(" ")
     if (tokens.size >= 2 && tokens[1].contains(":")) {
-        return "${tokens[0]} ${tokens[1]}"
+        return tokens[1]
     }
     return trimmed.ifBlank { "Hora PT" }
 }
@@ -934,8 +1608,7 @@ private fun resolveSortMillis(kickoffMillis: Long, kickoffLabel: String): Long {
                 timeZone = lisbonTz
                 isLenient = true
             }
-            val input = if (pattern == "dd/MM HH:mm") cleaned else cleaned
-            val d = fmt.parse(input)
+            val d = fmt.parse(cleaned)
             if (d != null && pattern == "dd/MM HH:mm") {
                 val cal = Calendar.getInstance(lisbonTz).apply {
                     time = d

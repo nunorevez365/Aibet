@@ -94,6 +94,29 @@ class GeminiRepository(
         return enrichedResult
     }
 
+    /**
+     * Fast uncapped fetch of ALL soccer matches today (Pré & Live) with zero bulk Gemini latency.
+     */
+    suspend fun fetchAllTodayFast(todayCycleInfo: TemporalCycleInfo): EspnLiveDataSource.EspnFetchPayload {
+        return espnDataSource.fetchAllTodayMatches(todayCycleInfo)
+    }
+
+    /**
+     * Ultra-fast on-demand Gemini AI + Market Sentiment calibration for a single selected football match.
+     */
+    suspend fun calibrateSingleMatch(
+        match: RawMatchData,
+        cycleInfo: TemporalCycleInfo
+    ): RawMatchData {
+        val enriched = tryEnrichWithGemini(
+            cycleInfo = cycleInfo,
+            baseMatches = listOf(match),
+            sources = emptyList(),
+            expandedTo7Days = false
+        )
+        return enriched.matches.firstOrNull() ?: match
+    }
+
     private suspend fun tryEnrichWithGemini(
         cycleInfo: TemporalCycleInfo,
         baseMatches: List<RawMatchData>,

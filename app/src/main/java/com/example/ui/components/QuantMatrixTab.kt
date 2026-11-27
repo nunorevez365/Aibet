@@ -82,6 +82,7 @@ fun QuantMatrixTab(
     onUpdateMatchOdds: (String, Double, Double, Double, Double, Double, Double) -> Unit,
     onUpdateBasketballOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
     onUpdateTennisOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
+    onCalibrateMatchAi: (SportMode, String) -> Unit = { _, _ -> },
     onNavigateToAnalyze: () -> Unit
 ) {
     if (uiState.sportMode == SportMode.BASKETBALL) {
@@ -90,6 +91,7 @@ fun QuantMatrixTab(
             onSelectSport = onSelectSport,
             onSelectMatch = onSelectBasketballMatch,
             onUpdateLinesAndOdds = onUpdateBasketballOdds,
+            onCalibrateMatchAi = { matchId -> onCalibrateMatchAi(SportMode.BASKETBALL, matchId) },
             onNavigateToAnalyze = onNavigateToAnalyze
         )
         return
@@ -100,6 +102,7 @@ fun QuantMatrixTab(
             onSelectSport = onSelectSport,
             onSelectMatch = onSelectTennisMatch,
             onUpdateLinesAndOdds = onUpdateTennisOdds,
+            onCalibrateMatchAi = { matchId -> onCalibrateMatchAi(SportMode.TENNIS, matchId) },
             onNavigateToAnalyze = onNavigateToAnalyze
         )
         return
@@ -244,6 +247,13 @@ fun QuantMatrixTab(
 
         item(key = "match_intel_${selectedMatch.rawMatch.id}") {
             MatchIntelCard(match = selectedMatch)
+        }
+
+        item(key = "match_calibrate_ai_${selectedMatch.rawMatch.id}") {
+            SingleMatchAiCalibrateButton(
+                isCalibrating = uiState.calibratingMatchId == selectedMatch.rawMatch.id,
+                onClick = { onCalibrateMatchAi(SportMode.FOOTBALL, selectedMatch.rawMatch.id) }
+            )
         }
 
         item(key = "dixon_coles_matrix_${selectedMatch.rawMatch.id}") {

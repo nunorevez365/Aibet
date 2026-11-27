@@ -388,6 +388,7 @@ fun TennisMatrixContent(
     onUpdateLinesAndOdds: (
         String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double
     ) -> Unit,
+    onCalibrateMatchAi: (String) -> Unit = {},
     onNavigateToAnalyze: () -> Unit
 ) {
     val successState = uiState.tennisState as? TennisUiState.Success
@@ -572,6 +573,13 @@ fun TennisMatrixContent(
 
         item(key = "tennis_intel_${selectedMatch.rawMatch.id}") {
             TennisIntelCard(match = selectedMatch)
+        }
+
+        item(key = "tennis_calibrate_ai_${selectedMatch.rawMatch.id}") {
+            SingleMatchAiCalibrateButton(
+                isCalibrating = uiState.calibratingMatchId == selectedMatch.rawMatch.id,
+                onClick = { onCalibrateMatchAi(selectedMatch.rawMatch.id) }
+            )
         }
 
         item(key = "tennis_sets_${selectedMatch.rawMatch.id}") {

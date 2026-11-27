@@ -81,6 +81,28 @@ class BasketballRepository(
         return tryEnrichWithGemini(payload.effectiveCycleInfo, payload.matches, payload.sources)
     }
 
+    /**
+     * Fast uncapped fetch of ALL basketball matches today (Pré & Live) with zero bulk Gemini latency.
+     */
+    suspend fun fetchAllTodayFast(todayCycleInfo: TemporalCycleInfo): EspnBasketballDataSource.BasketFetchPayload {
+        return espnBasketball.fetchAllTodayMatches(todayCycleInfo)
+    }
+
+    /**
+     * Ultra-fast on-demand Gemini AI + Market Sentiment calibration for a single selected basketball match.
+     */
+    suspend fun calibrateSingleMatch(
+        match: RawBasketballMatchData,
+        cycleInfo: TemporalCycleInfo
+    ): RawBasketballMatchData {
+        val enriched = tryEnrichWithGemini(
+            cycleInfo = cycleInfo,
+            baseMatches = listOf(match),
+            sources = emptyList()
+        )
+        return enriched.matches.firstOrNull() ?: match
+    }
+
     private suspend fun tryEnrichWithGemini(
         cycleInfo: TemporalCycleInfo,
         baseMatches: List<RawBasketballMatchData>,
