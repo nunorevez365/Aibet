@@ -58,6 +58,10 @@ data class RawBasketballMatchData(
     val kickoffMillis: Long = 0L,
     val isLive: Boolean = false,
     val liveScoreText: String = "",
+    val homePeriodScores: List<Int> = emptyList(),
+    val awayPeriodScores: List<Int> = emptyList(),
+    val regulationPeriods: Int = if (isNbaFormat) 4 else 2,
+    val periodMinutes: Int = if (isNbaFormat) 12 else 20,
     val marketSentimentScore: Int = 60,
     val marketSentimentNote: String = ""
 )

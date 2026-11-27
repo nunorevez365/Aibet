@@ -300,6 +300,13 @@ fun QuantMatrixTab(
                 val insight = ProTipsterEngine.evaluateFootballTipster(selectedMatch, half, live)
                 Triple(half, live, insight)
             }
+            val teamGoalsProfile = remember(selectedMatch, proTriple) {
+                ProTipsterEngine.computeFootballTeamGoalsProfile(
+                    analysis = selectedMatch,
+                    halfProfile = proTriple.first,
+                    live = proTriple.second
+                )
+            }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ProTipsterRadarCard(
                     insight = proTriple.third,
@@ -310,6 +317,9 @@ fun QuantMatrixTab(
                     halfProfile = proTriple.first,
                     liveTelemetry = proTriple.second,
                     rawMatch = selectedMatch.rawMatch
+                )
+                FootballTeamGoalsLiveCard(
+                    profile = teamGoalsProfile
                 )
                 FootballBookieLineCheckerCard(
                     analysis = selectedMatch,

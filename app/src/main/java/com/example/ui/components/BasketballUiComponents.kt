@@ -70,6 +70,12 @@ import com.example.quant.BasketballMarketType
 import com.example.quant.BasketballMatchAnalysis
 import com.example.quant.BasketballQuantEngine
 import com.example.quant.BasketballSlip
+import com.example.quant.LiveBasketballPeriodBreakdown
+import com.example.quant.LiveBasketballTelemetry
+import com.example.quant.LivePeriodRow
+import com.example.quant.LivePeriodStatus
+import com.example.quant.ProTipsterEngine
+import com.example.quant.SafeOverTier
 import com.example.quant.SportMode
 import com.example.quant.StakeMode
 import com.example.ui.BasketballUiState
@@ -682,37 +688,45 @@ fun BasketballMatrixContent(
             )
         }
 
+        val liveTelemetry = ProTipsterEngine.computeLiveBasketballTelemetry(selectedMatch)
+        val proInsight = ProTipsterEngine.evaluateBasketballTipster(selectedMatch, liveTelemetry)
+        val periodBreakdown = ProTipsterEngine.computeLiveBasketballPeriodBreakdown(selectedMatch, liveTelemetry)
+
         item(key = "basket_pro_tipster_${selectedMatch.rawMatch.id}") {
-            val proPair = remember(selectedMatch) {
-                val live = com.example.quant.ProTipsterEngine.computeLiveBasketballTelemetry(selectedMatch)
-                val insight = com.example.quant.ProTipsterEngine.evaluateBasketballTipster(selectedMatch, live)
-                live to insight
-            }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (proPair.first.isLive) {
+                if (liveTelemetry.isLive) {
                     LiveBasketballPulseCard(
-                        liveTelemetry = proPair.first,
+                        liveTelemetry = liveTelemetry,
                         rawMatch = selectedMatch.rawMatch
                     )
                 }
                 ProTipsterRadarCard(
-                    insight = proPair.second,
+                    insight = proInsight,
                     bankrollAmount = uiState.budgetAmount,
                     stakeMode = uiState.stakeMode
                 )
                 BasketballBookieLineCheckerCard(
                     analysis = selectedMatch,
-                    live = proPair.first
+                    live = liveTelemetry,
+                    breakdown = periodBreakdown
                 )
             }
         }
 
         item(key = "basket_safe_over_sd_${selectedMatch.rawMatch.id}") {
-            BasketballSafeOverSdCard(match = selectedMatch)
+            BasketballSafeOverSdCard(
+                match = selectedMatch,
+                live = liveTelemetry,
+                breakdown = periodBreakdown
+            )
         }
 
         item(key = "basket_quarters_${selectedMatch.rawMatch.id}") {
-            QuarterProjectionCard(match = selectedMatch)
+            QuarterProjectionCard(
+                match = selectedMatch,
+                live = liveTelemetry,
+                breakdown = periodBreakdown
+            )
         }
 
         item(key = "basket_margin_${selectedMatch.rawMatch.id}") {
@@ -862,16 +876,55 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
 }
 
 @Composable
-private fun BasketballSafeOverSdCard(match: BasketballMatchAnalysis) {
+private fun BasketballSafeOverSdCard(
+    match: BasketballMatchAnalysis,
+    live: LiveBasketballTelemetry,
+    breakdown: LiveBasketballPeriodBreakdown
+) {
     val htSafe = match.markets.firstOrNull { it.market == BasketballMarketType.HT_OVER_SAFE_SD }
     val q1Safe = match.markets.firstOrNull { it.market == BasketballMarketType.Q1_OVER_SAFE_SD }
+
+    val displayMean = if (live.isLive) live.liveProjectedTotal else match.projectedCombinedTotal
+    val displaySigma = if (live.isLive) live.liveRemainingStdDev else match.totalStdDev
+    val activeTiers = remember(match, live) {
+        if (!live.isLive) {
+            match.safeOverTiers
+        } else {
+            val curTot = (live.homePts + live.awayPts).toDouble()
+            val sigma = live.liveRemainingStdDev.coerceAtLeast(3.0)
+            val specs = listOf(
+                "Ultra-Seguro (−1.5σ Live)" to 1.5,
+                "Seguro (−1.0σ Live)" to 1.0,
+                "Equilibrado (−0.65σ Live)" to 0.65
+            )
+            specs.map { (lbl, mult) ->
+                val line = BasketballQuantEngine.roundHalf((live.liveProjectedTotal - mult * sigma).coerceAtLeast(curTot + 0.5))
+                val eval = ProTipsterEngine.evaluateBasketballCustomLine(match, live, line)
+                SafeOverTier(
+                    tierLabel = lbl,
+                    sigmaLabel = String.format(Locale.US, "−%.2fσ", mult),
+                    linePoints = line,
+                    probability = eval.probOver,
+                    estimatedOdd = eval.fairOddOver
+                )
+            }
+        }
+    }
+
+    val live2HProjTotal = breakdown.live2HProjectedHome + breakdown.live2HProjectedAway
+    val live2HSafeLine = BasketballQuantEngine.roundHalf(
+        (live2HProjTotal - breakdown.live2HRemainingSigma).coerceAtLeast((breakdown.live2HHomeSoFar + breakdown.live2HAwaySoFar) + 0.5)
+    )
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("basket_safe_over_sd_card"),
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (live.isLive) MaterialTheme.colorScheme.error.copy(alpha = 0.6f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(
@@ -879,25 +932,58 @@ private fun BasketballSafeOverSdCard(match: BasketballMatchAnalysis) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (live.isLive) "Mais Pontos Seguro • LIVE (σ)" else "Mais Pontos Seguro • Desvio Padrão (σ)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (live.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (live.isLive) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.errorContainer
+                        ) {
+                            Text(
+                                text = "AJUSTADO AO VIVO",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 Text(
-                    text = "Mais Pontos Seguro • Desvio Padrão (σ)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = String.format(
-                        Locale.US,
-                        "Média projetada μ = %.1f pts • Desvio σ = %.1f pts (linhas de segurança Betclic)",
-                        match.projectedCombinedTotal,
-                        match.totalStdDev
-                    ),
+                    text = if (live.isLive) {
+                        String.format(
+                            Locale.US,
+                            "Projeção Live μ = %.1f pts • σ restante = %.1f pts (atual %d-%d • %s)",
+                            displayMean,
+                            displaySigma,
+                            live.homePts,
+                            live.awayPts,
+                            live.quarterLabel
+                        )
+                    } else {
+                        String.format(
+                            Locale.US,
+                            "Média projetada μ = %.1f pts • Desvio σ = %.1f pts (linhas de segurança Betclic)",
+                            displayMean,
+                            displaySigma
+                        )
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            match.safeOverTiers.forEachIndexed { idx, tier ->
+            activeTiers.forEachIndexed { idx, tier ->
                 val tierAccent = when (idx) {
                     0 -> MaterialTheme.colorScheme.primary
                     1 -> MaterialTheme.colorScheme.tertiary
@@ -939,7 +1025,7 @@ private fun BasketballSafeOverSdCard(match: BasketballMatchAnalysis) {
                                 color = tierAccent
                             )
                             Text(
-                                text = "Odd est. @${QuantFormatters.odd(tier.estimatedOdd)}",
+                                text = "Odd justa ≥@${QuantFormatters.odd(tier.estimatedOdd)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -948,7 +1034,32 @@ private fun BasketballSafeOverSdCard(match: BasketballMatchAnalysis) {
                 }
             }
 
-            if (htSafe != null || q1Safe != null) {
+            if (live.isLive) {
+                val firstHalfRow = breakdown.rows.firstOrNull { it.label == "1ª Parte" }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (firstHalfRow != null) {
+                        BasketKpiTile(
+                            label = if (firstHalfRow.status == LivePeriodStatus.REAL) "1ª Parte (REAL)" else "1ª Parte (Live)",
+                            value = if (firstHalfRow.status == LivePeriodStatus.REAL) {
+                                "${firstHalfRow.totalPts.toInt()} pts (${firstHalfRow.homePts.toInt()}-${firstHalfRow.awayPts.toInt()})"
+                            } else {
+                                "${String.format(Locale.US, "%.1f", firstHalfRow.totalPts)} pts"
+                            },
+                            accent = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    BasketKpiTile(
+                        label = "2ª Parte (−1.0σ Live)",
+                        value = "+${String.format(Locale.US, "%.1f", live2HSafeLine)} (Proj. ${String.format(Locale.US, "%.1f", live2HProjTotal)})",
+                        accent = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else if (htSafe != null || q1Safe != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -961,10 +1072,19 @@ private fun BasketballSafeOverSdCard(match: BasketballMatchAnalysis) {
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    if (q1Safe != null) {
+                    if (match.rawMatch.regulationPeriods == 4 && q1Safe != null) {
                         BasketKpiTile(
                             label = "1.º Quarto (−0.85σ)",
                             value = "+${String.format(Locale.US, "%.1f", q1Safe.numericLine)} (${QuantFormatters.percent(q1Safe.trueProbability)})",
+                            accent = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        val pre2HProj = (match.projectedCombinedTotal - (match.firstHalfHome + match.firstHalfAway)).coerceAtLeast(30.0)
+                        val pre2HSafe = BasketballQuantEngine.roundHalf(pre2HProj - breakdown.live2HRemainingSigma)
+                        BasketKpiTile(
+                            label = "2ª Parte (−1.0σ)",
+                            value = "+${String.format(Locale.US, "%.1f", pre2HSafe)} (Proj. ${String.format(Locale.US, "%.1f", pre2HProj)})",
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f)
                         )
@@ -976,11 +1096,28 @@ private fun BasketballSafeOverSdCard(match: BasketballMatchAnalysis) {
 }
 
 @Composable
-private fun QuarterProjectionCard(match: BasketballMatchAnalysis) {
+private fun QuarterProjectionCard(
+    match: BasketballMatchAnalysis,
+    live: LiveBasketballTelemetry,
+    breakdown: LiveBasketballPeriodBreakdown
+) {
+    val hasFourQuarters = match.rawMatch.regulationPeriods == 4
+    val cardTitle = when {
+        hasFourQuarters && live.isLive -> "Quartos (Q1–Q4) & Partes • AO VIVO"
+        hasFourQuarters -> "Quartos (Q1–Q4) & Partes • Pré-Jogo"
+        live.isLive -> "1.ª Parte & 2.ª Parte (NCAA) • AO VIVO"
+        else -> "1.ª Parte & 2.ª Parte (NCAA) • Pré-Jogo"
+    }
+
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("basket_quarter_projection_card"),
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (live.isLive) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline
+        ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(
@@ -988,79 +1125,96 @@ private fun QuarterProjectionCard(match: BasketballMatchAnalysis) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.Timer,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary,
+                    tint = if (live.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Pontos Projetados por Quarto (Q1–Q4)",
+                    text = cardTitle,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
+            }
+
+            if (breakdown.isHalfTimePrecisionWindow && !breakdown.halftimeFormulaText.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("basket_halftime_precision_banner"),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                ) {
+                    Text(
+                        text = breakdown.halftimeFormulaText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             // Header Row
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text("Período", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.0f))
-                Text("Casa", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.9f))
-                Text("Fora", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.9f))
-                Text("Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1.0f))
-                Text("Margem", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.95f))
+                Text("Período", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.35f))
+                Text("Casa", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.75f))
+                Text("Fora", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.75f))
+                Text("Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.9f))
+                Text("Margem", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.85f))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            match.quarters.forEach { q ->
-                QuarterRowItem(
-                    label = q.quarterLabel,
-                    homePts = q.homePoints,
-                    awayPts = q.awayPoints,
-                    totalPts = q.totalPoints,
-                    margin = q.marginHome,
-                    highlighted = q.quarterLabel == "Q1"
-                )
+            breakdown.rows.forEach { row ->
+                QuarterRowItem(row = row)
             }
-
-            QuarterRowItem(
-                label = "1ª Parte",
-                homePts = match.firstHalfHome,
-                awayPts = match.firstHalfAway,
-                totalPts = match.firstHalfHome + match.firstHalfAway,
-                margin = match.firstHalfHome - match.firstHalfAway,
-                highlighted = false
-            )
-            QuarterRowItem(
-                label = "Final",
-                homePts = match.projectedHomeTotal,
-                awayPts = match.projectedAwayTotal,
-                totalPts = match.projectedCombinedTotal,
-                margin = match.projectedHomeMargin,
-                highlighted = true
-            )
         }
     }
 }
 
 @Composable
-private fun QuarterRowItem(
-    label: String,
-    homePts: Double,
-    awayPts: Double,
-    totalPts: Double,
-    margin: Double,
-    highlighted: Boolean
-) {
+private fun QuarterRowItem(row: LivePeriodRow) {
+    val isReal = row.status == LivePeriodStatus.REAL
+    val isLiveRow = row.status == LivePeriodStatus.LIVE
+    val badgeText = when (row.status) {
+        LivePeriodStatus.REAL -> "REAL"
+        LivePeriodStatus.LIVE -> "LIVE"
+        LivePeriodStatus.PROJECTED -> "PROJ"
+    }
+    val badgeColor = when (row.status) {
+        LivePeriodStatus.REAL -> MaterialTheme.colorScheme.primary
+        LivePeriodStatus.LIVE -> MaterialTheme.colorScheme.error
+        LivePeriodStatus.PROJECTED -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val rowBg = when {
+        row.label.startsWith("Final") -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+        isReal -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+        isLiveRow -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f)
+        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+    }
+
+    val homeStr = if (isReal) "${row.homePts.toInt()}" else String.format(Locale.US, "%.1f", row.homePts)
+    val awayStr = if (isReal) "${row.awayPts.toInt()}" else String.format(Locale.US, "%.1f", row.awayPts)
+    val totStr = if (isReal) "${row.totalPts.toInt()}" else String.format(Locale.US, "%.1f", row.totalPts)
+    val marginStr = if (isReal) {
+        val m = row.marginHome.toInt()
+        if (m >= 0) "+$m" else "$m"
+    } else {
+        String.format(Locale.US, "%+.1f", row.marginHome)
+    }
+
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (highlighted) {
-            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
-        }
+        color = rowBg
     ) {
         Row(
             modifier = Modifier
@@ -1068,36 +1222,58 @@ private fun QuarterRowItem(
                 .padding(horizontal = 8.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Row(
+                modifier = Modifier.weight(1.35f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = row.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (row.isSummaryRow) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = badgeColor.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = badgeColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
+            }
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = if (highlighted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                modifier = Modifier.weight(1.0f)
-            )
-            Text(
-                text = String.format(Locale.US, "%.1f", homePts),
+                text = homeStr,
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = MonoFontFamily,
+                fontWeight = if (isReal) FontWeight.Bold else FontWeight.Normal,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.weight(0.9f)
+                modifier = Modifier.weight(0.75f)
             )
             Text(
-                text = String.format(Locale.US, "%.1f", awayPts),
+                text = awayStr,
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = MonoFontFamily,
+                fontWeight = if (isReal) FontWeight.Bold else FontWeight.Normal,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.weight(0.9f)
+                modifier = Modifier.weight(0.75f)
             )
             Text(
-                text = String.format(Locale.US, "%.1f", totalPts),
+                text = totStr,
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
@@ -1105,18 +1281,18 @@ private fun QuarterRowItem(
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.weight(1.0f)
+                modifier = Modifier.weight(0.9f)
             )
             Text(
-                text = String.format(Locale.US, "%+.1f", margin),
+                text = marginStr,
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
-                color = if (margin >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                color = if (row.marginHome >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.weight(0.95f)
+                modifier = Modifier.weight(0.85f)
             )
         }
     }

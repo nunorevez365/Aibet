@@ -33,8 +33,44 @@ enum class BookieLineVerdict(val label: String) {
 enum class FootballLineScope(val label: String) {
     FULL_MATCH("Jogo Todo"),
     FIRST_HALF("1.ª Parte"),
-    SECOND_HALF("2.ª Parte")
+    SECOND_HALF("2.ª Parte"),
+    HOME_TEAM("Golos Casa"),
+    AWAY_TEAM("Golos Fora")
 }
+
+data class TeamGoalLineItem(
+    val line: Double,
+    val probOver: Double,
+    val probUnder: Double,
+    val fairOddOver: Double,
+    val fairOddUnder: Double,
+    val isBestEdgeOver: Boolean,
+    val isTrap: Boolean
+)
+
+data class FootballTeamGoalsSide(
+    val teamName: String,
+    val isHome: Boolean,
+    val currentGoals: Int,
+    val remainingXg: Double,
+    val momentumTag: String,
+    val sentimentScore: Int,
+    val lines: List<TeamGoalLineItem>,
+    val bestPickLabel: String,
+    val bestPickProb: Double,
+    val bestPickFairOdd: Double
+)
+
+data class FootballTeamGoalsLiveProfile(
+    val isLive: Boolean,
+    val clockLabel: String,
+    val home: FootballTeamGoalsSide,
+    val away: FootballTeamGoalsSide,
+    val topRecommendationLabel: String,
+    val topRecommendationProb: Double,
+    val topRecommendationFairOdd: Double,
+    val tacticalSentimentNote: String
+)
 
 data class BookieLineEvaluation(
     val line: Double,
@@ -76,6 +112,73 @@ data class RadarSignal(
     val urgencyScore: Double,
     val liveScoreOrTime: String,
     val summary: String
+)
+
+enum class LivePeriodStatus(val badge: String) {
+    REAL("REAL"),
+    LIVE("LIVE"),
+    PROJECTED("PROJ")
+}
+
+data class LivePeriodRow(
+    val label: String,
+    val homePts: Double,
+    val awayPts: Double,
+    val totalPts: Double,
+    val marginHome: Double,
+    val status: LivePeriodStatus,
+    val isSummaryRow: Boolean = false
+)
+
+data class LiveBasketballPeriodBreakdown(
+    val isLive: Boolean,
+    val isHalfTimePrecisionWindow: Boolean,
+    val halftimeFormulaText: String?,
+    val rows: List<LivePeriodRow>,
+    val live2HHomeSoFar: Int,
+    val live2HAwaySoFar: Int,
+    val live2HProjectedHome: Double,
+    val live2HProjectedAway: Double,
+    val live2HRemainingSigma: Double,
+    val finalProjectedHome: Double,
+    val finalProjectedAway: Double,
+    val fullRemainingMarginSigma: Double
+)
+
+data class BasketballHandicapEvaluation(
+    val homeSpreadLine: Double,
+    val probHomeCovers: Double,
+    val probAwayCovers: Double,
+    val fairOddHome: Double,
+    val fairOddAway: Double,
+    val isTrap: Boolean,
+    val verdictTitle: String,
+    val verdictDetail: String,
+    val bestSideLabel: String,
+    val bestSideProb: Double,
+    val bestSideFairOdd: Double,
+    val edgeAtOdd: Double?
+)
+
+data class SecondHalf1X2Result(
+    val probHome2H: Double,
+    val probDraw2H: Double,
+    val probAway2H: Double,
+    val fairOddHome: Double,
+    val fairOddDraw: Double,
+    val fairOddAway: Double,
+    val current2HHome: Int,
+    val current2HAway: Int,
+    val proj2HHome: Double,
+    val proj2HAway: Double
+)
+
+data class BetclicLiveAlternative(
+    val marketTag: String,
+    val pickLabel: String,
+    val probability: Double,
+    val fairOdd: Double,
+    val reason: String
 )
 
 data class HalfTimeProfile(
@@ -580,7 +683,7 @@ object ProTipsterEngine {
 
     fun computeLiveBasketballTelemetry(analysis: BasketballMatchAnalysis): LiveBasketballTelemetry {
         val raw = analysis.rawMatch
-        val totalGameMins = if (raw.isNbaFormat) 48.0 else 40.0
+        val totalGameMins = (raw.regulationPeriods * raw.periodMinutes).toDouble().coerceAtLeast(40.0)
         if (!raw.isLive) {
             val safe1 = analysis.markets.firstOrNull { it.market == BasketballMarketType.OVER_SAFE_1SD }
             val safe15 = analysis.markets.firstOrNull { it.market == BasketballMarketType.OVER_ULTRA_SAFE_SD }
@@ -602,7 +705,7 @@ object ProTipsterEngine {
 
         val (hPts, aPts) = parseTwoIntScore(raw.liveScoreText)
         val currentTotal = (hPts + aPts).toDouble()
-        val (elapsed, qLabel) = parseBasketballClock(raw.liveScoreText, raw.isNbaFormat)
+        val (elapsed, qLabel) = parseBasketballClock(raw.liveScoreText, raw.regulationPeriods, raw.periodMinutes)
         val safeElapsed = elapsed.coerceIn(1.0, totalGameMins - 0.5)
         val remaining = (totalGameMins - safeElapsed).coerceAtLeast(0.5)
         val remFrac = (remaining / totalGameMins).coerceIn(0.02, 0.98)
@@ -916,8 +1019,184 @@ object ProTipsterEngine {
     }
 
     /**
+     * Computes live-adjusted remaining expected goals (λ) for Home and Away individually,
+     * incorporating current game state (trailing urgency vs protecting a lead), late-draw home push,
+     * and Market Sentiment calibration.
+     */
+    private fun computeTeamRemainingLambdas(
+        analysis: MatchQuantAnalysis,
+        halfProfile: HalfTimeProfile,
+        live: LiveFootballTelemetry
+    ): Pair<Double, Double> {
+        val sentimentMult = (1.0 + ((analysis.sentiment.score - 60) / 100.0) * 0.14).coerceIn(0.90, 1.10)
+        if (!live.isLive) {
+            return (analysis.adjustedLambdaHome * sentimentMult).coerceIn(0.15, 4.2) to
+                (analysis.adjustedLambdaAway * sentimentMult).coerceIn(0.15, 4.0)
+        }
+        val rem1HFrac = if (live.isFirstHalf) ((46 - live.minute).coerceIn(1, 45) / 45.0) else 0.0
+        val rem2HFrac = when {
+            live.isFirstHalf || live.isHalfTime -> 1.0
+            else -> ((94 - live.minute).coerceIn(1, 49) / 49.0)
+        }
+        var remH = halfProfile.lambda1HHome * rem1HFrac + halfProfile.lambda2HHome * rem2HFrac
+        var remA = halfProfile.lambda1HAway * rem1HFrac + halfProfile.lambda2HAway * rem2HFrac
+
+        val diff = live.homeGoals - live.awayGoals
+        val lateGame = live.minute >= 55 && !live.isFirstHalf
+        if (lateGame) {
+            when {
+                diff == -1 -> { // Home trailing by 1 -> pushes hard
+                    remH *= 1.18
+                    remA *= 0.92
+                }
+                diff <= -2 -> {
+                    remH *= 1.10
+                    remA *= 0.86
+                }
+                diff == 1 -> { // Away trailing by 1 -> pushes hard
+                    remH *= 0.92
+                    remA *= 1.16
+                }
+                diff >= 2 -> {
+                    remH *= 0.86
+                    remA *= 1.08
+                }
+                else -> { // Tied late (e.g. 1-1 at 70'): home crowd push vs away caution
+                    remH *= 1.07
+                    remA *= 0.94
+                }
+            }
+        }
+        remH = (remH * sentimentMult).coerceIn(0.03, 3.6)
+        remA = (remA * sentimentMult).coerceIn(0.03, 3.4)
+        return remH to remA
+    }
+
+    /**
+     * Real-Time & Pre-Live "Golos por Equipa" (Home & Away Individual Goal Totals) with
+     * live game-state momentum and market sentiment — directly mirroring Betclic.pt's
+     * "Golos por equipa" tab (Acima/Abaixo X,5).
+     */
+    fun computeFootballTeamGoalsProfile(
+        analysis: MatchQuantAnalysis,
+        halfProfile: HalfTimeProfile,
+        live: LiveFootballTelemetry
+    ): FootballTeamGoalsLiveProfile {
+        val raw = analysis.rawMatch
+        val (remH, remA) = computeTeamRemainingLambdas(analysis, halfProfile, live)
+        val homeGoalsNow = if (live.isLive) live.homeGoals else 0
+        val awayGoalsNow = if (live.isLive) live.awayGoals else 0
+        val diff = homeGoalsNow - awayGoalsNow
+
+        fun buildSide(
+            teamName: String,
+            isHome: Boolean,
+            curGoals: Int,
+            remXg: Double,
+            goalDiffForTeam: Int
+        ): FootballTeamGoalsSide {
+            val baseSent = analysis.sentiment.score
+            val teamSent = when {
+                !live.isLive -> (baseSent + if (remXg >= 1.55) 8 else if (remXg <= 0.90) -8 else 0).coerceIn(32, 95)
+                goalDiffForTeam < 0 && live.minute >= 55 -> (baseSent + 10).coerceIn(35, 96)
+                goalDiffForTeam > 0 && live.minute >= 70 -> (baseSent - 8).coerceIn(30, 92)
+                else -> (baseSent + if (isHome && live.minute >= 60) 4 else -2).coerceIn(32, 94)
+            }
+            val momentumTag = when {
+                !live.isLive && remXg >= 1.65 -> "Ataque Forte • xG ${fmt2(remXg)}"
+                !live.isLive && remXg <= 0.95 -> "Ataque Contido • xG ${fmt2(remXg)}"
+                !live.isLive -> "Ritmo Equilibrado • xG ${fmt2(remXg)}"
+                goalDiffForTeam < 0 && live.minute >= 55 -> "A perder • Pressão Ofensiva"
+                goalDiffForTeam > 0 && live.minute >= 70 -> "A gerir vantagem • Bloco Baixo"
+                goalDiffForTeam == 0 && live.minute >= 65 && isHome -> "Empate ${live.minute}' • Pressão Casa"
+                goalDiffForTeam == 0 && live.minute >= 65 -> "Empate ${live.minute}' • Transição/Cautela"
+                live.isFirstHalf -> "1.ª Parte (${live.minute}') • Ritmo Live"
+                else -> "2.ª Parte (${live.minute}') • Ritmo Live"
+            }
+
+            // Next 2 active Betclic lines for this team: (curGoals + 0.5) and (curGoals + 1.5)
+            val targetLines = listOf(curGoals + 0.5, curGoals + 1.5)
+            val vec = poissonVec(remXg, 8)
+            val lineItems = targetLines.map { line ->
+                val needed = kotlin.math.floor(line).toInt() + 1 - curGoals
+                val pOver = when {
+                    needed <= 0 -> 0.98
+                    remXg <= 0.02 -> 0.02
+                    else -> {
+                        var sum = 0.0
+                        for (k in needed..8) sum += vec[k]
+                        sum.coerceIn(0.02, 0.98)
+                    }
+                }
+                val pUnder = (1.0 - pOver).coerceIn(0.02, 0.98)
+                val bestP = max(pOver, pUnder)
+                TeamGoalLineItem(
+                    line = line,
+                    probOver = pOver,
+                    probUnder = pUnder,
+                    fairOddOver = fairBetclicOdd(pOver),
+                    fairOddUnder = fairBetclicOdd(pUnder),
+                    isBestEdgeOver = pOver >= pUnder,
+                    isTrap = bestP < 0.59
+                )
+            }
+
+            // Prefer the primary line (curGoals + 0.5) for balanced odd/probability; avoid @1.01 trivial unders
+            val primaryItem = lineItems.first()
+            val bestIsOver = primaryItem.probOver >= primaryItem.probUnder
+            val bestLbl = if (bestIsOver) {
+                "${teamName.take(14)} Acima ${fmt1(primaryItem.line)}"
+            } else {
+                "${teamName.take(14)} Abaixo ${fmt1(primaryItem.line)}"
+            }
+            val bestProb = if (bestIsOver) primaryItem.probOver else primaryItem.probUnder
+            val bestOdd = if (bestIsOver) primaryItem.fairOddOver else primaryItem.fairOddUnder
+
+            return FootballTeamGoalsSide(
+                teamName = teamName,
+                isHome = isHome,
+                currentGoals = curGoals,
+                remainingXg = round2(remXg),
+                momentumTag = momentumTag,
+                sentimentScore = teamSent,
+                lines = lineItems,
+                bestPickLabel = bestLbl,
+                bestPickProb = bestProb,
+                bestPickFairOdd = bestOdd
+            )
+        }
+
+        val homeSide = buildSide(raw.equipaCasa, true, homeGoalsNow, remH, diff)
+        val awaySide = buildSide(raw.equipaFora, false, awayGoalsNow, remA, -diff)
+
+        val topSide = if (homeSide.bestPickProb >= awaySide.bestPickProb) homeSide else awaySide
+        val clockLabel = if (live.isLive) {
+            "AO VIVO • ${live.homeGoals}-${live.awayGoals} (${live.periodLabel})"
+        } else {
+            "PRÉ-JOGO • xG ${fmt2(remH)} vs ${fmt2(remA)}"
+        }
+        val sentimentNote = if (live.isLive) {
+            "Sentimento ${analysis.sentiment.score}/100 (${analysis.sentiment.level.label}) • xG restante ajustado ao marcador (${live.homeGoals}-${live.awayGoals}): ${raw.equipaCasa.take(12)} ${fmt2(remH)} vs ${raw.equipaFora.take(12)} ${fmt2(remA)}."
+        } else {
+            "Sentimento ${analysis.sentiment.score}/100 (${analysis.sentiment.level.label}) • ${raw.equipaCasa.take(12)} projeta ${fmt2(remH)} golos vs ${raw.equipaFora.take(12)} ${fmt2(remA)}."
+        }
+
+        return FootballTeamGoalsLiveProfile(
+            isLive = live.isLive,
+            clockLabel = clockLabel,
+            home = homeSide,
+            away = awaySide,
+            topRecommendationLabel = topSide.bestPickLabel,
+            topRecommendationProb = topSide.bestPickProb,
+            topRecommendationFairOdd = topSide.bestPickFairOdd,
+            tacticalSentimentNote = sentimentNote
+        )
+    }
+
+    /**
      * Evaluates ANY real-world Football Goals line currently open on Betclic
-     * (Full Match, 1st Half, or 2nd Half), accounting for live score and remaining time.
+     * (Full Match, 1st Half, 2nd Half, Home Team Goals, or Away Team Goals),
+     * accounting for live score, remaining time, game state, and market sentiment.
      */
     fun evaluateFootballGoalLine(
         analysis: MatchQuantAnalysis,
@@ -930,6 +1209,7 @@ object ProTipsterEngine {
     ): BookieLineEvaluation {
         val currentGoalsForScope: Int
         val remainingLambda: Double
+        val (teamRemHome, teamRemAway) = computeTeamRemainingLambdas(analysis, halfProfile, live)
 
         if (!live.isLive) {
             currentGoalsForScope = 0
@@ -937,13 +1217,15 @@ object ProTipsterEngine {
                 FootballLineScope.FULL_MATCH -> analysis.adjustedLambdaHome + analysis.adjustedLambdaAway
                 FootballLineScope.FIRST_HALF -> halfProfile.lambda1HHome + halfProfile.lambda1HAway
                 FootballLineScope.SECOND_HALF -> halfProfile.lambda2HHome + halfProfile.lambda2HAway
+                FootballLineScope.HOME_TEAM -> teamRemHome
+                FootballLineScope.AWAY_TEAM -> teamRemAway
             }
         } else {
             val totalNow = live.homeGoals + live.awayGoals
             val rem1HFrac = if (live.isFirstHalf) ((46 - live.minute).coerceIn(1, 45) / 45.0) else 0.0
             val rem2HFrac = when {
                 live.isFirstHalf || live.isHalfTime -> 1.0
-                else -> ((93 - live.minute).coerceIn(1, 48) / 48.0)
+                else -> ((94 - live.minute).coerceIn(1, 49) / 49.0)
             }
             val l1 = halfProfile.lambda1HHome + halfProfile.lambda1HAway
             val l2 = halfProfile.lambda2HHome + halfProfile.lambda2HAway
@@ -954,12 +1236,20 @@ object ProTipsterEngine {
                     remainingLambda = l1 * rem1HFrac + l2 * rem2HFrac
                 }
                 FootballLineScope.FIRST_HALF -> {
-                    currentGoalsForScope = if (live.isFirstHalf || live.isHalfTime) totalNow else totalNow
+                    currentGoalsForScope = totalNow
                     remainingLambda = l1 * rem1HFrac
                 }
                 FootballLineScope.SECOND_HALF -> {
-                    currentGoalsForScope = if (live.isFirstHalf || live.isHalfTime) 0 else 0
+                    currentGoalsForScope = 0
                     remainingLambda = l2 * rem2HFrac
+                }
+                FootballLineScope.HOME_TEAM -> {
+                    currentGoalsForScope = live.homeGoals
+                    remainingLambda = teamRemHome
+                }
+                FootballLineScope.AWAY_TEAM -> {
+                    currentGoalsForScope = live.awayGoals
+                    remainingLambda = teamRemAway
                 }
             }
         }
@@ -976,7 +1266,12 @@ object ProTipsterEngine {
             }
         }
         val probUnder = (1.0 - probOver).coerceIn(0.02, 0.98)
-        val scopeLabel = if (live.isLive) "${scope.label} (${live.periodLabel})" else scope.label
+        val rawScopeName = when (scope) {
+            FootballLineScope.HOME_TEAM -> analysis.rawMatch.equipaCasa.take(14)
+            FootballLineScope.AWAY_TEAM -> analysis.rawMatch.equipaFora.take(14)
+            else -> scope.label
+        }
+        val scopeLabel = if (live.isLive) "$rawScopeName (${live.periodLabel})" else rawScopeName
         return buildBookieVerdict(
             line = targetLine,
             unitSuffix = "golos",
@@ -1086,6 +1381,394 @@ object ProTipsterEngine {
         return 0.5 * (1.0 + sign * erf)
     }
 
+    /**
+     * Dynamically adjusts Q1–Q4 (NBA/WNBA) or 1.ª Parte / 2.ª Parte (NCAA) in real time using
+     * actual ESPN linescores + remaining live pace. Highlights the high-precision Halftime / 2nd-Half
+     * window where exact 1st-half points lock in the final total with tight remaining variance.
+     */
+    fun computeLiveBasketballPeriodBreakdown(
+        analysis: BasketballMatchAnalysis,
+        live: LiveBasketballTelemetry
+    ): LiveBasketballPeriodBreakdown {
+        val raw = analysis.rawMatch
+        val isNba = raw.isNbaFormat
+        val hasFourQuarters = raw.regulationPeriods == 4
+        val preHome = analysis.projectedHomeTotal
+        val preAway = analysis.projectedAwayTotal
+        val preTotal = (preHome + preAway).coerceAtLeast(100.0)
+        val homeShare = (preHome / preTotal).coerceIn(0.35, 0.65)
+        val awayShare = 1.0 - homeShare
+        val baseMarginSigma = if (isNba) 11.8 else 10.6
+
+        if (!live.isLive) {
+            val h1H = round1(analysis.firstHalfHome)
+            val a1H = round1(analysis.firstHalfAway)
+            val h2H = round1((preHome - h1H).coerceAtLeast(15.0))
+            val a2H = round1((preAway - a1H).coerceAtLeast(15.0))
+            val rows = mutableListOf<LivePeriodRow>()
+            if (hasFourQuarters) {
+                analysis.quarters.forEach { q ->
+                    rows.add(
+                        LivePeriodRow(
+                            label = q.quarterLabel,
+                            homePts = q.homePoints,
+                            awayPts = q.awayPoints,
+                            totalPts = q.totalPoints,
+                            marginHome = q.marginHome,
+                            status = LivePeriodStatus.PROJECTED
+                        )
+                    )
+                }
+            }
+            rows.add(LivePeriodRow("1ª Parte", h1H, a1H, round1(h1H + a1H), round1(h1H - a1H), LivePeriodStatus.PROJECTED, isSummaryRow = true))
+            rows.add(LivePeriodRow("2ª Parte", h2H, a2H, round1(h2H + a2H), round1(h2H - a2H), LivePeriodStatus.PROJECTED, isSummaryRow = true))
+            rows.add(LivePeriodRow("Final", round1(preHome), round1(preAway), round1(preHome + preAway), round1(preHome - preAway), LivePeriodStatus.PROJECTED, isSummaryRow = true))
+
+            return LiveBasketballPeriodBreakdown(
+                isLive = false,
+                isHalfTimePrecisionWindow = false,
+                halftimeFormulaText = null,
+                rows = rows,
+                live2HHomeSoFar = 0,
+                live2HAwaySoFar = 0,
+                live2HProjectedHome = h2H,
+                live2HProjectedAway = a2H,
+                live2HRemainingSigma = round1(baseMarginSigma * sqrt(0.5)),
+                finalProjectedHome = round1(preHome),
+                finalProjectedAway = round1(preAway),
+                fullRemainingMarginSigma = baseMarginSigma
+            )
+        }
+
+        val totalMins = live.totalGameMinutes
+        val elapsed = live.elapsedMinutes.coerceIn(0.5, totalMins - 0.25)
+        val remMins = (totalMins - elapsed).coerceAtLeast(0.25)
+        val remFrac = (remMins / totalMins).coerceIn(0.01, 0.99)
+        val remPtsTotal = (live.liveProjectedTotal - (live.homePts + live.awayPts)).coerceAtLeast(0.0)
+
+        // Blend team remaining pace with pre-game team strength
+        val liveTeamWeight = (elapsed / totalMins).coerceIn(0.18, 0.55)
+        val curTot = (live.homePts + live.awayPts).coerceAtLeast(1)
+        val obsHomeShare = (live.homePts.toDouble() / curTot).coerceIn(0.32, 0.68)
+        val remHomeShare = obsHomeShare * liveTeamWeight + homeShare * (1.0 - liveTeamWeight)
+        val remHomePts = remPtsTotal * remHomeShare
+        val remAwayPts = remPtsTotal * (1.0 - remHomeShare)
+
+        val finalProjHome = round1(live.homePts + remHomePts)
+        val finalProjAway = round1(live.awayPts + remAwayPts)
+
+        val hLines = raw.homePeriodScores
+        val aLines = raw.awayPeriodScores
+        val halfMins = totalMins / 2.0
+        val inSecondHalfOrHt = elapsed >= halfMins - 0.1 || live.quarterLabel.contains("HT", true) ||
+            live.quarterLabel.contains("2.ª", true) || live.quarterLabel.contains("Q3", true) ||
+            live.quarterLabel.contains("Q4", true) || live.quarterLabel.contains("OT", true)
+
+        val rows = mutableListOf<LivePeriodRow>()
+        val real1HHome: Double
+        val real1HAway: Double
+        val live2HHomeNow: Int
+        val live2HAwayNow: Int
+        val proj2HHome: Double
+        val proj2HAway: Double
+
+        if (hasFourQuarters) {
+            val qLen = raw.periodMinutes.toDouble().coerceIn(8.0, 12.0)
+            val curQ = when {
+                live.quarterLabel.contains("HT", true) -> 2
+                live.quarterLabel.contains("Q4", true) || live.quarterLabel.contains("OT", true) -> 4
+                live.quarterLabel.contains("Q3", true) -> 3
+                live.quarterLabel.contains("Q2", true) -> 2
+                else -> 1
+            }
+            val isHtExact = live.quarterLabel.contains("HT", true)
+            val qHome = DoubleArray(4)
+            val qAway = DoubleArray(4)
+            val qStatus = Array(4) { LivePeriodStatus.PROJECTED }
+
+            // Fill completed/current quarters from ESPN linescores if available, else estimate smoothly
+            val hasLines = hLines.size >= curQ && aLines.size >= curQ
+            val remQCount = (4 - curQ).coerceAtLeast(0)
+            val curQRemFrac = if (isHtExact) 0.0 else ((curQ * qLen - elapsed) / qLen).coerceIn(0.0, 1.0)
+            val totalRemUnits = (curQRemFrac + remQCount).coerceAtLeast(0.05)
+
+            for (i in 0..3) {
+                val qNum = i + 1
+                if (qNum < curQ || (isHtExact && qNum <= 2)) {
+                    qHome[i] = if (hasLines && i < hLines.size) hLines[i].toDouble() else round1(live.homePts * (1.0 / curQ.coerceAtLeast(1)))
+                    qAway[i] = if (hasLines && i < aLines.size) aLines[i].toDouble() else round1(live.awayPts * (1.0 / curQ.coerceAtLeast(1)))
+                    qStatus[i] = LivePeriodStatus.REAL
+                } else if (qNum == curQ && !isHtExact) {
+                    val soFarH = if (hasLines && i < hLines.size) hLines[i].toDouble() else (live.homePts - (0 until i).sumOf { qHome[it] }).coerceAtLeast(0.0)
+                    val soFarA = if (hasLines && i < aLines.size) aLines[i].toDouble() else (live.awayPts - (0 until i).sumOf { qAway[it] }).coerceAtLeast(0.0)
+                    val addH = remHomePts * (curQRemFrac / totalRemUnits)
+                    val addA = remAwayPts * (curQRemFrac / totalRemUnits)
+                    qHome[i] = round1(soFarH + addH)
+                    qAway[i] = round1(soFarA + addA)
+                    qStatus[i] = LivePeriodStatus.LIVE
+                } else {
+                    qHome[i] = round1(remHomePts * (1.0 / totalRemUnits))
+                    qAway[i] = round1(remAwayPts * (1.0 / totalRemUnits))
+                    qStatus[i] = LivePeriodStatus.PROJECTED
+                }
+                rows.add(
+                    LivePeriodRow(
+                        label = "Q$qNum",
+                        homePts = qHome[i],
+                        awayPts = qAway[i],
+                        totalPts = round1(qHome[i] + qAway[i]),
+                        marginHome = round1(qHome[i] - qAway[i]),
+                        status = qStatus[i]
+                    )
+                )
+            }
+
+            real1HHome = round1(qHome[0] + qHome[1])
+            real1HAway = round1(qAway[0] + qAway[1])
+            proj2HHome = round1(qHome[2] + qHome[3])
+            proj2HAway = round1(qAway[2] + qAway[3])
+
+            live2HHomeNow = if (inSecondHalfOrHt) {
+                if (hLines.size >= 3) hLines.drop(2).sum() else (live.homePts - real1HHome.toInt()).coerceAtLeast(0)
+            } else 0
+            live2HAwayNow = if (inSecondHalfOrHt) {
+                if (aLines.size >= 3) aLines.drop(2).sum() else (live.awayPts - real1HAway.toInt()).coerceAtLeast(0)
+            } else 0
+
+            val st1H = if (inSecondHalfOrHt) LivePeriodStatus.REAL else LivePeriodStatus.LIVE
+            val st2H = when {
+                isHtExact || !inSecondHalfOrHt -> LivePeriodStatus.PROJECTED
+                else -> LivePeriodStatus.LIVE
+            }
+            rows.add(LivePeriodRow("1ª Parte", real1HHome, real1HAway, round1(real1HHome + real1HAway), round1(real1HHome - real1HAway), st1H, isSummaryRow = true))
+            rows.add(LivePeriodRow("2ª Parte", proj2HHome, proj2HAway, round1(proj2HHome + proj2HAway), round1(proj2HHome - proj2HAway), st2H, isSummaryRow = true))
+            rows.add(LivePeriodRow("Final Live", finalProjHome, finalProjAway, round1(finalProjHome + finalProjAway), round1(finalProjHome - finalProjAway), LivePeriodStatus.LIVE, isSummaryRow = true))
+        } else {
+            // NCAA / 2-Half Format (matches Betclic.pt 1ª Parte & 2ª Parte exactly!)
+            val isHtExact = live.quarterLabel.contains("HT", true)
+            if (inSecondHalfOrHt) {
+                real1HHome = (hLines.getOrNull(0)?.toDouble() ?: round1(live.homePts * 0.48))
+                real1HAway = (aLines.getOrNull(0)?.toDouble() ?: round1(live.awayPts * 0.48))
+                live2HHomeNow = if (isHtExact) 0 else (hLines.getOrNull(1) ?: (live.homePts - real1HHome.toInt()).coerceAtLeast(0))
+                live2HAwayNow = if (isHtExact) 0 else (aLines.getOrNull(1) ?: (live.awayPts - real1HAway.toInt()).coerceAtLeast(0))
+                proj2HHome = round1(live2HHomeNow + remHomePts)
+                proj2HAway = round1(live2HAwayNow + remAwayPts)
+            } else {
+                val rem1H = (halfMins - elapsed).coerceAtLeast(0.25)
+                val rem1HShare = (rem1H / remMins).coerceIn(0.05, 0.55)
+                real1HHome = round1(live.homePts + remHomePts * rem1HShare)
+                real1HAway = round1(live.awayPts + remAwayPts * rem1HShare)
+                live2HHomeNow = 0
+                live2HAwayNow = 0
+                proj2HHome = round1(remHomePts * (1.0 - rem1HShare))
+                proj2HAway = round1(remAwayPts * (1.0 - rem1HShare))
+            }
+
+            val st1H = if (inSecondHalfOrHt) LivePeriodStatus.REAL else LivePeriodStatus.LIVE
+            val st2H = if (inSecondHalfOrHt && !isHtExact) LivePeriodStatus.LIVE else LivePeriodStatus.PROJECTED
+
+            rows.add(LivePeriodRow("1ª Parte", real1HHome, real1HAway, round1(real1HHome + real1HAway), round1(real1HHome - real1HAway), st1H, isSummaryRow = true))
+            rows.add(LivePeriodRow("2ª Parte", proj2HHome, proj2HAway, round1(proj2HHome + proj2HAway), round1(proj2HHome - proj2HAway), st2H, isSummaryRow = true))
+            rows.add(LivePeriodRow("Final Live", finalProjHome, finalProjAway, round1(finalProjHome + finalProjAway), round1(finalProjHome - finalProjAway), LivePeriodStatus.LIVE, isSummaryRow = true))
+        }
+
+        val rem2HFrac = if (inSecondHalfOrHt) {
+            (remMins / halfMins).coerceIn(0.02, 1.0)
+        } else {
+            1.0
+        }
+        val rem2HSigma = round1((baseMarginSigma * sqrt(0.5 * rem2HFrac)).coerceAtLeast(2.2))
+        val fullRemMarginSigma = round1((baseMarginSigma * sqrt(remFrac)).coerceAtLeast(2.4))
+
+        val htFormula = if (inSecondHalfOrHt) {
+            val real1Tot = (real1HHome + real1HAway).toInt()
+            val proj2Tot = round1(proj2HHome + proj2HAway)
+            val finTot = round1(real1Tot + proj2Tot)
+            "Precisão 2.ª Parte: 1ªP Real ($real1Tot) + 2ªP Proj. (${fmt1(proj2Tot)}) = ${fmt1(finTot)} pts (σ=${fmt1(live.liveRemainingStdDev)})"
+        } else null
+
+        return LiveBasketballPeriodBreakdown(
+            isLive = true,
+            isHalfTimePrecisionWindow = inSecondHalfOrHt,
+            halftimeFormulaText = htFormula,
+            rows = rows,
+            live2HHomeSoFar = live2HHomeNow,
+            live2HAwaySoFar = live2HAwayNow,
+            live2HProjectedHome = proj2HHome,
+            live2HProjectedAway = proj2HAway,
+            live2HRemainingSigma = rem2HSigma,
+            finalProjectedHome = finalProjHome,
+            finalProjectedAway = finalProjAway,
+            fullRemainingMarginSigma = fullRemMarginSigma
+        )
+    }
+
+    /**
+     * Evaluates ANY Basketball Handicap (Spread) currently open on Betclic — both Full Match
+     * AND "Segunda Parte - Resultado Handicap" (e.g. Casa -2.5 / Fora +2.5).
+     */
+    fun evaluateBasketballHandicap(
+        analysis: BasketballMatchAnalysis,
+        live: LiveBasketballTelemetry,
+        breakdown: LiveBasketballPeriodBreakdown,
+        homeSpreadLine: Double,
+        isSecondHalfOnly: Boolean,
+        betclicOddHome: Double? = null,
+        betclicOddAway: Double? = null
+    ): BasketballHandicapEvaluation {
+        val raw = analysis.rawMatch
+        val projMarginHome = if (isSecondHalfOnly) {
+            breakdown.live2HProjectedHome - breakdown.live2HProjectedAway
+        } else {
+            breakdown.finalProjectedHome - breakdown.finalProjectedAway
+        }
+        val sigma = (if (isSecondHalfOnly) breakdown.live2HRemainingSigma else breakdown.fullRemainingMarginSigma).coerceAtLeast(2.2)
+
+        // Home covers homeSpreadLine iff (HomePts - AwayPts) + homeSpreadLine > 0 => marginHome > -homeSpreadLine
+        val threshold = -homeSpreadLine
+        val probHome = (1.0 - normalCdf((threshold - projMarginHome) / sigma)).coerceIn(0.03, 0.97)
+        val probAway = (1.0 - probHome).coerceIn(0.03, 0.97)
+        val fairH = fairBetclicOdd(probHome)
+        val fairA = fairBetclicOdd(probAway)
+
+        val homeSign = if (homeSpreadLine > 0) "+${fmt1(homeSpreadLine)}" else fmt1(homeSpreadLine)
+        val awaySpread = -homeSpreadLine
+        val awaySign = if (awaySpread > 0) "+${fmt1(awaySpread)}" else fmt1(awaySpread)
+        val homeLabel = "${raw.equipaCasa.take(14)} $homeSign"
+        val awayLabel = "${raw.equipaFora.take(14)} $awaySign"
+
+        val pickHome = probHome >= probAway
+        val bestLabel = if (pickHome) homeLabel else awayLabel
+        val bestProb = if (pickHome) probHome else probAway
+        val bestFair = if (pickHome) fairH else fairA
+        val providedOdd = if (pickHome) betclicOddHome else betclicOddAway
+        val edge = if (providedOdd != null && providedOdd > 1.01) bestProb - (1.0 / providedOdd) else null
+
+        val isTrap = (bestProb < 0.58 && (edge == null || edge < 0.035)) || (edge != null && edge < -0.05 && bestProb < 0.70)
+        val scopeTxt = if (isSecondHalfOnly) {
+            "2.ª Parte (atual ${breakdown.live2HHomeSoFar}-${breakdown.live2HAwaySoFar}, proj. ${fmt1(breakdown.live2HProjectedHome)}-${fmt1(breakdown.live2HProjectedAway)})"
+        } else {
+            "Jogo Todo (proj. ${fmt1(breakdown.finalProjectedHome)}-${fmt1(breakdown.finalProjectedAway)})"
+        }
+
+        val title = if (isTrap) {
+            "HANDICAP 50/50 — ARMADILHA DA CASA"
+        } else {
+            "ENTRADA HANDICAP: $bestLabel (${pct(bestProb)})"
+        }
+        val detail = if (isTrap) {
+            "$scopeTxt. Linha muito justa (${pct(probHome)} vs ${pct(probAway)}). Escolhe +2 pts de proteção ou passa."
+        } else {
+            "$scopeTxt. $bestLabel tem ${pct(bestProb)} real (aceitar odd Betclic ≥ @${fmt2(bestFair)})."
+        }
+
+        return BasketballHandicapEvaluation(
+            homeSpreadLine = homeSpreadLine,
+            probHomeCovers = probHome,
+            probAwayCovers = probAway,
+            fairOddHome = fairH,
+            fairOddAway = fairA,
+            isTrap = isTrap,
+            verdictTitle = title,
+            verdictDetail = detail,
+            bestSideLabel = bestLabel,
+            bestSideProb = bestProb,
+            bestSideFairOdd = bestFair,
+            edgeAtOdd = edge
+        )
+    }
+
+    /**
+     * Exact "Segunda Parte - Resultado" (Casa / Empate / Fora) — matches Betclic.pt live 3-way 2nd-Half market!
+     */
+    fun evaluateBasketballSecondHalf1X2(
+        breakdown: LiveBasketballPeriodBreakdown
+    ): SecondHalf1X2Result {
+        val meanMargin = breakdown.live2HProjectedHome - breakdown.live2HProjectedAway
+        val sigma = breakdown.live2HRemainingSigma.coerceAtLeast(2.2)
+        // Continuity correction for integer tie (margin in [-0.5, +0.5])
+        val pHome = (1.0 - normalCdf((0.5 - meanMargin) / sigma)).coerceIn(0.02, 0.96)
+        val pAway = normalCdf((-0.5 - meanMargin) / sigma).coerceIn(0.02, 0.96)
+        val pDraw = (1.0 - pHome - pAway).coerceIn(0.02, 0.25)
+        val sum = pHome + pDraw + pAway
+        val fH = pHome / sum
+        val fD = pDraw / sum
+        val fA = pAway / sum
+        return SecondHalf1X2Result(
+            probHome2H = fH,
+            probDraw2H = fD,
+            probAway2H = fA,
+            fairOddHome = fairBetclicOdd(fH),
+            fairOddDraw = fairBetclicOdd(fD),
+            fairOddAway = fairBetclicOdd(fA),
+            current2HHome = breakdown.live2HHomeSoFar,
+            current2HAway = breakdown.live2HAwaySoFar,
+            proj2HHome = breakdown.live2HProjectedHome,
+            proj2HAway = breakdown.live2HProjectedAway
+        )
+    }
+
+    /**
+     * "Plano B Betclic": When Betclic locks/hides ideal Total Points lines, automatically builds
+     * the top 3 playable alternative Betclic markets (2nd Half Handicap, 2nd Half Winner, Full Handicap,
+     * and Realistic ±4 pt Total) ranked by real probability!
+     */
+    fun buildBetclicBasketballAlternatives(
+        analysis: BasketballMatchAnalysis,
+        live: LiveBasketballTelemetry,
+        breakdown: LiveBasketballPeriodBreakdown
+    ): List<BetclicLiveAlternative> {
+        val raw = analysis.rawMatch
+        val list = mutableListOf<BetclicLiveAlternative>()
+
+        // 1. 2nd Half Winner (Segunda Parte - Resultado)
+        val res2H = evaluateBasketballSecondHalf1X2(breakdown)
+        val best2HWinIsHome = res2H.probHome2H >= res2H.probAway2H
+        val best2HProb = if (best2HWinIsHome) res2H.probHome2H else res2H.probAway2H
+        if (best2HProb >= 0.58) {
+            val winnerName = if (best2HWinIsHome) raw.equipaCasa.take(15) else raw.equipaFora.take(15)
+            list.add(
+                BetclicLiveAlternative(
+                    marketTag = "2.ª Parte • Resultado",
+                    pickLabel = "$winnerName vence 2ª Parte",
+                    probability = best2HProb,
+                    fairOdd = if (best2HWinIsHome) res2H.fairOddHome else res2H.fairOddAway,
+                    reason = "Parcial 2ªP: ${res2H.current2HHome}-${res2H.current2HAway} (proj. ${fmt1(res2H.proj2HHome)}-${fmt1(res2H.proj2HAway)})."
+                )
+            )
+        }
+
+        // 2. 2nd Half Safe Handicap (+2.5 / +3.5 on the leading/stronger 2H side)
+        val m2H = breakdown.live2HProjectedHome - breakdown.live2HProjectedAway
+        val safe2HLine = BasketballQuantEngine.roundHalf(-m2H + (if (m2H >= 0) 2.5 else -2.5))
+        val hc2H = evaluateBasketballHandicap(analysis, live, breakdown, safe2HLine, isSecondHalfOnly = true)
+        list.add(
+            BetclicLiveAlternative(
+                marketTag = "2.ª Parte • Handicap",
+                pickLabel = hc2H.bestSideLabel,
+                probability = hc2H.bestSideProb,
+                fairOdd = hc2H.bestSideFairOdd,
+                reason = "Alternativa direta quando a Betclic fecha Totais no final."
+            )
+        )
+
+        // 3. Full-Match Live Safe Handicap (protects margin by +3.5 pts)
+        val mFull = breakdown.finalProjectedHome - breakdown.finalProjectedAway
+        val safeFullLine = BasketballQuantEngine.roundHalf(-mFull + (if (mFull >= 0) 4.0 else -4.0))
+        val hcFull = evaluateBasketballHandicap(analysis, live, breakdown, safeFullLine, isSecondHalfOnly = false)
+        list.add(
+            BetclicLiveAlternative(
+                marketTag = "Handicap Final",
+                pickLabel = hcFull.bestSideLabel,
+                probability = hcFull.bestSideProb,
+                fairOdd = hcFull.bestSideFairOdd,
+                reason = "Margem projetada final: ${fmt1(breakdown.finalProjectedHome)}-${fmt1(breakdown.finalProjectedAway)}."
+            )
+        )
+
+        return list.sortedByDescending { it.probability }
+    }
+
     fun watchKey(sport: SportMode, matchId: String): String = "${sport.name}:$matchId"
 
     /**
@@ -1190,27 +1873,30 @@ object ProTipsterEngine {
                             )
                         )
                     }
-                    isWatched -> {
-                        signals.add(
-                            RadarSignal(
-                                alertKey = "fb_watch_live_${raw.id}_${live.homeGoals}_${live.awayGoals}",
-                                watchKey = wKey,
-                                sport = SportMode.FOOTBALL,
-                                matchId = raw.id,
-                                matchTitle = title,
-                                competition = raw.competicao,
-                                isLive = true,
-                                isWatched = true,
-                                signalType = RadarSignalType.LIVE_GOAL_WINDOW,
-                                grade = insight.grade,
-                                betclicActionLabel = insight.primaryPickLabel,
-                                probability = insight.primaryPickProb,
-                                fairOdd = insight.primaryPickOdd,
-                                urgencyScore = 108.0 + insight.primaryPickProb * 15.0,
-                                liveScoreOrTime = "${live.homeGoals}-${live.awayGoals} (${live.periodLabel})",
-                                summary = live.liveHeadline
+                    else -> {
+                        val teamGoals = computeFootballTeamGoalsProfile(m, half, live)
+                        if (teamGoals.topRecommendationProb >= 0.72 || isWatched) {
+                            signals.add(
+                                RadarSignal(
+                                    alertKey = "fb_tg_${raw.id}_${live.homeGoals}_${live.awayGoals}_${live.minute / 10}",
+                                    watchKey = wKey,
+                                    sport = SportMode.FOOTBALL,
+                                    matchId = raw.id,
+                                    matchTitle = title,
+                                    competition = raw.competicao,
+                                    isLive = true,
+                                    isWatched = isWatched,
+                                    signalType = RadarSignalType.LIVE_GOAL_WINDOW,
+                                    grade = insight.grade,
+                                    betclicActionLabel = "Golos Equipa: ${teamGoals.topRecommendationLabel}",
+                                    probability = teamGoals.topRecommendationProb,
+                                    fairOdd = teamGoals.topRecommendationFairOdd,
+                                    urgencyScore = (if (isWatched) 114.0 else 78.0) + teamGoals.topRecommendationProb * 20.0,
+                                    liveScoreOrTime = "${live.homeGoals}-${live.awayGoals} (${live.periodLabel})",
+                                    summary = teamGoals.tacticalSentimentNote
+                                )
                             )
-                        )
+                        }
                     }
                 }
             } else {
@@ -1444,18 +2130,24 @@ object ProTipsterEngine {
         return min to false
     }
 
-    private fun parseBasketballClock(scoreText: String, isNba: Boolean): Pair<Double, String> {
+    private fun parseBasketballClock(
+        scoreText: String,
+        regulationPeriods: Int,
+        periodMinutes: Int
+    ): Pair<Double, String> {
         val upper = scoreText.uppercase(Locale.ROOT)
-        val qLen = if (isNba) 12.0 else 20.0
+        val hasFourQuarters = regulationPeriods == 4
+        val qLen = periodMinutes.toDouble().coerceIn(8.0, 20.0)
+        val totalMins = qLen * regulationPeriods
         if (upper.contains("HT") || upper.contains("HALF")) {
-            return (if (isNba) 24.0 else 20.0) to "Intervalo (HT)"
+            return (totalMins * 0.5) to "Intervalo (HT)"
         }
         if (upper.contains("OT")) {
-            return (if (isNba) 48.0 else 40.0) to "Prolongamento (OT)"
+            return totalMins to "Prolongamento (OT)"
         }
         val clockMatch = Regex("(\\d{1,2}):(\\d{2})").find(scoreText)
         val remInPeriod = if (clockMatch != null) {
-            val m = clockMatch.groupValues[1].toDoubleOrNull() ?: 6.0
+            val m = clockMatch.groupValues[1].toDoubleOrNull() ?: (qLen * 0.5)
             val s = clockMatch.groupValues[2].toDoubleOrNull() ?: 0.0
             (m + s / 60.0).coerceIn(0.0, qLen)
         } else {
@@ -1463,14 +2155,14 @@ object ProTipsterEngine {
         }
 
         val periodNum = when {
-            upper.contains("4TH") || upper.contains("Q4") -> 4
-            upper.contains("3RD") || upper.contains("Q3") -> 3
-            upper.contains("2ND") || upper.contains("Q2") || upper.contains("2ND HALF") -> 2
-            upper.contains("1ST") || upper.contains("Q1") || upper.contains("1ST HALF") -> 1
-            else -> if (isNba) 2 else 1
-        }
+            upper.contains("4TH") || upper.contains("Q4") || upper.contains("P4") -> 4
+            upper.contains("3RD") || upper.contains("Q3") || upper.contains("P3") -> 3
+            upper.contains("2ND") || upper.contains("Q2") || upper.contains("P2") || upper.contains("2ND HALF") -> 2
+            upper.contains("1ST") || upper.contains("Q1") || upper.contains("P1") || upper.contains("1ST HALF") -> 1
+            else -> if (hasFourQuarters) 2 else 1
+        }.coerceIn(1, regulationPeriods)
         val elapsed = ((periodNum - 1) * qLen + (qLen - remInPeriod)).coerceAtLeast(1.0)
-        val label = if (isNba) "Q$periodNum" else "${periodNum}.ª Parte"
+        val label = if (hasFourQuarters) "Q$periodNum" else "${periodNum}.ª Parte"
         return elapsed to label
     }
 

@@ -44,7 +44,10 @@ class EspnBasketballDataSource {
         val displayName: String,
         val defaultPpg: Double,
         val homeCourtBoost: Double,
-        val isNbaFormat: Boolean
+        val isNbaFormat: Boolean,
+        val regulationPeriods: Int,
+        val periodMinutes: Int,
+        val extraQueryParams: String = "limit=100"
     )
 
     private data class BasketTeamStats(
@@ -63,12 +66,13 @@ class EspnBasketballDataSource {
     )
 
     private val primaryLeagues = listOf(
-        BasketLeagueConfig("nba", "NBA", 114.2, 2.8, isNbaFormat = true),
-        BasketLeagueConfig("wnba", "WNBA", 82.0, 2.4, isNbaFormat = false)
+        BasketLeagueConfig("nba", "NBA", 114.2, 2.8, isNbaFormat = true, regulationPeriods = 4, periodMinutes = 12, extraQueryParams = "limit=100"),
+        BasketLeagueConfig("wnba", "WNBA", 82.0, 2.4, isNbaFormat = false, regulationPeriods = 4, periodMinutes = 10, extraQueryParams = "limit=100")
     )
 
     private val secondaryLeagues = listOf(
-        BasketLeagueConfig("mens-college-basketball", "NCAA Div. I", 74.8, 3.2, isNbaFormat = false)
+        BasketLeagueConfig("mens-college-basketball", "NCAA Div. I", 74.8, 3.2, isNbaFormat = false, regulationPeriods = 2, periodMinutes = 20, extraQueryParams = "groups=50&limit=400"),
+        BasketLeagueConfig("womens-college-basketball", "NCAA F. Div. I", 67.5, 3.0, isNbaFormat = false, regulationPeriods = 4, periodMinutes = 10, extraQueryParams = "groups=50&limit=400")
     )
 
     private val standingsCache = ConcurrentHashMap<String, Map<String, BasketTeamStats>>()
@@ -207,8 +211,8 @@ class EspnBasketballDataSource {
                         .thenBy { it.priority }
                 )
                 .map { it.match }
-                .distinctBy { "${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
-                .take(80)
+                .distinctBy { "${it.competicao}_${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
+                .take(220)
 
             val allSources = (primaryRes.second + secondaryRes.second).distinctBy { it.uri }
             val diag = if (allMatches.isEmpty() && successHttp.get() == 0 && failedHttp.get() > 0) {
@@ -234,34 +238,43 @@ class EspnBasketballDataSource {
         failedHttp: AtomicInteger,
         useCachedStandingsOnly: Boolean = false
     ): Triple<List<DatedBasketMatch>, List<GroundingSource>, Set<String>> = coroutineScope {
-        val semaphore = Semaphore(6)
+        val semaphore = Semaphore(10)
+        val todayWetIso = formatDateToPortugalIso(Date())
+        val includesToday = todayWetIso in allowedDatesWet
+        val cacheBuster = System.currentTimeMillis() / 5_000L
+
         val jobs = leagues.map { league ->
             async {
                 runCatching {
                     val uniqueEvents = LinkedHashMap<String, JSONObject>()
                     val observed = LinkedHashSet<String>()
 
-                    for (dayCompact in compactDays) {
-                        val url = "https://site.api.espn.com/apis/site/v2/sports/basketball/${league.slug}/scoreboard?dates=$dayCompact"
-                        val body = semaphore.withPermit { httpGet(url, successHttp, failedHttp) } ?: continue
-                        collectEvents(body, uniqueEvents, observed)
+                    // Query all date buckets + default live scoreboard in parallel so ALL Division I live games
+                    // (including NCAA Men's & Women's across midnight rollovers) return in ~1-2s!
+                    val urlsToFetch = buildList {
+                        if (includesToday) {
+                            add("https://site.api.espn.com/apis/site/v2/sports/basketball/${league.slug}/scoreboard?${league.extraQueryParams}&_t=$cacheBuster")
+                        }
+                        for (dayCompact in compactDays) {
+                            add("https://site.api.espn.com/apis/site/v2/sports/basketball/${league.slug}/scoreboard?dates=$dayCompact&${league.extraQueryParams}&_t=$cacheBuster")
+                        }
                     }
 
-                    // Safety default scoreboard call if day queries had no matching WET dates
-                    val hasMatch = uniqueEvents.values.any { ev ->
-                        val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return@any false
-                        val utc = comp.optString("date", ev.optString("date", ""))
-                        val wet = extractPortugalIsoDate(utc)
-                        wet != null && wet in allowedDatesWet
+                    val bodies = coroutineScope {
+                        urlsToFetch.map { url ->
+                            async { semaphore.withPermit { httpGet(url, successHttp, failedHttp) } }
+                        }.awaitAll().filterNotNull()
                     }
-                    if (!hasMatch && !useCachedStandingsOnly) {
-                        val defUrl = "https://site.api.espn.com/apis/site/v2/sports/basketball/${league.slug}/scoreboard"
-                        val body = semaphore.withPermit { httpGet(defUrl, successHttp, failedHttp) }
-                        if (body != null) collectEvents(body, uniqueEvents, observed)
+                    for (body in bodies) {
+                        collectEvents(body, uniqueEvents, observed)
                     }
 
                     val matching = uniqueEvents.values.filter { ev ->
                         val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return@filter false
+                        val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state", "")
+                            .orEmpty().lowercase(Locale.ROOT)
+                        if (state == "post") return@filter false
+                        if (includesToday && state == "in") return@filter true
                         val utc = comp.optString("date", ev.optString("date", ""))
                         val wet = extractPortugalIsoDate(utc)
                         wet != null && wet in allowedDatesWet
@@ -277,7 +290,7 @@ class EspnBasketballDataSource {
                         if (fetched.isNotEmpty()) standingsCache[league.slug] = fetched
                         fetched
                     }
-                    val parsed = parseEvents(matching, league, standings, allowedDatesWet, priorityBase)
+                    val parsed = parseEvents(matching, league, standings, allowedDatesWet, includesToday, priorityBase)
                     val source = if (parsed.isNotEmpty()) {
                         GroundingSource(
                             title = "ESPN • ${league.displayName}",
@@ -409,6 +422,7 @@ class EspnBasketballDataSource {
         league: BasketLeagueConfig,
         standings: Map<String, BasketTeamStats>,
         allowedDatesWet: Set<String>,
+        includesToday: Boolean,
         priorityBase: Int
     ): List<DatedBasketMatch> {
         val results = mutableListOf<DatedBasketMatch>()
@@ -416,7 +430,7 @@ class EspnBasketballDataSource {
             .map { it.avgPtsFor }
             .takeIf { it.size >= 4 }
             ?.average()
-            ?.coerceIn(60.0, 128.0)
+            ?.coerceIn(58.0, 128.0)
             ?: league.defaultPpg
 
         events.forEachIndexed { idx, event ->
@@ -429,7 +443,7 @@ class EspnBasketballDataSource {
             val utcStr = comp.optString("date", event.optString("date", ""))
             val parsedDate = parseUtcDate(utcStr) ?: return@forEachIndexed
             val wetIso = formatDateToPortugalIso(parsedDate)
-            if (wetIso !in allowedDatesWet) return@forEachIndexed
+            if (!(includesToday && state == "in") && wetIso !in allowedDatesWet) return@forEachIndexed
 
             val competitors = comp.optJSONArray("competitors") ?: return@forEachIndexed
             var homeObj: JSONObject? = null
@@ -563,6 +577,9 @@ class EspnBasketballDataSource {
                 }
             }
 
+            val homePeriods = parseLinescores(homeObj.optJSONArray("linescores"))
+            val awayPeriods = parseLinescores(awayObj.optJSONArray("linescores"))
+
             results.add(
                 DatedBasketMatch(
                     kickoffMillis = parsedDate.time,
@@ -604,6 +621,10 @@ class EspnBasketballDataSource {
                         kickoffMillis = parsedDate.time,
                         isLive = isLiveMatch,
                         liveScoreText = liveScoreText,
+                        homePeriodScores = homePeriods,
+                        awayPeriodScores = awayPeriods,
+                        regulationPeriods = league.regulationPeriods,
+                        periodMinutes = league.periodMinutes,
                         marketSentimentScore = initialSentiment,
                         marketSentimentNote = ""
                     )
@@ -611,6 +632,22 @@ class EspnBasketballDataSource {
             )
         }
         return results
+    }
+
+    private fun parseLinescores(arr: JSONArray?): List<Int> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val out = ArrayList<Int>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val v = obj.optDouble("value", Double.NaN)
+            if (!v.isNaN()) {
+                out.add(v.toInt().coerceAtLeast(0))
+            } else {
+                val dv = obj.optString("displayValue", "").trim().toIntOrNull()
+                if (dv != null) out.add(dv.coerceAtLeast(0))
+            }
+        }
+        return out
     }
 
     /**
@@ -776,11 +813,14 @@ class EspnBasketballDataSource {
         return try {
             val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                useCaches = false
                 connectTimeout = 9_000
-                readTimeout = 9_000
+                readTimeout = 10_000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) BetQuantAI/1.0")
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate")
+                setRequestProperty("Pragma", "no-cache")
             }
             try {
                 val code = conn.responseCode

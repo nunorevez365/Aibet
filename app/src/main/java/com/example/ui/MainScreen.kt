@@ -151,6 +151,9 @@ fun MainScreen(
     val hasWatched = uiState.watchedMatchKeys.isNotEmpty()
     LaunchedEffect(uiState.liveAutoRefreshEnabled, selectedTab, hasWatched) {
         if (uiState.liveAutoRefreshEnabled && (hasWatched || selectedTab == 1 || selectedTab == 2)) {
+            if ((selectedTab == 1 || selectedTab == 2) && uiState.allTodaySlate.lastUpdatedLabel.isNotBlank()) {
+                viewModel.pulseLiveNow(silent = true)
+            }
             val intervalMs = if (hasWatched) 15_000L else 20_000L
             while (true) {
                 delay(intervalMs)

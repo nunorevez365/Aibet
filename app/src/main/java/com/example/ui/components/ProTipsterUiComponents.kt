@@ -45,13 +45,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.SportsSoccer
 import com.example.quant.EntryTiming
+import com.example.quant.FootballTeamGoalsLiveProfile
+import com.example.quant.FootballTeamGoalsSide
 import com.example.quant.HalfTimeProfile
 import com.example.quant.LiveBasketballTelemetry
 import com.example.quant.LiveFootballTelemetry
 import com.example.quant.LiveTennisTelemetry
 import com.example.quant.ProTipsterEngine
 import com.example.quant.ProTipsterInsight
+import com.example.quant.TeamGoalLineItem
 import com.example.quant.RawBasketballMatchData
 import com.example.quant.RawMatchData
 import com.example.quant.RawTennisMatchData
@@ -1110,4 +1114,362 @@ private fun entryTimingColor(timing: EntryTiming): Color = when (timing) {
     EntryTiming.WAIT_LIVE_15 -> MaterialTheme.colorScheme.tertiary
     EntryTiming.WAIT_Q1_DIP -> MaterialTheme.colorScheme.secondary
     EntryTiming.PASS_TRAP -> MaterialTheme.colorScheme.error
+}
+
+/**
+ * Real-Time & Pre-Live "Golos por Equipa (Betclic)" card showing each team's live goals,
+ * game-state momentum, sentiment score, remaining xG, and exact Acima/Abaixo X.5 probabilities
+ * with minimum fair Betclic odds.
+ */
+@Composable
+fun FootballTeamGoalsLiveCard(
+    profile: FootballTeamGoalsLiveProfile,
+    modifier: Modifier = Modifier
+) {
+    val headerAccent = if (profile.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("football_team_goals_live_card"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(
+            width = if (profile.isLive) 1.4.dp else 1.dp,
+            color = headerAccent.copy(alpha = 0.65f)
+        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SportsSoccer,
+                        contentDescription = null,
+                        tint = headerAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Golos por Equipa (Betclic)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = profile.clockLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = headerAccent
+                        )
+                    }
+                }
+                if (profile.isLive) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Text(
+                            text = "REAL-TIME",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            // Sentiment & Game-State Strip
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Text(
+                    text = profile.tacticalSentimentNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
+
+            // Home Team Goals Panel
+            TeamGoalsSidePanel(
+                side = profile.home,
+                isLive = profile.isLive,
+                accent = MaterialTheme.colorScheme.primary
+            )
+
+            // Away Team Goals Panel
+            TeamGoalsSidePanel(
+                side = profile.away,
+                isLive = profile.isLive,
+                accent = MaterialTheme.colorScheme.secondary
+            )
+
+            // Top Team-Goal Recommendation Highlight
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("football_team_goals_top_pick"),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Melhor Entrada • Golos por Equipa",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = profile.topRecommendationLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = QuantFormatters.percent(profile.topRecommendationProb),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Odd justa ≥@${QuantFormatters.odd(profile.topRecommendationFairOdd)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamGoalsSidePanel(
+    side: FootballTeamGoalsSide,
+    isLive: Boolean,
+    accent: Color
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = accent.copy(alpha = 0.18f)
+                    ) {
+                        Text(
+                            text = if (side.isHome) "CASA" else "FORA",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = side.teamName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (isLive) {
+                    Text(
+                        text = "${side.currentGoals}g • xG rest ${String.format(Locale.US, "%.2f", side.remainingXg)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    Text(
+                        text = "xG ${String.format(Locale.US, "%.2f", side.remainingXg)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = accent
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = side.momentumTag,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Sentimento ${side.sentimentScore}/100",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = if (side.sentimentScore >= 65) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+                )
+            }
+
+            side.lines.forEach { item ->
+                TeamGoalBetclicLineRow(item = item)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamGoalBetclicLineRow(item: TeamGoalLineItem) {
+    val lineText = String.format(Locale.US, "%.1f", item.line).replace('.', ',')
+    val overStrong = !item.isTrap && item.isBestEdgeOver
+    val underStrong = !item.isTrap && !item.isBestEdgeOver
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Acima de X,5
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(8.dp),
+            color = if (overStrong) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+            },
+            border = BorderStroke(
+                width = if (overStrong) 1.2.dp else 0.8.dp,
+                color = if (overStrong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Acima $lineText",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = QuantFormatters.percent(item.probOver),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (overStrong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = "≥@${QuantFormatters.odd(item.fairOddOver)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
+        }
+
+        // Abaixo de X,5
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(8.dp),
+            color = if (underStrong) {
+                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+            },
+            border = BorderStroke(
+                width = if (underStrong) 1.2.dp else 0.8.dp,
+                color = if (underStrong) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Abaixo $lineText",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = QuantFormatters.percent(item.probUnder),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (underStrong) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = "≥@${QuantFormatters.odd(item.fairOddUnder)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
+        }
+    }
 }

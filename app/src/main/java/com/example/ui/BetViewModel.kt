@@ -733,21 +733,21 @@ class BetViewModel(
                 supervisorScope {
                     val fbJob = async {
                         runCatching {
-                            withTimeoutOrNull(8_000L) {
+                            withTimeoutOrNull(14_000L) {
                                 geminiRepository.fetchAllTodayFast(todayCycle, fastLivePulse = true)
                             }?.matches.orEmpty()
                         }.getOrDefault(emptyList())
                     }
                     val bkJob = async {
                         runCatching {
-                            withTimeoutOrNull(8_000L) {
+                            withTimeoutOrNull(15_000L) {
                                 basketballRepository.fetchAllTodayFast(todayCycle, fastLivePulse = true)
                             }?.matches.orEmpty()
                         }.getOrDefault(emptyList())
                     }
                     val tnJob = async {
                         runCatching {
-                            withTimeoutOrNull(8_000L) {
+                            withTimeoutOrNull(14_000L) {
                                 tennisRepository.fetchAllTodayFast(todayCycle, fastLivePulse = true)
                             }?.matches.orEmpty()
                         }.getOrDefault(emptyList())
@@ -854,9 +854,20 @@ class BetViewModel(
                         var touched = false
                         val updated = cur.matches.map { m ->
                             val fresh = liveById[m.id]
-                            if (fresh != null && (fresh.isLive != m.isLive || fresh.liveScoreText != m.liveScoreText)) {
+                            if (fresh != null && (
+                                    fresh.isLive != m.isLive ||
+                                    fresh.liveScoreText != m.liveScoreText ||
+                                    fresh.homePeriodScores != m.homePeriodScores ||
+                                    fresh.awayPeriodScores != m.awayPeriodScores
+                                )
+                            ) {
                                 touched = true
-                                m.copy(isLive = fresh.isLive, liveScoreText = fresh.liveScoreText)
+                                m.copy(
+                                    isLive = fresh.isLive,
+                                    liveScoreText = fresh.liveScoreText,
+                                    homePeriodScores = fresh.homePeriodScores,
+                                    awayPeriodScores = fresh.awayPeriodScores
+                                )
                             } else m
                         }
                         if (touched) {
@@ -945,11 +956,32 @@ class BetViewModel(
                 SportMode.FOOTBALL -> {
                     val existing = lastFetchResult
                     val existingIdx = existing?.matches?.indexOfFirst { it.id == matchId } ?: -1
-                    if (existingIdx >= 0) {
-                        openMatchFromHourly(SportMode.FOOTBALL, existingIdx)
+                    val freshRaw = allTodayFootballRaw.firstOrNull { it.id == matchId }
+                    if (existing != null && existingIdx >= 0) {
+                        val curItem = existing.matches[existingIdx]
+                        if (freshRaw != null && (freshRaw.isLive != curItem.isLive || freshRaw.liveScoreText != curItem.liveScoreText)) {
+                            val synced = existing.matches.toMutableList().apply {
+                                this[existingIdx] = curItem.copy(isLive = freshRaw.isLive, liveScoreText = freshRaw.liveScoreText)
+                            }
+                            val updatedFetch = existing.copy(matches = synced)
+                            lastFetchResult = updatedFetch
+                            val bundle = withContext(Dispatchers.Default) {
+                                QuantEngine.buildAnalysisBundle(updatedFetch, snapshot.stakeMode, snapshot.budgetAmount)
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    sportMode = SportMode.FOOTBALL,
+                                    selectedMatchIndex = existingIdx,
+                                    analysisState = AnalysisUiState.Success(bundle)
+                                )
+                            }
+                            persistCurrentSettings()
+                        } else {
+                            openMatchFromHourly(SportMode.FOOTBALL, existingIdx)
+                        }
                         return@launch
                     }
-                    val targetRaw = allTodayFootballRaw.firstOrNull { it.id == matchId } ?: return@launch
+                    val targetRaw = freshRaw ?: return@launch
                     val nextFetch = if (existing != null) {
                         existing.copy(matches = listOf(targetRaw) + existing.matches)
                     } else {
@@ -979,11 +1011,43 @@ class BetViewModel(
                 SportMode.BASKETBALL -> {
                     val existing = lastBasketballFetchResult
                     val existingIdx = existing?.matches?.indexOfFirst { it.id == matchId } ?: -1
-                    if (existingIdx >= 0) {
-                        openMatchFromHourly(SportMode.BASKETBALL, existingIdx)
+                    val freshRaw = allTodayBasketRaw.firstOrNull { it.id == matchId }
+                    if (existing != null && existingIdx >= 0) {
+                        val curItem = existing.matches[existingIdx]
+                        if (freshRaw != null && (
+                                freshRaw.isLive != curItem.isLive ||
+                                freshRaw.liveScoreText != curItem.liveScoreText ||
+                                freshRaw.homePeriodScores != curItem.homePeriodScores ||
+                                freshRaw.awayPeriodScores != curItem.awayPeriodScores
+                            )
+                        ) {
+                            val synced = existing.matches.toMutableList().apply {
+                                this[existingIdx] = curItem.copy(
+                                    isLive = freshRaw.isLive,
+                                    liveScoreText = freshRaw.liveScoreText,
+                                    homePeriodScores = freshRaw.homePeriodScores,
+                                    awayPeriodScores = freshRaw.awayPeriodScores
+                                )
+                            }
+                            val updatedFetch = existing.copy(matches = synced)
+                            lastBasketballFetchResult = updatedFetch
+                            val bundle = withContext(Dispatchers.Default) {
+                                BasketballQuantEngine.buildAnalysisBundle(updatedFetch, snapshot.stakeMode, snapshot.budgetAmount)
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    sportMode = SportMode.BASKETBALL,
+                                    selectedBasketballMatchIndex = existingIdx,
+                                    basketballState = BasketballUiState.Success(bundle)
+                                )
+                            }
+                            persistCurrentSettings()
+                        } else {
+                            openMatchFromHourly(SportMode.BASKETBALL, existingIdx)
+                        }
                         return@launch
                     }
-                    val targetRaw = allTodayBasketRaw.firstOrNull { it.id == matchId } ?: return@launch
+                    val targetRaw = freshRaw ?: return@launch
                     val nextFetch = if (existing != null) {
                         existing.copy(matches = listOf(targetRaw) + existing.matches)
                     } else {
@@ -1013,11 +1077,32 @@ class BetViewModel(
                 SportMode.TENNIS -> {
                     val existing = lastTennisFetchResult
                     val existingIdx = existing?.matches?.indexOfFirst { it.id == matchId } ?: -1
-                    if (existingIdx >= 0) {
-                        openMatchFromHourly(SportMode.TENNIS, existingIdx)
+                    val freshRaw = allTodayTennisRaw.firstOrNull { it.id == matchId }
+                    if (existing != null && existingIdx >= 0) {
+                        val curItem = existing.matches[existingIdx]
+                        if (freshRaw != null && (freshRaw.isLive != curItem.isLive || freshRaw.liveScoreText != curItem.liveScoreText)) {
+                            val synced = existing.matches.toMutableList().apply {
+                                this[existingIdx] = curItem.copy(isLive = freshRaw.isLive, liveScoreText = freshRaw.liveScoreText)
+                            }
+                            val updatedFetch = existing.copy(matches = synced)
+                            lastTennisFetchResult = updatedFetch
+                            val bundle = withContext(Dispatchers.Default) {
+                                TennisQuantEngine.buildAnalysisBundle(updatedFetch, snapshot.stakeMode, snapshot.budgetAmount)
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    sportMode = SportMode.TENNIS,
+                                    selectedTennisMatchIndex = existingIdx,
+                                    tennisState = TennisUiState.Success(bundle)
+                                )
+                            }
+                            persistCurrentSettings()
+                        } else {
+                            openMatchFromHourly(SportMode.TENNIS, existingIdx)
+                        }
                         return@launch
                     }
-                    val targetRaw = allTodayTennisRaw.firstOrNull { it.id == matchId } ?: return@launch
+                    val targetRaw = freshRaw ?: return@launch
                     val nextFetch = if (existing != null) {
                         existing.copy(matches = listOf(targetRaw) + existing.matches)
                     } else {
