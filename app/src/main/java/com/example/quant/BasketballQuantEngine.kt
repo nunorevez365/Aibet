@@ -12,35 +12,42 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * Pure local quantitative basketball engine for Betclic.pt markets:
- * - Quarter-by-quarter scoring projections (Q1, Q2, Q3, Q4 + 1st Half HT)
- * - Gaussian margin & total distribution modeling (NBA 48-min & NCAA/FIBA 40-min variances)
- * - Full valuation of 11 Betclic.pt markets: ML 1/2, Spread (Handicap), Total Over/Under,
- *   Q1 Points Over/Under, 1st Half Over, Home Team Total, and Alternative Safety Total Margin
- * - 3-Slip Portfolio Builder (+EV Pure, Solid Base, Leverage Base/Full)
- * - 100,000-iteration correlated quarter-by-quarter Monte Carlo simulation (including OT!)
+ * Pure local quantitative basketball engine focused on Safe Over Points with Standard Deviation
+ * cushions (−1.5σ, −1.0σ, −0.65σ) + Quarter projections (Q1–Q4) + Market Sentiment fusion.
  */
 object BasketballQuantEngine {
 
     const val MONTE_CARLO_ITERATIONS = 100_000
     private const val QUARTER_KELLY_MULTIPLIER = 0.25
     private const val MAX_KELLY_CAP = 0.10
+    private const val BETCLIC_MARGIN = 1.05
 
-    // Empirical scoring share across regulation quarters (Q1..Q4)
     private val QUARTER_WEIGHTS = doubleArrayOf(0.254, 0.253, 0.248, 0.245)
 
     fun analyzeMatch(raw: RawBasketballMatchData): BasketballMatchAnalysis {
-        val projHome = raw.expectedPtsHome.coerceIn(52.0, 145.0)
-        val projAway = raw.expectedPtsAway.coerceIn(52.0, 145.0)
-        val projTotal = projHome + projAway
-        val projMargin = projHome - projAway
+        // Blend empirical PPG projection with bookmaker O/U & Spread market consensus (60/40)
+        val rawProjHome = raw.expectedPtsHome.coerceIn(52.0, 145.0)
+        val rawProjAway = raw.expectedPtsAway.coerceIn(52.0, 145.0)
+        val rawTotal = rawProjHome + rawProjAway
+        val blendedTotal = if (raw.totalLine in 110.0..280.0) {
+            round1(rawTotal * 0.58 + raw.totalLine * 0.42)
+        } else {
+            round1(rawTotal)
+        }
+        val rawMargin = rawProjHome - rawProjAway
+        val mktMargin = -raw.homeSpreadLine
+        val blendedMargin = round1(rawMargin * 0.58 + mktMargin * 0.42)
+        val projHome = round1(((blendedTotal + blendedMargin) / 2.0).coerceIn(52.0, 145.0))
+        val projAway = round1(((blendedTotal - blendedMargin) / 2.0).coerceIn(52.0, 145.0))
+        val projTotal = round1(projHome + projAway)
+        val projMargin = round1(projHome - projAway)
 
         // Empirically calibrated standard deviations (NBA 48-min vs 40-min leagues)
         val sigmaMargin = if (raw.isNbaFormat) 12.2 else 10.8
-        val sigmaTotal = if (raw.isNbaFormat) 17.5 else 14.5
-        val sigmaQ1 = if (raw.isNbaFormat) 8.9 else 7.6
-        val sigmaHt = if (raw.isNbaFormat) 12.6 else 10.6
-        val sigmaTeam = if (raw.isNbaFormat) 10.6 else 9.2
+        val sigmaTotal = if (raw.isNbaFormat) 15.8 else 13.2
+        val sigmaQ1 = if (raw.isNbaFormat) 8.4 else 7.2
+        val sigmaHt = if (raw.isNbaFormat) 11.8 else 10.0
+        val sigmaTeam = if (raw.isNbaFormat) 10.2 else 8.8
 
         val quarterLabels = listOf("Q1", "Q2", "Q3", "Q4")
         val quarters = quarterLabels.mapIndexed { idx, label ->
@@ -57,35 +64,53 @@ object BasketballQuantEngine {
         }
         val firstHalfHome = round1(quarters[0].homePoints + quarters[1].homePoints)
         val firstHalfAway = round1(quarters[0].awayPoints + quarters[1].awayPoints)
+        val projHtTotal = firstHalfHome + firstHalfAway
+        val projQ1Total = quarters[0].totalPoints
 
-        // True probabilities via Normal CDF
-        val probHomeWin = normalCdf(projMargin / sigmaMargin).coerceIn(0.03, 0.97)
-        val probAwayWin = (1.0 - probHomeWin).coerceIn(0.03, 0.97)
+        // Standard-Deviation Safe Over Points Cushion Lines (μ - k·σ)
+        val ultraSafeLine = roundHalf(projTotal - 1.50 * sigmaTotal) // ~93% hit rate
+        val safe1SdLine = roundHalf(projTotal - 1.00 * sigmaTotal)   // ~84% hit rate
+        val safe065SdLine = roundHalf(projTotal - 0.65 * sigmaTotal) // ~74% hit rate
+        val safeHtLine = roundHalf(projHtTotal - 1.00 * sigmaHt)     // ~84% hit rate
+        val safeQ1Line = roundHalf(projQ1Total - 0.85 * sigmaQ1)     // ~80% hit rate
 
-        // Spread: Home covers `homeSpreadLine` (e.g. -5.5 means Home must win by > 5.5, i.e., margin > -homeSpreadLine)
-        val probHomeSpread = normalCdf((projMargin + raw.homeSpreadLine) / sigmaMargin).coerceIn(0.03, 0.97)
-        val probAwaySpread = (1.0 - probHomeSpread).coerceIn(0.03, 0.97)
+        val probUltraSafeOver = (1.0 - normalCdf((ultraSafeLine - projTotal) / sigmaTotal)).coerceIn(0.80, 0.96)
+        val probSafe1SdOver = (1.0 - normalCdf((safe1SdLine - projTotal) / sigmaTotal)).coerceIn(0.72, 0.92)
+        val probSafe065Over = (1.0 - normalCdf((safe065SdLine - projTotal) / sigmaTotal)).coerceIn(0.62, 0.86)
+        val probSafeHtOver = (1.0 - normalCdf((safeHtLine - projHtTotal) / sigmaHt)).coerceIn(0.70, 0.91)
+        val probSafeQ1Over = (1.0 - normalCdf((safeQ1Line - projQ1Total) / sigmaQ1)).coerceIn(0.68, 0.89)
 
-        // Full-game Total Over / Under
-        val probTotalOver = (1.0 - normalCdf((raw.totalLine - projTotal) / sigmaTotal)).coerceIn(0.03, 0.97)
-        val probTotalUnder = (1.0 - probTotalOver).coerceIn(0.03, 0.97)
+        val oddUltraSafe = fairBetclicOdd(probUltraSafeOver)
+        val oddSafe1Sd = fairBetclicOdd(probSafe1SdOver)
+        val oddSafe065 = if (raw.oddAltSafeOver in 1.15..1.65) raw.oddAltSafeOver else fairBetclicOdd(probSafe065Over)
+        val oddSafeHt = fairBetclicOdd(probSafeHtOver)
+        val oddSafeQ1 = fairBetclicOdd(probSafeQ1Over)
 
-        // Q1 Total Over / Under
-        val projQ1Total = projTotal * QUARTER_WEIGHTS[0]
-        val probQ1Over = (1.0 - normalCdf((raw.q1TotalLine - projQ1Total) / sigmaQ1)).coerceIn(0.03, 0.97)
-        val probQ1Under = (1.0 - probQ1Over).coerceIn(0.03, 0.97)
+        val safeOverTiers = listOf(
+            SafeOverTier("Ultra-Seguro", "−1.5σ", ultraSafeLine, probUltraSafeOver, oddUltraSafe),
+            SafeOverTier("Seguro", "−1.0σ", safe1SdLine, probSafe1SdOver, oddSafe1Sd),
+            SafeOverTier("Equilibrado", "−0.65σ", safe065SdLine, probSafe065Over, oddSafe065)
+        )
 
-        // 1st Half (Q1+Q2) Total Over
-        val projHtTotal = projTotal * (QUARTER_WEIGHTS[0] + QUARTER_WEIGHTS[1])
-        val probHtOver = (1.0 - normalCdf((raw.htTotalLine - projHtTotal) / sigmaHt)).coerceIn(0.03, 0.97)
+        // Core ML / Spread / Main Total probabilities
+        val probHomeWin = normalCdf(projMargin / sigmaMargin).coerceIn(0.04, 0.96)
+        val probAwayWin = (1.0 - probHomeWin).coerceIn(0.04, 0.96)
+        val probHomeSpread = normalCdf((projMargin + raw.homeSpreadLine) / sigmaMargin).coerceIn(0.04, 0.96)
+        val probAwaySpread = (1.0 - probHomeSpread).coerceIn(0.04, 0.96)
+        val probTotalOver = (1.0 - normalCdf((raw.totalLine - projTotal) / sigmaTotal)).coerceIn(0.04, 0.96)
+        val probTotalUnder = (1.0 - probTotalOver).coerceIn(0.04, 0.96)
+        val probQ1Over = (1.0 - normalCdf((raw.q1TotalLine - projQ1Total) / sigmaQ1)).coerceIn(0.04, 0.96)
+        val probQ1Under = (1.0 - probQ1Over).coerceIn(0.04, 0.96)
+        val probHtOver = (1.0 - normalCdf((raw.htTotalLine - projHtTotal) / sigmaHt)).coerceIn(0.04, 0.96)
+        val probHomeTeamOver = (1.0 - normalCdf((raw.homeTeamTotalLine - projHome) / sigmaTeam)).coerceIn(0.04, 0.96)
 
-        // Home Team Total Over
-        val probHomeTeamOver = (1.0 - normalCdf((raw.homeTeamTotalLine - projHome) / sigmaTeam)).coerceIn(0.03, 0.97)
+        val sentiment = computeBasketballSentiment(
+            raw = raw,
+            projTotal = projTotal,
+            rawTotal = rawTotal,
+            probHomeWin = probHomeWin
+        )
 
-        // Alternative Safe Total (margin cushion below main line, e.g., Total - 6.0 pts)
-        val probAltSafeOver = (1.0 - normalCdf((raw.altSafeTotalLine - projTotal) / sigmaTotal)).coerceIn(0.05, 0.96)
-
-        // Margin probability buckets for Canvas chart
         val pHomeBig = (1.0 - normalCdf((9.5 - projMargin) / sigmaMargin)).toFloat().coerceIn(0f, 1f)
         val pHomeClose = (normalCdf((9.5 - projMargin) / sigmaMargin) - normalCdf((0.0 - projMargin) / sigmaMargin)).toFloat().coerceIn(0f, 1f)
         val pAwayClose = (normalCdf((0.0 - projMargin) / sigmaMargin) - normalCdf((-9.5 - projMargin) / sigmaMargin)).toFloat().coerceIn(0f, 1f)
@@ -103,36 +128,98 @@ object BasketballQuantEngine {
         val spreadSignAway = if (awayLine >= 0) "+${formatHalf(awayLine)}" else formatHalf(awayLine)
 
         val markets = listOf(
-            evaluateMarket(raw, matchLabel, BasketballMarketType.HOME_ML, "ML Casa (${raw.equipaCasa.take(10)})", 0.0, raw.oddHomeMl, probHomeWin),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.AWAY_ML, "ML Fora (${raw.equipaFora.take(10)})", 0.0, raw.oddAwayMl, probAwayWin),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.HOME_SPREAD, "HC Casa $spreadSignHome", raw.homeSpreadLine, raw.oddHomeSpread, probHomeSpread),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.AWAY_SPREAD, "HC Fora $spreadSignAway", awayLine, raw.oddAwaySpread, probAwaySpread),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.TOTAL_OVER, "Mais ${formatHalf(raw.totalLine)} pts", raw.totalLine, raw.oddTotalOver, probTotalOver),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.TOTAL_UNDER, "Menos ${formatHalf(raw.totalLine)} pts", raw.totalLine, raw.oddTotalUnder, probTotalUnder),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.Q1_OVER, "Q1 Mais ${formatHalf(raw.q1TotalLine)}", raw.q1TotalLine, raw.oddQ1Over, probQ1Over),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.Q1_UNDER, "Q1 Menos ${formatHalf(raw.q1TotalLine)}", raw.q1TotalLine, raw.oddQ1Under, probQ1Under),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.HT_OVER, "1ªP Mais ${formatHalf(raw.htTotalLine)}", raw.htTotalLine, raw.oddHtOver, probHtOver),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.HOME_TEAM_OVER, "Casa Mais ${formatHalf(raw.homeTeamTotalLine)} pts", raw.homeTeamTotalLine, raw.oddHomeTeamOver, probHomeTeamOver),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.ALT_TOTAL_SAFE, "Alt. Mais ${formatHalf(raw.altSafeTotalLine)}", raw.altSafeTotalLine, raw.oddAltSafeOver, probAltSafeOver)
+            evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_ULTRA_SAFE_SD, "Mais ${formatHalf(ultraSafeLine)} pts (−1.5σ)", ultraSafeLine, oddUltraSafe, probUltraSafeOver, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_SAFE_1SD, "Mais ${formatHalf(safe1SdLine)} pts (−1.0σ)", safe1SdLine, oddSafe1Sd, probSafe1SdOver, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.ALT_TOTAL_SAFE, "Mais ${formatHalf(safe065SdLine)} pts (−0.65σ)", safe065SdLine, oddSafe065, probSafe065Over, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.HT_OVER_SAFE_SD, "1ªP Mais ${formatHalf(safeHtLine)} (−1.0σ)", safeHtLine, oddSafeHt, probSafeHtOver, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.Q1_OVER_SAFE_SD, "Q1 Mais ${formatHalf(safeQ1Line)} (−0.85σ)", safeQ1Line, oddSafeQ1, probSafeQ1Over, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.TOTAL_OVER, "Mais ${formatHalf(raw.totalLine)} pts", raw.totalLine, raw.oddTotalOver, probTotalOver, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.TOTAL_UNDER, "Menos ${formatHalf(raw.totalLine)} pts", raw.totalLine, raw.oddTotalUnder, probTotalUnder, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.HOME_ML, "ML Casa (${raw.equipaCasa.take(10)})", 0.0, raw.oddHomeMl, probHomeWin, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.AWAY_ML, "ML Fora (${raw.equipaFora.take(10)})", 0.0, raw.oddAwayMl, probAwayWin, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.Q1_OVER, "Q1 Mais ${formatHalf(raw.q1TotalLine)}", raw.q1TotalLine, raw.oddQ1Over, probQ1Over, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.Q1_UNDER, "Q1 Menos ${formatHalf(raw.q1TotalLine)}", raw.q1TotalLine, raw.oddQ1Under, probQ1Under, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.HT_OVER, "1ªP Mais ${formatHalf(raw.htTotalLine)}", raw.htTotalLine, raw.oddHtOver, probHtOver, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.HOME_TEAM_OVER, "Casa Mais ${formatHalf(raw.homeTeamTotalLine)} pts", raw.homeTeamTotalLine, raw.oddHomeTeamOver, probHomeTeamOver, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.HOME_SPREAD, "HC Casa $spreadSignHome", raw.homeSpreadLine, raw.oddHomeSpread, probHomeSpread, sentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.AWAY_SPREAD, "HC Fora $spreadSignAway", awayLine, raw.oddAwaySpread, probAwaySpread, sentiment.score)
         )
 
-        val bestValue = markets.maxByOrNull { it.edge }
+        val bestSafe = markets.firstOrNull { it.market == BasketballMarketType.OVER_SAFE_1SD }
+            ?: markets.maxByOrNull { it.trueProbability }
 
         return BasketballMatchAnalysis(
             rawMatch = raw,
-            projectedHomeTotal = round1(projHome),
-            projectedAwayTotal = round1(projAway),
-            projectedCombinedTotal = round1(projTotal),
-            projectedHomeMargin = round1(projMargin),
+            projectedHomeTotal = projHome,
+            projectedAwayTotal = projAway,
+            projectedCombinedTotal = projTotal,
+            projectedHomeMargin = projMargin,
+            totalStdDev = sigmaTotal,
+            safeOverTiers = safeOverTiers,
             quarters = quarters,
             firstHalfHome = firstHalfHome,
             firstHalfAway = firstHalfAway,
             probHomeWin = probHomeWin,
             probAwayWin = probAwayWin,
+            sentiment = sentiment,
             marginBuckets = marginBuckets,
             markets = markets,
-            bestValueMarket = bestValue
+            bestValueMarket = bestSafe
         )
+    }
+
+    private fun computeBasketballSentiment(
+        raw: RawBasketballMatchData,
+        projTotal: Double,
+        rawTotal: Double,
+        probHomeWin: Double
+    ): MarketSentimentInfo {
+        val paceEdge = rawTotal - raw.totalLine
+        val highScoringLeague = if (raw.isNbaFormat) projTotal >= 224.0 else projTotal >= 146.0
+        val baseScore = when {
+            paceEdge >= 2.5 && highScoringLeague -> 86
+            paceEdge >= 0.0 && highScoringLeague -> 78
+            paceEdge >= -2.5 -> 70
+            else -> 58
+        }
+        val blendedScore = if (raw.marketSentimentNote.isNotBlank()) {
+            ((baseScore * 0.55) + (raw.marketSentimentScore.coerceIn(25, 96) * 0.45)).toInt().coerceIn(30, 96)
+        } else {
+            baseScore
+        }
+        val level = when {
+            blendedScore >= 78 -> SentimentLevel.STRONG_CONSENSUS
+            blendedScore >= 65 -> SentimentLevel.FAVORABLE
+            blendedScore >= 52 -> SentimentLevel.BALANCED
+            else -> SentimentLevel.CAUTION
+        }
+        val favSide = if (highScoringLeague || paceEdge >= 0.0) {
+            "Mais Pontos (Ritmo Alto)"
+        } else if (probHomeWin >= 0.62) {
+            "Casa (${raw.equipaCasa.take(12)})"
+        } else if (probHomeWin <= 0.38) {
+            "Fora (${raw.equipaFora.take(12)})"
+        } else {
+            "Mais Pontos c/ Margem −σ"
+        }
+
+        val defaultNote = if (paceEdge >= 0.0) {
+            "Ritmo ofensivo acima da linha de mercado (${formatHalf(raw.totalLine)} pts) — ideal para Mais Pontos com desvio padrão."
+        } else {
+            "Linha de mercado equilibrada (${formatHalf(raw.totalLine)} pts) — usar margem −1.0σ ou −1.5σ para máxima segurança."
+        }
+
+        return MarketSentimentInfo(
+            level = level,
+            score = blendedScore,
+            favoredSide = favSide,
+            summary = raw.marketSentimentNote.ifBlank { defaultNote }
+        )
+    }
+
+    private fun fairBetclicOdd(trueProb: Double): Double {
+        val safe = trueProb.coerceIn(0.06, 0.94)
+        return round2((1.0 / (safe * BETCLIC_MARGIN)).coerceIn(1.06, 12.0))
     }
 
     private fun evaluateMarket(
@@ -142,7 +229,8 @@ object BasketballQuantEngine {
         lineLabel: String,
         numericLine: Double,
         odd: Double,
-        trueProb: Double
+        trueProb: Double,
+        sentimentScore: Int
     ): BasketballMarketEvaluation {
         val safeOdd = odd.coerceAtLeast(1.02)
         val safeProb = trueProb.coerceIn(0.01, 0.99)
@@ -171,7 +259,8 @@ object BasketballQuantEngine {
             edge = edge,
             evPerEuroReal = evReal,
             evPerEuroFreebet = evFreebet,
-            quarterKellyFraction = min(quarterKelly, MAX_KELLY_CAP)
+            quarterKellyFraction = min(quarterKelly, MAX_KELLY_CAP),
+            sentimentScore = sentimentScore
         )
     }
 
@@ -183,36 +272,36 @@ object BasketballQuantEngine {
         val analyses = fetchResult.matches.map { analyzeMatch(it) }
         val allocation = QuantEngine.computeStakeAllocation(stakeMode, totalBudget)
 
-        // Slip 1 (40%): +EV Pure Value (2-3 distinct matches, highest edge across Q1, Spread, Total, ML)
-        val slip1Legs = selectSlip1Legs(analyses, stakeMode)
+        // BOLETIM 1: Mais Pontos Seguro com Desvio Padrão (−1.0σ / −1.5σ) — foco máximo em taxa de acerto!
+        val slip1Legs = selectSafeOverSlip1Legs(analyses)
         val slip1 = createSlip(
             type = BetSlipType.VALUE_EV,
-            title = "Boletim 1 • Valor +EV Basquetebol",
-            subtitle = "Maior Edge real em Pontos/Quartos, Handicap e Moneyline",
+            title = "Boletim 1 • Mais Pontos Seguro (−1.0σ)",
+            subtitle = "Linhas com 1 desvio padrão de margem abaixo da projeção (~84% por jogo)",
             selections = slip1Legs,
             stake = allocation.slip1Stake,
             stakeMode = stakeMode
         )
 
-        // Slip 2 (40%): Solid Base (3-4 distinct matches, high probability safe totals / favorites)
-        val slip2Legs = selectSlip2Legs(analyses)
+        // BOLETIM 2: Ultra-Seguro (−1.5σ) + 1ª Parte / Q1 Seguro
+        val slip2Legs = selectSafePeriodsSlip2Legs(analyses)
         val slip2 = createSlip(
             type = BetSlipType.SOLID_BASE,
-            title = "Boletim 2 • Base Sólida Pontos",
-            subtitle = "Linhas com margem de segurança (Alt. Pontos / Favoritos)",
+            title = "Boletim 2 • Mais Pontos + 1ªP/Q1 (−σ)",
+            subtitle = "Combinação segura de Pontos Jogo, 1.ª Parte e Q1 com margem de desvio padrão",
             selections = slip2Legs,
             stake = allocation.slip2Stake,
             stakeMode = stakeMode
         )
 
-        // Slip 3 (20%): Leverage Base (3) & Full (4)
-        val slip3BaseLegs = selectSlip3Legs(analyses, maxLegs = 3)
-        val slip3FullLegs = selectSlip3Legs(analyses, maxLegs = 4)
+        // BOLETIM 3: Múltipla Mais Pontos (−0.65σ) & Favoritos Claros (sem handicaps confusos!)
+        val slip3BaseLegs = selectBalancedSlip3Legs(analyses, maxLegs = 3)
+        val slip3FullLegs = selectBalancedSlip3Legs(analyses, maxLegs = 4)
 
         val slip3Base = createSlip(
             type = BetSlipType.ALL_IN_LEVERAGE,
-            title = "Boletim 3 • Alavancagem (Base)",
-            subtitle = "Múltipla de 3 jogos (Quartos, Spread & Totais)",
+            title = "Boletim 3 • Combinada Mais Pontos (Base)",
+            subtitle = "Múltipla de 3 jogos com Margem −0.65σ e Favoritos Claros (sem handicaps)",
             selections = slip3BaseLegs,
             stake = allocation.slip3Stake,
             stakeMode = stakeMode,
@@ -220,8 +309,8 @@ object BasketballQuantEngine {
         )
         val slip3Full = createSlip(
             type = BetSlipType.ALL_IN_LEVERAGE,
-            title = "Boletim 3 • Alavancagem (Completa)",
-            subtitle = "Múltipla alargada de 4 jogos com foco em retorno assimétrico",
+            title = "Boletim 3 • Combinada Mais Pontos (Completa)",
+            subtitle = "Múltipla de 4 jogos focada em Mais Pontos Seguro & Consenso de Mercado",
             selections = slip3FullLegs,
             stake = allocation.slip3Stake,
             stakeMode = stakeMode,
@@ -258,50 +347,55 @@ object BasketballQuantEngine {
         )
     }
 
-    private fun selectSlip1Legs(
-        analyses: List<BasketballMatchAnalysis>,
-        stakeMode: StakeMode
-    ): List<BasketballMarketEvaluation> {
-        val candidates = analyses.mapNotNull { match ->
-            match.markets
-                .filter { it.odd in 1.45..4.50 && it.market != BasketballMarketType.ALT_TOTAL_SAFE }
-                .maxByOrNull { eval ->
-                    if (stakeMode == StakeMode.FREEBET) {
-                        eval.edge * 1.4 + (eval.evPerEuroFreebet * 0.35)
-                    } else {
-                        eval.edge * 1.6 + eval.evPerEuroReal
-                    }
-                }
-        }.sortedByDescending { it.edge }
-
-        val targetCount = min(3, max(2, analyses.size))
-        return candidates.take(targetCount)
+    private fun selectSafeOverSlip1Legs(analyses: List<BasketballMatchAnalysis>): List<BasketballMarketEvaluation> {
+        val candidates = analyses
+            .sortedByDescending { it.sentiment.score * 0.6 + (it.projectedCombinedTotal - it.rawMatch.totalLine) * 4.0 }
+            .mapNotNull { match ->
+                match.markets.firstOrNull { it.market == BasketballMarketType.OVER_SAFE_1SD }
+                    ?: match.markets.firstOrNull { it.market == BasketballMarketType.OVER_ULTRA_SAFE_SD }
+            }
+        return candidates.take(min(3, max(2, candidates.size)))
     }
 
-    private fun selectSlip2Legs(analyses: List<BasketballMatchAnalysis>): List<BasketballMarketEvaluation> {
-        val candidates = analyses.mapNotNull { match ->
-            match.markets
-                .filter { it.trueProbability >= 0.56 && it.odd in 1.18..2.05 }
-                .maxByOrNull { (it.trueProbability * 0.72) + (it.edge * 1.15) }
-                ?: match.markets.maxByOrNull { it.trueProbability }
-        }.sortedByDescending { it.trueProbability + it.edge }
-
-        val targetCount = min(4, max(2, analyses.size))
-        return candidates.take(targetCount)
+    private fun selectSafePeriodsSlip2Legs(analyses: List<BasketballMatchAnalysis>): List<BasketballMarketEvaluation> {
+        val safeTypes = setOf(
+            BasketballMarketType.OVER_ULTRA_SAFE_SD,
+            BasketballMarketType.HT_OVER_SAFE_SD,
+            BasketballMarketType.Q1_OVER_SAFE_SD,
+            BasketballMarketType.ALT_TOTAL_SAFE
+        )
+        val candidates = analyses.mapIndexedNotNull { idx, match ->
+            val preferred = when (idx % 3) {
+                0 -> BasketballMarketType.ALT_TOTAL_SAFE
+                1 -> BasketballMarketType.HT_OVER_SAFE_SD
+                else -> BasketballMarketType.Q1_OVER_SAFE_SD
+            }
+            match.markets.firstOrNull { it.market == preferred }
+                ?: match.markets.filter { it.market in safeTypes }.maxByOrNull { it.trueProbability }
+        }.sortedByDescending { it.trueProbability * 0.8 + (it.sentimentScore / 100.0) * 0.3 }
+        return candidates.take(min(3, max(2, candidates.size)))
     }
 
-    private fun selectSlip3Legs(
+    private fun selectBalancedSlip3Legs(
         analyses: List<BasketballMatchAnalysis>,
         maxLegs: Int
     ): List<BasketballMarketEvaluation> {
+        val allowed = setOf(
+            BasketballMarketType.ALT_TOTAL_SAFE,
+            BasketballMarketType.OVER_SAFE_1SD,
+            BasketballMarketType.HT_OVER_SAFE_SD,
+            BasketballMarketType.Q1_OVER_SAFE_SD,
+            BasketballMarketType.HOME_ML,
+            BasketballMarketType.AWAY_ML
+        )
         val candidates = analyses.mapNotNull { match ->
             match.markets
-                .filter { it.odd in 1.55..3.40 }
-                .maxByOrNull { (it.edge * 1.45) + (it.trueProbability * 0.45) }
-                ?: match.markets.maxByOrNull { it.edge }
-        }.sortedByDescending { it.edge + it.trueProbability * 0.3 }
+                .filter { it.market in allowed && it.trueProbability >= 0.66 && it.odd >= 1.22 }
+                .maxByOrNull { (it.trueProbability * 1.15) + (match.sentiment.score / 100.0) * 0.25 + (it.edge * 0.80) }
+                ?: match.markets.firstOrNull { it.market == BasketballMarketType.ALT_TOTAL_SAFE }
+        }.sortedByDescending { it.trueProbability + (it.sentimentScore / 100.0) * 0.25 }
 
-        return candidates.take(min(maxLegs, analyses.size))
+        return candidates.take(min(maxLegs, candidates.size))
     }
 
     private fun createSlip(
@@ -349,11 +443,6 @@ object BasketballQuantEngine {
         )
     }
 
-    /**
-     * Correlated 100,000-iteration quarter-by-quarter Monte Carlo simulation.
-     * Samples Q1..Q4 scores for every match (plus OT if tied) so Q1, 1st Half, Team Total,
-     * Game Total, Spread, and Moneyline correlations are preserved accurately.
-     */
     fun runCorrelatedMonteCarlo(
         matches: List<BasketballMatchAnalysis>,
         slips: List<BasketballSlip>,
@@ -385,7 +474,6 @@ object BasketballQuantEngine {
         val matchIndexById = matches.mapIndexed { idx, m -> m.rawMatch.id to idx }.toMap()
         val matchCount = matches.size
 
-        // Precompute per-quarter team mean & SD (with gentle shared pace shock + independent team shock)
         val qHomeMeans = Array(matchCount) { mIdx ->
             DoubleArray(4) { q -> matches[mIdx].projectedHomeTotal * QUARTER_WEIGHTS[q] }
         }
@@ -393,13 +481,12 @@ object BasketballQuantEngine {
             DoubleArray(4) { q -> matches[mIdx].projectedAwayTotal * QUARTER_WEIGHTS[q] }
         }
         val qPaceSd = DoubleArray(matchCount) { mIdx ->
-            if (matches[mIdx].rawMatch.isNbaFormat) 2.5 else 2.0
+            if (matches[mIdx].rawMatch.isNbaFormat) 2.2 else 1.8
         }
         val qTeamSd = DoubleArray(matchCount) { mIdx ->
-            if (matches[mIdx].rawMatch.isNbaFormat) 4.3 else 3.8
+            if (matches[mIdx].rawMatch.isNbaFormat) 4.1 else 3.5
         }
 
-        // Pre-index slip legs
         data class IndexedLeg(val matchIdx: Int, val market: BasketballMarketType, val line: Double)
         val indexedSlips = slips.map { slip ->
             slip.selections.mapNotNull { leg ->
@@ -441,7 +528,6 @@ object BasketballQuantEngine {
                     if (q == 1) htSum = hSum + aSum
                 }
 
-                // Overtime if scores land within 0.5 pt (tie after regulation)
                 if (abs(hSum - aSum) < 0.55) {
                     val otBase = if (matches[m].rawMatch.isNbaFormat) 10.5 else 8.5
                     val otH = max(2.0, otBase + nextGaussian(rng) * 3.2)
@@ -473,17 +559,21 @@ object BasketballQuantEngine {
                     val total = h + a
                     val margin = h - a
                     val hit = when (leg.market) {
+                        BasketballMarketType.OVER_ULTRA_SAFE_SD,
+                        BasketballMarketType.OVER_SAFE_1SD,
+                        BasketballMarketType.ALT_TOTAL_SAFE,
+                        BasketballMarketType.TOTAL_OVER -> total > leg.line
+                        BasketballMarketType.TOTAL_UNDER -> total < leg.line
+                        BasketballMarketType.HT_OVER_SAFE_SD,
+                        BasketballMarketType.HT_OVER -> simHtTotal[m] > leg.line
+                        BasketballMarketType.Q1_OVER_SAFE_SD,
+                        BasketballMarketType.Q1_OVER -> simQ1Total[m] > leg.line
+                        BasketballMarketType.Q1_UNDER -> simQ1Total[m] < leg.line
                         BasketballMarketType.HOME_ML -> h > a
                         BasketballMarketType.AWAY_ML -> a > h
                         BasketballMarketType.HOME_SPREAD -> (margin + leg.line) > 0.0
                         BasketballMarketType.AWAY_SPREAD -> (-margin + leg.line) > 0.0
-                        BasketballMarketType.TOTAL_OVER -> total > leg.line
-                        BasketballMarketType.TOTAL_UNDER -> total < leg.line
-                        BasketballMarketType.Q1_OVER -> simQ1Total[m] > leg.line
-                        BasketballMarketType.Q1_UNDER -> simQ1Total[m] < leg.line
-                        BasketballMarketType.HT_OVER -> simHtTotal[m] > leg.line
                         BasketballMarketType.HOME_TEAM_OVER -> h > leg.line
-                        BasketballMarketType.ALT_TOTAL_SAFE -> total > leg.line
                     }
                     if (!hit) {
                         allHit = false
@@ -529,9 +619,6 @@ object BasketballQuantEngine {
         )
     }
 
-    /**
-     * Standard Normal CDF via Abramowitz & Stegun formula 7.1.26 (max error < 1.5e-7).
-     */
     internal fun normalCdf(z: Double): Double {
         val x = z / sqrt(2.0)
         val sign = if (x < 0) -1.0 else 1.0

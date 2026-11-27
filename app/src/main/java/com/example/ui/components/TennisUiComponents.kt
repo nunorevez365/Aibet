@@ -63,6 +63,7 @@ import com.example.quant.SportMode
 import com.example.quant.StakeMode
 import com.example.quant.TennisAnalysisBundle
 import com.example.quant.TennisMarketEvaluation
+import com.example.quant.TennisMarketType
 import com.example.quant.TennisMatchAnalysis
 import com.example.quant.TennisQuantEngine
 import com.example.quant.TennisSlip
@@ -614,9 +615,10 @@ private fun TennisIntelCard(match: TennisMatchAnalysis) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = raw.dataHoraWet,
+                    text = if (raw.isLive && raw.liveScoreText.isNotBlank()) "AO VIVO • ${raw.liveScoreText}" else raw.dataHoraWet,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (raw.isLive) FontWeight.Bold else FontWeight.Normal,
+                    color = if (raw.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -624,11 +626,21 @@ private fun TennisIntelCard(match: TennisMatchAnalysis) {
 
             val r1 = raw.ranking1?.let { " (#$it)" } ?: ""
             val r2 = raw.ranking2?.let { " (#$it)" } ?: ""
-            Text(
-                text = "${raw.jogador1}$r1 vs ${raw.jogador2}$r2",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "J1: ${raw.jogador1}$r1",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "J2: ${raw.jogador2}$r2",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            MarketSentimentBanner(sentiment = match.sentiment)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -720,6 +732,43 @@ private fun TennisSetScoreDistributionCard(match: TennisMatchAnalysis) {
                     maxLines = 1,
                     softWrap = false
                 )
+            }
+
+            // Most Probable Outcomes (no handicaps)
+            val topProbMarkets = match.markets
+                .filter { it.market != TennisMarketType.P1_GAME_HANDICAP && it.market != TennisMarketType.P2_GAME_HANDICAP }
+                .sortedByDescending { it.trueProbability }
+                .take(3)
+            if (topProbMarkets.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(topProbMarkets) { _, eval ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = eval.lineLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    text = "${QuantFormatters.percent(eval.trueProbability)} • @${QuantFormatters.odd(eval.odd)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = MonoFontFamily,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Exact set-score probability bars

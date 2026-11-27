@@ -224,7 +224,7 @@ fun BoletinsTab(
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = "Pontos por Quarto Q1–Q4 + Handicap + Over/Under + Margem Segura",
+                                    text = "Mais Pontos com Desvio Padrão (−1.5σ / −1.0σ) + Quartos + Sentimento",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

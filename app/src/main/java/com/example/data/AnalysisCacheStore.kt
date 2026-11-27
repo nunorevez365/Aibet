@@ -221,6 +221,11 @@ class AnalysisCacheStore(
                         put("oddUnder35", m.oddUnder35)
                         put("oddBtts", m.oddBtts)
                         put("fontesVerificadas", JSONArray(m.fontesVerificadas))
+                        put("kickoffMillis", m.kickoffMillis)
+                        put("isLive", m.isLive)
+                        put("liveScoreText", m.liveScoreText)
+                        put("marketSentimentScore", m.marketSentimentScore)
+                        put("marketSentimentNote", m.marketSentimentNote)
                     }
                 )
             }
@@ -281,7 +286,12 @@ class AnalysisCacheStore(
                         oddOver25 = m.optDouble("oddOver25", 1.85),
                         oddUnder35 = m.optDouble("oddUnder35", 1.38),
                         oddBtts = m.optDouble("oddBtts", 1.80),
-                        fontesVerificadas = verified
+                        fontesVerificadas = verified,
+                        kickoffMillis = m.optLong("kickoffMillis", 0L),
+                        isLive = m.optBoolean("isLive", false),
+                        liveScoreText = m.optString("liveScoreText", ""),
+                        marketSentimentScore = m.optInt("marketSentimentScore", 55),
+                        marketSentimentNote = m.optString("marketSentimentNote", "")
                     )
                 )
             }
@@ -342,6 +352,11 @@ class AnalysisCacheStore(
                         put("oddHomeTeamOver", m.oddHomeTeamOver)
                         put("oddAltSafeOver", m.oddAltSafeOver)
                         put("fontesVerificadas", JSONArray(m.fontesVerificadas))
+                        put("kickoffMillis", m.kickoffMillis)
+                        put("isLive", m.isLive)
+                        put("liveScoreText", m.liveScoreText)
+                        put("marketSentimentScore", m.marketSentimentScore)
+                        put("marketSentimentNote", m.marketSentimentNote)
                     }
                 )
             }
@@ -414,7 +429,12 @@ class AnalysisCacheStore(
                         oddHtOver = m.optDouble("oddHtOver", 1.87),
                         oddHomeTeamOver = m.optDouble("oddHomeTeamOver", 1.86),
                         oddAltSafeOver = m.optDouble("oddAltSafeOver", 1.40),
-                        fontesVerificadas = verified
+                        fontesVerificadas = verified,
+                        kickoffMillis = m.optLong("kickoffMillis", 0L),
+                        isLive = m.optBoolean("isLive", false),
+                        liveScoreText = m.optString("liveScoreText", ""),
+                        marketSentimentScore = m.optInt("marketSentimentScore", 55),
+                        marketSentimentNote = m.optString("marketSentimentNote", "")
                     )
                 )
             }
@@ -474,6 +494,11 @@ class AnalysisCacheStore(
                         put("oddOverSets", m.oddOverSets)
                         put("oddTiebreakYes", m.oddTiebreakYes)
                         put("fontesVerificadas", JSONArray(m.fontesVerificadas))
+                        put("kickoffMillis", m.kickoffMillis)
+                        put("isLive", m.isLive)
+                        put("liveScoreText", m.liveScoreText)
+                        put("marketSentimentScore", m.marketSentimentScore)
+                        put("marketSentimentNote", m.marketSentimentNote)
                     }
                 )
             }
@@ -551,7 +576,12 @@ class AnalysisCacheStore(
                         oddP1StraightSets = m.optDouble("oddP1StraightSets", 2.50),
                         oddOverSets = m.optDouble("oddOverSets", 2.20),
                         oddTiebreakYes = m.optDouble("oddTiebreakYes", 2.10),
-                        fontesVerificadas = verified
+                        fontesVerificadas = verified,
+                        kickoffMillis = m.optLong("kickoffMillis", 0L),
+                        isLive = m.optBoolean("isLive", false),
+                        liveScoreText = m.optString("liveScoreText", ""),
+                        marketSentimentScore = m.optInt("marketSentimentScore", 55),
+                        marketSentimentNote = m.optString("marketSentimentNote", "")
                     )
                 )
             }

@@ -43,7 +43,9 @@ class BasketballRepository(
                         "id" to Schema.string(description = "ID exato do jogo fornecido"),
                         "pts_casa_ajustado" to Schema.double(description = "Projeção calibrada de pontos da equipa da casa"),
                         "pts_fora_ajustado" to Schema.double(description = "Projeção calibrada de pontos da equipa visitante"),
-                        "nota_ritmo_baixas" to Schema.string(description = "Nota curta sobre ritmo (pace), tendência de Q1/Over e baixas relevantes em português")
+                        "nota_ritmo_baixas" to Schema.string(description = "Nota curta sobre ritmo (pace), tendência de Q1/Over e baixas relevantes em português"),
+                        "sentimento_mercado_score" to Schema.integer(description = "Confiança do sentimento de mercado para pontuação Over/ritmo (0 a 100)"),
+                        "sentimento_mercado_nota" to Schema.string(description = "Sentimento de mercado, ritmo ofensivo, fadiga back-to-back e volume de pontos (máx 100 caracteres)")
                     )
                 )
             )
@@ -90,8 +92,11 @@ class BasketballRepository(
         }
 
         val prompt = """
-            És um analista quantitativo de basquetebol (NBA/NCAA). Recebeste jogos 100% REAIS confirmados pela ESPN com projeção empírica de pontos.
-            Para cada jogo (mantendo o mesmo id), faz um ajuste fino conservador de pontos (±4.0 pts máximo) se o ritmo (pace), back-to-back ou perfil defensivo o justificar, e escreve uma nota objetiva em português (máx. 110 caracteres) sobre tendência de pontos no 1.º Quarto e ritmo.
+            És um analista quantitativo de basquetebol (NBA/NCAA) e sentimento de mercado. Recebeste jogos 100% REAIS confirmados pela ESPN com projeção empírica de pontos (Casa vs Fora).
+            Para cada jogo (mantendo o mesmo id):
+            1) Faz um ajuste fino conservador de pontos (±4.0 pts máximo) se o ritmo (pace), back-to-back ou perfil defensivo o justificar.
+            2) Avalia o SENTIMENTO DE MERCADO (`sentimento_mercado_score` 0–100 e `sentimento_mercado_nota` máx. 100 caracteres em PT-PT): tendência de pontuação alta/baixa, descanso/fadiga, ausências de estrelas e confiança para linhas de Mais Pontos seguras.
+            3) Escreve `nota_ritmo_baixas` (máx. 110 caracteres em PT-PT).
             Jogos:
             $lines
         """.trimIndent()
@@ -129,6 +134,8 @@ class BasketballRepository(
                 val adjH = adj.optDouble("pts_casa_ajustado", Double.NaN)
                 val adjA = adj.optDouble("pts_fora_ajustado", Double.NaN)
                 val note = adj.optString("nota_ritmo_baixas", "").trim()
+                val sentimentScore = adj.optInt("sentimento_mercado_score", match.marketSentimentScore).coerceIn(15, 98)
+                val sentimentNote = adj.optString("sentimento_mercado_nota", "").trim().take(120)
 
                 val minPts = if (match.isNbaFormat) 85.0 else 50.0
                 val maxPts = if (match.isNbaFormat) 140.0 else 105.0
@@ -149,7 +156,9 @@ class BasketballRepository(
                 match.copy(
                     expectedPtsHome = finalH,
                     expectedPtsAway = finalA,
-                    paceNotes = mergedNotes
+                    paceNotes = mergedNotes,
+                    marketSentimentScore = sentimentScore,
+                    marketSentimentNote = sentimentNote.ifBlank { match.marketSentimentNote }
                 )
             }
 

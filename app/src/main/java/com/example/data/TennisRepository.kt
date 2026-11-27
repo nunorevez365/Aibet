@@ -41,7 +41,9 @@ class TennisRepository(
                         "id" to Schema.string(description = "ID exato do encontro fornecido"),
                         "hold1_ajustado" to Schema.double(description = "Probabilidade calibrada de hold de serviço do Jogador 1 (entre 0.50 e 0.92)"),
                         "hold2_ajustado" to Schema.double(description = "Probabilidade calibrada de hold de serviço do Jogador 2 (entre 0.50 e 0.92)"),
-                        "nota_piso_forma" to Schema.string(description = "Nota objetiva em português sobre serviço, resposta, piso e forma recente")
+                        "nota_piso_forma" to Schema.string(description = "Nota objetiva em português sobre serviço, resposta, piso e forma recente"),
+                        "sentimento_mercado_score" to Schema.integer(description = "Confiança do sentimento de mercado no resultado mais provável (0 a 100)"),
+                        "sentimento_mercado_nota" to Schema.string(description = "Sentimento de mercado, adaptação ao piso, confiança anímica e fadiga (máx 100 caracteres)")
                     )
                 )
             )
@@ -88,8 +90,11 @@ class TennisRepository(
         }
 
         val prompt = """
-            És um analista quantitativo de Ténis (ATP/WTA). Recebeste encontros 100% REAIS confirmados pela ESPN com estimativa base de hold de serviço por ranking e piso.
-            Para cada encontro (mantendo o mesmo id), faz um ajuste fino conservador nas probabilidades de hold de serviço (±0.04 máximo) com base no perfil de serviço/resposta no piso indicado, e escreve uma nota curta em português (máx. 110 caracteres).
+            És um analista quantitativo de Ténis (ATP/WTA) e sentimento de mercado. Recebeste encontros 100% REAIS confirmados pela ESPN com estimativa base de hold de serviço por ranking e piso.
+            Para cada encontro (mantendo o mesmo id):
+            1) Faz um ajuste fino conservador nas probabilidades de hold de serviço (±0.04 máximo) com base no serviço/resposta no piso indicado.
+            2) Avalia o SENTIMENTO DE MERCADO (`sentimento_mercado_score` 0–100 e `sentimento_mercado_nota` máx. 100 caracteres em PT-PT): confiança no vencedor mais provável, momento de forma, conforto no piso e fadiga acumulada.
+            3) Escreve `nota_piso_forma` (máx. 110 caracteres em PT-PT).
             Encontros:
             $lines
         """.trimIndent()
@@ -127,6 +132,8 @@ class TennisRepository(
                 val h1Adj = adj.optDouble("hold1_ajustado", Double.NaN)
                 val h2Adj = adj.optDouble("hold2_ajustado", Double.NaN)
                 val note = adj.optString("nota_piso_forma", "").trim()
+                val sentimentScore = adj.optInt("sentimento_mercado_score", match.marketSentimentScore).coerceIn(15, 98)
+                val sentimentNote = adj.optString("sentimento_mercado_nota", "").trim().take(120)
 
                 val finalH1 = if (!h1Adj.isNaN() && h1Adj in 0.48..0.93) {
                     round((match.serveHoldProb1 * 0.72 + h1Adj * 0.28) * 1000.0) / 1000.0
@@ -143,7 +150,9 @@ class TennisRepository(
                 match.copy(
                     serveHoldProb1 = finalH1,
                     serveHoldProb2 = finalH2,
-                    surfaceNotes = mergedNotes
+                    surfaceNotes = mergedNotes,
+                    marketSentimentScore = sentimentScore,
+                    marketSentimentNote = sentimentNote.ifBlank { match.marketSentimentNote }
                 )
             }
 

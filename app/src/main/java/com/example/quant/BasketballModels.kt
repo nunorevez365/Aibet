@@ -7,17 +7,21 @@ enum class SportMode(val label: String, val shortLabel: String) {
 }
 
 enum class BasketballMarketType(val code: String, val displayName: String) {
-    HOME_ML("ML 1", "Vencedor Casa (c/ Prol.)"),
-    AWAY_ML("ML 2", "Vencedor Fora (c/ Prol.)"),
-    HOME_SPREAD("HC Casa", "Handicap Casa"),
-    AWAY_SPREAD("HC Fora", "Handicap Fora"),
+    OVER_ULTRA_SAFE_SD("Mais -1.5σ", "Mais Pontos Ultra-Seguro (−1.5σ)"),
+    OVER_SAFE_1SD("Mais -1.0σ", "Mais Pontos Seguro (−1.0σ)"),
+    ALT_TOTAL_SAFE("Mais -0.65σ", "Mais Pontos Margem (−0.65σ)"),
+    HT_OVER_SAFE_SD("1ªP -1.0σ", "1.ª Parte Mais Seguro (−1.0σ)"),
+    Q1_OVER_SAFE_SD("Q1 -0.85σ", "1.º Quarto Mais Seguro (−0.85σ)"),
     TOTAL_OVER("Mais Pts", "Total Jogo — Mais"),
     TOTAL_UNDER("Menos Pts", "Total Jogo — Menos"),
+    HOME_ML("ML Casa", "Vencedor Casa (c/ Prol.)"),
+    AWAY_ML("ML Fora", "Vencedor Fora (c/ Prol.)"),
     Q1_OVER("Q1 Mais", "1.º Quarto — Mais"),
     Q1_UNDER("Q1 Menos", "1.º Quarto — Menos"),
     HT_OVER("1ªP Mais", "1.ª Parte — Mais"),
     HOME_TEAM_OVER("Casa Pts", "Pontos Casa — Mais"),
-    ALT_TOTAL_SAFE("Alt. Seguro", "Margem Segura (Alt. Mais)")
+    HOME_SPREAD("HC Casa", "Handicap Casa"),
+    AWAY_SPREAD("HC Fora", "Handicap Fora")
 }
 
 data class RawBasketballMatchData(
@@ -50,7 +54,12 @@ data class RawBasketballMatchData(
     val oddHtOver: Double,
     val oddHomeTeamOver: Double,
     val oddAltSafeOver: Double,
-    val fontesVerificadas: List<String> = emptyList()
+    val fontesVerificadas: List<String> = emptyList(),
+    val kickoffMillis: Long = 0L,
+    val isLive: Boolean = false,
+    val liveScoreText: String = "",
+    val marketSentimentScore: Int = 60,
+    val marketSentimentNote: String = ""
 )
 
 data class QuarterProjection(
@@ -59,6 +68,14 @@ data class QuarterProjection(
     val awayPoints: Double,
     val totalPoints: Double,
     val marginHome: Double
+)
+
+data class SafeOverTier(
+    val tierLabel: String,      // e.g. "Ultra-Seguro (−1.5σ)"
+    val sigmaLabel: String,     // e.g. "−1.5σ"
+    val linePoints: Double,     // e.g. 205.5
+    val probability: Double,    // e.g. 0.933
+    val estimatedOdd: Double    // e.g. 1.13
 )
 
 data class BasketballMarketEvaluation(
@@ -75,7 +92,8 @@ data class BasketballMarketEvaluation(
     val edge: Double,
     val evPerEuroReal: Double,
     val evPerEuroFreebet: Double,
-    val quarterKellyFraction: Double
+    val quarterKellyFraction: Double,
+    val sentimentScore: Int = 60
 ) {
     val isPositiveEdge: Boolean get() = edge > 0.0
 }
@@ -86,11 +104,14 @@ data class BasketballMatchAnalysis(
     val projectedAwayTotal: Double,
     val projectedCombinedTotal: Double,
     val projectedHomeMargin: Double,
+    val totalStdDev: Double,
+    val safeOverTiers: List<SafeOverTier>,
     val quarters: List<QuarterProjection>,
     val firstHalfHome: Double,
     val firstHalfAway: Double,
     val probHomeWin: Double,
     val probAwayWin: Double,
+    val sentiment: MarketSentimentInfo,
     val marginBuckets: List<Pair<String, Float>>,
     val markets: List<BasketballMarketEvaluation>,
     val bestValueMarket: BasketballMarketEvaluation?

@@ -64,9 +64,17 @@ class QuantEngineTest {
 
         val bundle = QuantEngine.buildAnalysisBundle(fetch, StakeMode.FREEBET, 5.0)
         assertEquals(4, bundle.matches.size)
+        assertEquals(12, bundle.matches[0].markets.size)
+        assertTrue(bundle.matches[0].topScorelines.all { it.fairBetclicOdd >= 1.5 })
+        assertTrue(bundle.matches[0].sentiment.score in 15..98)
         assertTrue(bundle.slip1.selections.size in 2..3)
         assertTrue(bundle.slip2.selections.size in 3..4)
         assertEquals(4, bundle.slip3Full.selections.size)
+        // Strictly verify NO Draw markets are included in any Football slip
+        val allFootballLegs = bundle.slip1.selections + bundle.slip2.selections +
+            bundle.slip3Base.selections + bundle.slip3Full.selections
+        assertTrue(allFootballLegs.none { it.market == com.example.quant.MarketType.DRAW })
+        assertTrue(bundle.slip1.selections.all { it.trueProbability >= 0.65 })
         assertEquals(100_000, bundle.monteCarloBase.iterations)
         assertTrue(bundle.monteCarloBase.probAtLeastOneWin in 0.0..1.0)
         assertTrue(bundle.monteCarloBase.expectedNetReturn > 0.0)
@@ -243,16 +251,42 @@ class QuantEngineTest {
         val bundle = com.example.quant.BasketballQuantEngine.buildAnalysisBundle(fetch, StakeMode.FREEBET, 5.0)
         assertEquals(3, bundle.matches.size)
         assertEquals(4, bundle.matches[0].quarters.size)
-        assertEquals(11, bundle.matches[0].markets.size)
+        assertEquals(15, bundle.matches[0].markets.size)
+        assertEquals(3, bundle.matches[0].safeOverTiers.size)
+        assertTrue(bundle.matches[0].totalStdDev >= 13.0)
+        assertTrue(bundle.matches[0].safeOverTiers[0].linePoints < bundle.matches[0].safeOverTiers[1].linePoints)
+        assertTrue(bundle.matches[0].safeOverTiers[1].linePoints < bundle.matches[0].projectedCombinedTotal)
         assertTrue(bundle.matches[0].probHomeWin > 0.65)
+        assertTrue(
+            bundle.slip1.selections.all {
+                it.market == com.example.quant.BasketballMarketType.OVER_SAFE_1SD ||
+                    it.market == com.example.quant.BasketballMarketType.OVER_ULTRA_SAFE_SD
+            }
+        )
         assertEquals(100_000, bundle.monteCarloBase.iterations)
         assertTrue(bundle.monteCarloBase.probAtLeastOneWin in 0.05..1.0)
         assertTrue(bundle.monteCarloBase.expectedNetReturn > 0.0)
 
-        // Verify ESPN US timezone day expansion & Basketball JSON cache round-trip
+        // Verify ESPN US timezone day expansion, spread sign alignment, & Basketball JSON cache round-trip
         val espnBk = com.example.data.EspnBasketballDataSource()
         val expanded = espnBk.expandCompactDaysForUsTimezone(listOf("2026-11-21"))
         assertEquals(listOf("20261120", "20261121"), expanded)
+
+        val mockOddsAwayFav = org.json.JSONObject(
+            """{"spread": -6.5, "details": "DEN -6.5", "homeTeamOdds": {"favorite": false}, "awayTeamOdds": {"favorite": true}}"""
+        )
+        val resolvedSpread = espnBk.resolveHomeSpreadLine(
+            firstOdds = mockOddsAwayFav,
+            homeTeamOdds = mockOddsAwayFav.optJSONObject("homeTeamOdds"),
+            awayTeamOdds = mockOddsAwayFav.optJSONObject("awayTeamOdds"),
+            homeAbbr = "WAS",
+            awayAbbr = "DEN",
+            realHomeMl = 3.10,
+            realAwayMl = 1.38,
+            projHome = 108.0,
+            projAway = 116.0
+        )
+        assertEquals(6.5, resolvedSpread, 1e-6)
 
         val json = com.example.data.AnalysisCacheStore.serializeBasketballFetchResult(fetch)
         val restored = com.example.data.AnalysisCacheStore.deserializeBasketballFetchResult(json)
@@ -313,15 +347,24 @@ class QuantEngineTest {
 
         val bundle = com.example.quant.TennisQuantEngine.buildAnalysisBundle(fetch, StakeMode.FREEBET, 5.0)
         assertEquals(3, bundle.matches.size)
-        assertEquals(11, bundle.matches[0].markets.size)
+        assertEquals(15, bundle.matches[0].markets.size)
         assertEquals(4, bundle.matches[0].setScoreDistribution.size)
         assertEquals(1.0, bundle.matches[0].setScoreDistribution.sumOf { it.probability }, 1e-6)
         assertTrue(bundle.matches[0].probP1Win > 0.72)
+        // Verify ZERO game handicaps in any Tennis slip
+        val allTennisLegs = bundle.slip1.selections + bundle.slip2.selections +
+            bundle.slip3Base.selections + bundle.slip3Full.selections
+        assertTrue(
+            allTennisLegs.none {
+                it.market == com.example.quant.TennisMarketType.P1_GAME_HANDICAP ||
+                    it.market == com.example.quant.TennisMarketType.P2_GAME_HANDICAP
+            }
+        )
         assertEquals(100_000, bundle.monteCarloBase.iterations)
         assertTrue(bundle.monteCarloBase.probAtLeastOneWin in 0.05..1.0)
         assertTrue(bundle.monteCarloBase.expectedNetReturn > 0.0)
 
-        // Verify ESPN nested groupings JSON parser & Tennis Room cache JSON round-trip
+        // Verify ESPN nested groupings JSON parser strictly aligns order & homeAway odds
         val espnTn = com.example.data.EspnTennisDataSource()
         val sampleJson = """
             {
@@ -335,9 +378,13 @@ class QuantEngineTest {
                     "status": { "type": { "state": "pre" } },
                     "round": { "displayName": "Quarterfinals" },
                     "competitors": [
-                      { "athlete": { "displayName": "Carlos Alcaraz" }, "curatedRank": { "current": 2 } },
-                      { "athlete": { "displayName": "Alexander Zverev" }, "curatedRank": { "current": 3 } }
-                    ]
+                      { "order": 2, "homeAway": "home", "athlete": { "displayName": "Alexander Zverev" }, "curatedRank": { "current": 3 } },
+                      { "order": 1, "homeAway": "away", "athlete": { "displayName": "Carlos Alcaraz" }, "curatedRank": { "current": 2 } }
+                    ],
+                    "odds": [{
+                      "homeTeamOdds": { "decimal": 2.45 },
+                      "awayTeamOdds": { "decimal": 1.55 }
+                    }]
                   }]
                 }]
               }]
@@ -348,6 +395,9 @@ class QuantEngineTest {
         assertEquals(com.example.quant.TennisSurface.CLAY, parsed[0].superficie)
         assertEquals(5, parsed[0].bestOfSets)
         assertEquals("Carlos Alcaraz", parsed[0].jogador1)
+        assertEquals("Alexander Zverev", parsed[0].jogador2)
+        assertEquals(1.55, parsed[0].oddP1Ml, 1e-6)
+        assertEquals(2.45, parsed[0].oddP2Ml, 1e-6)
 
         val json = com.example.data.AnalysisCacheStore.serializeTennisFetchResult(fetch)
         val restored = com.example.data.AnalysisCacheStore.deserializeTennisFetchResult(json)

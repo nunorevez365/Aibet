@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.quant.BasketballAnalysisBundle
 import com.example.quant.BasketballMarketEvaluation
+import com.example.quant.BasketballMarketType
 import com.example.quant.BasketballMatchAnalysis
 import com.example.quant.BasketballQuantEngine
 import com.example.quant.BasketballSlip
@@ -643,6 +644,10 @@ fun BasketballMatrixContent(
             BasketballIntelCard(match = selectedMatch)
         }
 
+        item(key = "basket_safe_over_sd_${selectedMatch.rawMatch.id}") {
+            BasketballSafeOverSdCard(match = selectedMatch)
+        }
+
         item(key = "basket_quarters_${selectedMatch.rawMatch.id}") {
             QuarterProjectionCard(match = selectedMatch)
         }
@@ -688,26 +693,75 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = raw.dataHoraWet,
+                    text = if (raw.isLive && raw.liveScoreText.isNotBlank()) "AO VIVO • ${raw.liveScoreText}" else raw.dataHoraWet,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (raw.isLive) FontWeight.Bold else FontWeight.Normal,
+                    color = if (raw.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false
                 )
             }
 
-            Text(
-                text = "${raw.equipaCasa} vs ${raw.equipaFora}",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "CASA",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = raw.equipaCasa,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "FORA",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = raw.equipaFora,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            MarketSentimentBanner(sentiment = match.sentiment)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 BasketKpiTile(
-                    label = "Total Pts",
+                    label = "Total μ (σ=${String.format(Locale.US, "%.1f", match.totalStdDev)})",
                     value = String.format(Locale.US, "%.1f", match.projectedCombinedTotal),
                     accent = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
@@ -739,6 +793,120 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
                         .fillMaxWidth()
                         .padding(12.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BasketballSafeOverSdCard(match: BasketballMatchAnalysis) {
+    val htSafe = match.markets.firstOrNull { it.market == BasketballMarketType.HT_OVER_SAFE_SD }
+    val q1Safe = match.markets.firstOrNull { it.market == BasketballMarketType.Q1_OVER_SAFE_SD }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("basket_safe_over_sd_card"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Mais Pontos Seguro • Desvio Padrão (σ)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Média projetada μ = %.1f pts • Desvio σ = %.1f pts (linhas de segurança Betclic)",
+                        match.projectedCombinedTotal,
+                        match.totalStdDev
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            match.safeOverTiers.forEachIndexed { idx, tier ->
+                val tierAccent = when (idx) {
+                    0 -> MaterialTheme.colorScheme.primary
+                    1 -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.secondary
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = tierAccent.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, tierAccent.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = tier.tierLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = tierAccent
+                            )
+                            Text(
+                                text = "Mais ${String.format(Locale.US, "%.1f", tier.linePoints)} pontos",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = QuantFormatters.percent(tier.probability),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = tierAccent
+                            )
+                            Text(
+                                text = "Odd est. @${QuantFormatters.odd(tier.estimatedOdd)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (htSafe != null || q1Safe != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (htSafe != null) {
+                        BasketKpiTile(
+                            label = "1ª Parte (−1.0σ)",
+                            value = "+${String.format(Locale.US, "%.1f", htSafe.numericLine)} (${QuantFormatters.percent(htSafe.trueProbability)})",
+                            accent = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (q1Safe != null) {
+                        BasketKpiTile(
+                            label = "1.º Quarto (−0.85σ)",
+                            value = "+${String.format(Locale.US, "%.1f", q1Safe.numericLine)} (${QuantFormatters.percent(q1Safe.trueProbability)})",
+                            accent = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
     }

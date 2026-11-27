@@ -12,17 +12,21 @@ enum class TennisSurface(
 }
 
 enum class TennisMarketType(val code: String, val displayName: String) {
-    P1_ML("ML J1", "Vencedor Jogador 1"),
-    P2_ML("ML J2", "Vencedor Jogador 2"),
+    P1_ML("Vencedor J1", "Vencedor Jogador 1"),
+    P2_ML("Vencedor J2", "Vencedor Jogador 2"),
+    P1_WIN_A_SET("J1 ≥1 Set", "Jogador 1 vence ≥1 Set"),
+    P2_WIN_A_SET("J2 ≥1 Set", "Jogador 2 vence ≥1 Set"),
     P1_SET1("Set 1 J1", "1.º Set — Jogador 1"),
     P2_SET1("Set 1 J2", "1.º Set — Jogador 2"),
+    P1_STRAIGHT_SETS("J1 2-0", "Resultado Exato Sets J1"),
+    P2_STRAIGHT_SETS("J2 0-2", "Resultado Exato Sets J2"),
+    GAMES_SAFE_OVER("Mais Jogos Seguro", "Total Jogos Seguro (−1σ)"),
     GAMES_OVER("Mais Jogos", "Total de Jogos — Mais"),
     GAMES_UNDER("Menos Jogos", "Total de Jogos — Menos"),
-    P1_GAME_HANDICAP("HC Jogos J1", "Handicap de Jogos J1"),
-    P2_GAME_HANDICAP("HC Jogos J2", "Handicap de Jogos J2"),
-    P1_STRAIGHT_SETS("J1 2-0", "Resultado Exato Sets J1"),
     OVER_SETS("Mais Sets", "Total de Sets — Mais"),
-    TIEBREAK_YES("Tie-Break", "Haverá Tie-Break (Sim)")
+    TIEBREAK_YES("Tie-Break", "Haverá Tie-Break (Sim)"),
+    P1_GAME_HANDICAP("HC Jogos J1", "Handicap de Jogos J1"),
+    P2_GAME_HANDICAP("HC Jogos J2", "Handicap de Jogos J2")
 }
 
 data class RawTennisMatchData(
@@ -54,7 +58,12 @@ data class RawTennisMatchData(
     val oddP1StraightSets: Double,
     val oddOverSets: Double,
     val oddTiebreakYes: Double,
-    val fontesVerificadas: List<String> = emptyList()
+    val fontesVerificadas: List<String> = emptyList(),
+    val kickoffMillis: Long = 0L,
+    val isLive: Boolean = false,
+    val liveScoreText: String = "",
+    val marketSentimentScore: Int = 60,
+    val marketSentimentNote: String = ""
 )
 
 data class SetScoreProbability(
@@ -74,6 +83,7 @@ data class TennisMatchAnalysis(
     val expectedGamesPerSet: Double,
     val probTiebreakInMatch: Double,
     val probOverSets: Double,
+    val sentiment: MarketSentimentInfo,
     val setScoreDistribution: List<SetScoreProbability>,
     val markets: List<TennisMarketEvaluation>,
     val bestValueMarket: TennisMarketEvaluation?
@@ -93,7 +103,8 @@ data class TennisMarketEvaluation(
     val edge: Double,
     val evPerEuroReal: Double,
     val evPerEuroFreebet: Double,
-    val quarterKellyFraction: Double
+    val quarterKellyFraction: Double,
+    val sentimentScore: Int = 60
 ) {
     val isPositiveEdge: Boolean get() = edge > 0.0
 }

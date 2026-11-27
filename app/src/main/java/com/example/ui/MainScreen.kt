@@ -20,9 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -54,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.components.BoletinsTab
 import com.example.ui.components.HistoryRoiTab
+import com.example.ui.components.HourlyScheduleTab
 import com.example.ui.components.QuantMatrixTab
 import com.example.ui.theme.DeepSlateNavy
 import com.example.ui.theme.ObsidianVoid
@@ -71,6 +74,12 @@ private val QUANT_TABS = listOf(
         testTag = "nav_tab_boletins",
         selectedIcon = Icons.Filled.ReceiptLong,
         unselectedIcon = Icons.Outlined.ReceiptLong
+    ),
+    QuantNavTab(
+        titleRes = R.string.tab_hourly,
+        testTag = "nav_tab_hourly",
+        selectedIcon = Icons.Filled.Schedule,
+        unselectedIcon = Icons.Outlined.Schedule
     ),
     QuantNavTab(
         titleRes = R.string.tab_matrix,
@@ -250,18 +259,27 @@ fun MainScreen(viewModel: BetViewModel) {
                                     onSaveAllTennisSlips = viewModel::saveAllActiveTennisSlips,
                                     onOpenMatrixForMatch = { matchIdx ->
                                         viewModel.selectMatchIndex(matchIdx)
-                                        selectedTab = 1
+                                        selectedTab = 2
                                     },
                                     onOpenMatrixForBasketballMatch = { matchIdx ->
                                         viewModel.selectBasketballMatchIndex(matchIdx)
-                                        selectedTab = 1
+                                        selectedTab = 2
                                     },
                                     onOpenMatrixForTennisMatch = { matchIdx ->
                                         viewModel.selectTennisMatchIndex(matchIdx)
-                                        selectedTab = 1
+                                        selectedTab = 2
                                     }
                                 )
-                                1 -> QuantMatrixTab(
+                                1 -> HourlyScheduleTab(
+                                    uiState = uiState,
+                                    onAnalyzeAllSports = viewModel::analyzeAllSportsForHourly,
+                                    onAnalyzeSport = viewModel::analyzeSpecificSport,
+                                    onOpenMatchDetail = { sport, matchIdx ->
+                                        viewModel.openMatchFromHourly(sport, matchIdx)
+                                        selectedTab = 2
+                                    }
+                                )
+                                2 -> QuantMatrixTab(
                                     uiState = uiState,
                                     onSelectSport = viewModel::setSportMode,
                                     onSelectMatch = viewModel::selectMatchIndex,

@@ -44,7 +44,9 @@ class GeminiRepository(
                         "id" to Schema.string(description = "ID exato do jogo fornecido"),
                         "xg_casa_ajustado" to Schema.double(description = "xG estimado calibrado para a equipa da casa"),
                         "xg_fora_ajustado" to Schema.double(description = "xG estimado calibrado para a equipa visitante"),
-                        "notas_taticas_lesoes" to Schema.string(description = "Contexto tático, ritmo de golos e nota de baixas relevantes em português")
+                        "notas_taticas_lesoes" to Schema.string(description = "Contexto tático, ritmo de golos e nota de baixas relevantes em português"),
+                        "sentimento_mercado_score" to Schema.integer(description = "Confiança e consenso do sentimento de mercado (0 a 100)"),
+                        "sentimento_mercado_nota" to Schema.string(description = "Sentimento de mercado, momento anímico, motivação e tendência de apostas (máx 100 caracteres)")
                     )
                 )
             )
@@ -109,8 +111,11 @@ class GeminiRepository(
         }
 
         val prompt = """
-            És um analista quantitativo de futebol. Recebeste abaixo jogos 100% REAIS e confirmados pela ESPN com xG empírico derivado dos golos da época atual.
-            Para cada jogo (mantendo exatamente o mesmo id), faz um ajuste fino conservador de xG (±0.25 máximo) se o perfil tático das equipas o justificar e escreve uma nota objetiva em português (máx. 120 caracteres) sobre estilo de jogo, tendência de golos e cuidados com ausências.
+            És um analista quantitativo de futebol e sentimento de mercado. Recebeste abaixo jogos 100% REAIS e confirmados pela ESPN com xG empírico derivado dos golos da época atual.
+            Para cada jogo (mantendo exatamente o mesmo id):
+            1) Faz um ajuste fino conservador de xG (±0.25 máximo) se o perfil tático das equipas o justificar.
+            2) Avalia o SENTIMENTO DE MERCADO (`sentimento_mercado_score` de 0 a 100 e `sentimento_mercado_nota` máx. 100 caracteres em PT-PT): momento anímico, motivação competitiva, fator casa, baixas de peso e se o mercado/público confia no favorito ou num jogo de golos.
+            3) Escreve `notas_taticas_lesoes` (máx. 110 caracteres em PT-PT).
             Jogos confirmados:
             $matchLines
         """.trimIndent()
@@ -151,6 +156,8 @@ class GeminiRepository(
                     val adjXgH = optFlexibleDouble(adj, "xg_casa_ajustado")
                     val adjXgA = optFlexibleDouble(adj, "xg_fora_ajustado")
                     val note = adj.optString("notas_taticas_lesoes", "").trim()
+                    val sentimentScore = adj.optInt("sentimento_mercado_score", match.marketSentimentScore).coerceIn(15, 98)
+                    val sentimentNote = adj.optString("sentimento_mercado_nota", "").trim().take(120)
 
                     // Conservative blend: 65% empirical ESPN season GF/GA + 35% Gemini tactical calibration
                     val finalXgH = if (!adjXgH.isNaN() && adjXgH in 0.35..3.80) {
@@ -168,7 +175,9 @@ class GeminiRepository(
                     match.copy(
                         xgCasaEstimado = finalXgH,
                         xgForaEstimado = finalXgA,
-                        lesoesChave = mergedNotes
+                        lesoesChave = mergedNotes,
+                        marketSentimentScore = sentimentScore,
+                        marketSentimentNote = sentimentNote.ifBlank { match.marketSentimentNote }
                     )
                 }
             }

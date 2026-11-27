@@ -115,13 +115,13 @@ class EspnBasketballDataSource {
 
             val sortedMatches = allMatches
                 .sortedWith(
-                    compareBy<DatedBasketMatch> { it.priority }
-                        .thenBy { it.isLive }
+                    compareByDescending<DatedBasketMatch> { it.isLive }
+                        .thenBy { it.priority }
                         .thenBy { it.kickoffMillis }
                 )
                 .map { it.match }
                 .distinctBy { "${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
-                .take(10)
+                .take(14)
 
             val diag = when {
                 sortedMatches.size >= 2 -> null
@@ -401,43 +401,83 @@ class EspnBasketballDataSource {
                 BasketballQuantEngine.roundHalf(projHome + projAway)
             }
 
-            // ESPN `spread` is typically the home team's spread (negative if home is favored)
-            val rawSpread = firstOdds?.optDouble("spread", Double.NaN) ?: Double.NaN
-            val homeSpreadLine = if (!rawSpread.isNaN() && abs(rawSpread) <= 35.0) {
-                BasketballQuantEngine.roundHalf(rawSpread)
-            } else {
-                BasketballQuantEngine.roundHalf(-(projHome - projAway))
+            val homeTeamOddsObj = firstOdds?.optJSONObject("homeTeamOdds")
+            val awayTeamOddsObj = firstOdds?.optJSONObject("awayTeamOdds")
+
+            var realHomeMl = parseEspnOdd(homeTeamOddsObj)
+            var realAwayMl = parseEspnOdd(awayTeamOddsObj)
+
+            // Guard against ESPN returning favorite flag inconsistent with ML orientation
+            val homeFavFlag = homeTeamOddsObj?.optBoolean("favorite", false) == true
+            val awayFavFlag = awayTeamOddsObj?.optBoolean("favorite", false) == true
+            if (realHomeMl != null && realAwayMl != null) {
+                if (homeFavFlag && !awayFavFlag && realHomeMl > realAwayMl) {
+                    val tmp = realHomeMl
+                    realHomeMl = realAwayMl
+                    realAwayMl = tmp
+                } else if (awayFavFlag && !homeFavFlag && realAwayMl > realHomeMl) {
+                    val tmp = realHomeMl
+                    realHomeMl = realAwayMl
+                    realAwayMl = tmp
+                }
             }
+
+            // Strictly resolve Home Spread sign: negative = Casa favorita, positive = Fora favorita
+            val homeSpreadLine = resolveHomeSpreadLine(
+                firstOdds = firstOdds,
+                homeTeamOdds = homeTeamOddsObj,
+                awayTeamOdds = awayTeamOddsObj,
+                homeAbbr = homeTeam.optString("abbreviation", ""),
+                awayAbbr = awayTeam.optString("abbreviation", ""),
+                realHomeMl = realHomeMl,
+                realAwayMl = realAwayMl,
+                projHome = projHome,
+                projAway = projAway
+            )
 
             val q1TotalLine = BasketballQuantEngine.roundHalf(totalLine * 0.252)
             val htTotalLine = BasketballQuantEngine.roundHalf(totalLine * 0.505)
             val impliedHomeShare = (totalLine - homeSpreadLine) / 2.0
             val homeTeamTotalLine = BasketballQuantEngine.roundHalf(impliedHomeShare)
-            val safeCushion = if (league.isNbaFormat) 6.5 else 5.5
+            val safeCushion = if (league.isNbaFormat) 10.5 else 8.5
             val altSafeTotalLine = BasketballQuantEngine.roundHalf(totalLine - safeCushion)
 
             val sigmaMargin = if (league.isNbaFormat) 12.2 else 10.8
             val fairHomeProb = BasketballQuantEngine.normalCdf((-homeSpreadLine) / sigmaMargin).coerceIn(0.08, 0.92)
             val fairAwayProb = 1.0 - fairHomeProb
 
-            val realHomeMl = parseEspnOdd(firstOdds?.optJSONObject("homeTeamOdds"))
-            val realAwayMl = parseEspnOdd(firstOdds?.optJSONObject("awayTeamOdds"))
             val oddHomeMl = realHomeMl ?: round2((1.0 / (fairHomeProb * 1.05)).coerceIn(1.06, 12.0))
             val oddAwayMl = realAwayMl ?: round2((1.0 / (fairAwayProb * 1.05)).coerceIn(1.06, 12.0))
 
             // Standard Betclic.pt basketball 2-way lines (~1.86–1.90) & alternative safe line (~1.38–1.44)
-            val oddHomeSpread = parseSpreadOdd(firstOdds?.optJSONObject("homeTeamOdds")) ?: 1.88
-            val oddAwaySpread = parseSpreadOdd(firstOdds?.optJSONObject("awayTeamOdds")) ?: 1.88
+            val oddHomeSpread = parseSpreadOdd(homeTeamOddsObj) ?: 1.88
+            val oddAwaySpread = parseSpreadOdd(awayTeamOddsObj) ?: 1.88
             val oddTotalOver = parseAmericanField(firstOdds, "overOdds") ?: 1.88
             val oddTotalUnder = parseAmericanField(firstOdds, "underOdds") ?: 1.88
+
+            val isLiveMatch = state == "in"
+            val liveScoreText = if (isLiveMatch) {
+                val hScore = homeObj.optString("score", "0").ifBlank { "0" }
+                val aScore = awayObj.optString("score", "0").ifBlank { "0" }
+                val clock = comp.optJSONObject("status")?.optJSONObject("type")?.optString("shortDetail", "").orEmpty().trim()
+                if (clock.isNotBlank()) "$hScore-$aScore ($clock)" else "$hScore-$aScore (Ao Vivo)"
+            } else {
+                ""
+            }
+
+            val totalDelta = (projHome + projAway) - totalLine
+            val initialSentiment = (
+                (if (providerName != null) 66 else 56) +
+                    (if (totalDelta > 2.5) 10 else if (totalDelta < -4.0) -6 else 2)
+                ).coerceIn(35, 92)
 
             val notes = buildString {
                 append(
                     String.format(
                         Locale.US,
-                        "Médias época: %s %.1f/%.1f pts (%.0f%% V) vs %s %.1f/%.1f pts (%.0f%% V)",
-                        homeName.take(14), homeOff, homeDef, homeWinRate * 100.0,
-                        awayName.take(14), awayOff, awayDef, awayWinRate * 100.0
+                        "Casa: %s (%.1f/%.1f, %.0f%% V) vs Fora: %s (%.1f/%.1f, %.0f%% V)",
+                        homeName.take(15), homeOff, homeDef, homeWinRate * 100.0,
+                        awayName.take(15), awayOff, awayDef, awayWinRate * 100.0
                     )
                 )
                 if (providerName != null) {
@@ -450,7 +490,7 @@ class EspnBasketballDataSource {
             results.add(
                 DatedBasketMatch(
                     kickoffMillis = parsedDate.time,
-                    isLive = state == "in",
+                    isLive = isLiveMatch,
                     priority = priorityBase,
                     match = RawBasketballMatchData(
                         id = "espn_bk_${league.slug}_$eventId",
@@ -480,16 +520,75 @@ class EspnBasketballDataSource {
                         oddQ1Under = 1.87,
                         oddHtOver = 1.87,
                         oddHomeTeamOver = 1.86,
-                        oddAltSafeOver = 1.40,
+                        oddAltSafeOver = 1.38,
                         fontesVerificadas = listOfNotNull(
                             "ESPN • ${league.displayName}",
                             providerName?.let { "Linhas: $it" }
-                        )
+                        ),
+                        kickoffMillis = parsedDate.time,
+                        isLive = isLiveMatch,
+                        liveScoreText = liveScoreText,
+                        marketSentimentScore = initialSentiment,
+                        marketSentimentNote = ""
                     )
                 )
             )
         }
         return results
+    }
+
+    /**
+     * Resolves the true Home spread sign (negative when Home is favored, positive when Away is favored)
+     * by checking ESPN's explicit `homeTeamOdds.current.pointSpread`, `favorite` flags, `details` string,
+     * and Moneyline odds so Home and Away are never inverted.
+     */
+    internal fun resolveHomeSpreadLine(
+        firstOdds: JSONObject?,
+        homeTeamOdds: JSONObject?,
+        awayTeamOdds: JSONObject?,
+        homeAbbr: String,
+        awayAbbr: String,
+        realHomeMl: Double?,
+        realAwayMl: Double?,
+        projHome: Double,
+        projAway: Double
+    ): Double {
+        val explicitHomePs = homeTeamOdds
+            ?.optJSONObject("current")
+            ?.optJSONObject("pointSpread")
+            ?.optString("alternateDisplayValue", "")
+            ?.replace("+", "")
+            ?.trim()
+            ?.toDoubleOrNull()
+        if (explicitHomePs != null && abs(explicitHomePs) <= 35.0) {
+            return BasketballQuantEngine.roundHalf(explicitHomePs)
+        }
+
+        val rawSpread = firstOdds?.optDouble("spread", Double.NaN) ?: Double.NaN
+        if (!rawSpread.isNaN() && abs(rawSpread) <= 35.0) {
+            val mag = abs(rawSpread)
+            if (mag < 0.25) return 0.0
+
+            val homeFav = homeTeamOdds?.optBoolean("favorite", false) == true
+            val awayFav = awayTeamOdds?.optBoolean("favorite", false) == true
+            val details = firstOdds?.optString("details", "").orEmpty().trim()
+            val detailsTokens = details.split(" ")
+            val detailsTeam = detailsTokens.firstOrNull().orEmpty()
+
+            val signed = when {
+                homeFav && !awayFav -> -mag
+                awayFav && !homeFav -> +mag
+                realHomeMl != null && realAwayMl != null && abs(realHomeMl - realAwayMl) >= 0.08 -> {
+                    if (realHomeMl < realAwayMl) -mag else +mag
+                }
+                homeAbbr.isNotBlank() && detailsTeam.equals(homeAbbr, ignoreCase = true) -> -mag
+                awayAbbr.isNotBlank() && detailsTeam.equals(awayAbbr, ignoreCase = true) -> +mag
+                else -> rawSpread
+            }
+            return BasketballQuantEngine.roundHalf(signed)
+        }
+
+        return BasketballQuantEngine.roundHalf(-(projHome - projAway))
     }
 
     private fun parseRecordWinRate(records: JSONArray?): Double? {

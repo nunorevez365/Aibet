@@ -48,13 +48,33 @@ enum class StakeMode(val label: String) {
     REAL_BANKROLL("Banca Real")
 }
 
+enum class SentimentLevel(val label: String, val badgeText: String) {
+    STRONG_CONSENSUS("Forte Consenso", "Consenso Forte"),
+    FAVORABLE("Tendência Favorável", "Tendência Favorável"),
+    BALANCED("Mercado Equilibrado", "Equilibrado"),
+    CAUTION("Divergência / Cautela", "Cautela")
+}
+
+data class MarketSentimentInfo(
+    val level: SentimentLevel,
+    val score: Int, // 0..100
+    val favoredSide: String,
+    val summary: String
+)
+
 enum class MarketType(val code: String, val displayName: String) {
     HOME_WIN("1", "Vitória Casa (1)"),
     DRAW("X", "Empate (X)"),
     AWAY_WIN("2", "Vitória Fora (2)"),
+    DOUBLE_CHANCE_1X("1X", "Dupla Hipótese 1X"),
+    DOUBLE_CHANCE_X2("X2", "Dupla Hipótese X2"),
+    DOUBLE_CHANCE_12("12", "Dupla Hipótese 12"),
+    OVER_15("Mais 1.5", "Mais de 1.5 Golos"),
     OVER_25("Mais 2.5", "Mais de 2.5 Golos"),
+    UNDER_25("Menos 2.5", "Menos de 2.5 Golos"),
     UNDER_35("Menos 3.5", "Menos de 3.5 Golos"),
-    BTTS("BTTS", "Ambas Marcam (Sim)")
+    BTTS("BTTS Sim", "Ambas Marcam (Sim)"),
+    BTTS_NO("BTTS Não", "Ambas Marcam (Não)")
 }
 
 data class RawMatchData(
@@ -74,7 +94,12 @@ data class RawMatchData(
     val oddOver25: Double,
     val oddUnder35: Double,
     val oddBtts: Double,
-    val fontesVerificadas: List<String> = emptyList()
+    val fontesVerificadas: List<String> = emptyList(),
+    val kickoffMillis: Long = 0L,
+    val isLive: Boolean = false,
+    val liveScoreText: String = "",
+    val marketSentimentScore: Int = 60,
+    val marketSentimentNote: String = ""
 )
 
 data class MarketEvaluation(
@@ -89,7 +114,8 @@ data class MarketEvaluation(
     val edge: Double,
     val evPerEuroReal: Double,
     val evPerEuroFreebet: Double,
-    val quarterKellyFraction: Double
+    val quarterKellyFraction: Double,
+    val sentimentScore: Int = 60
 ) {
     val isPositiveEdge: Boolean get() = edge > 0.0
 }
@@ -98,7 +124,10 @@ data class ScorelineProb(
     val homeGoals: Int,
     val awayGoals: Int,
     val probability: Double
-)
+) {
+    val fairBetclicOdd: Double
+        get() = (1.0 / (probability.coerceIn(0.01, 0.50) * 1.06)).coerceIn(2.20, 80.0)
+}
 
 data class MatchQuantAnalysis(
     val rawMatch: RawMatchData,
@@ -110,18 +139,22 @@ data class MatchQuantAnalysis(
     val prob1: Double,
     val probX: Double,
     val prob2: Double,
+    val probOver15: Double,
     val probOver25: Double,
+    val probUnder25: Double,
     val probUnder35: Double,
     val probBtts: Double,
+    val sentiment: MarketSentimentInfo,
     val markets: List<MarketEvaluation>,
     val bestValueMarket: MarketEvaluation?,
+    val safestMarkets: List<MarketEvaluation>,
     val topScorelines: List<ScorelineProb>
 )
 
 enum class BetSlipType(val code: String, val badge: String) {
-    VALUE_EV("VALUE_EV", "BOLETIM 1 • +EV PURO"),
-    SOLID_BASE("SOLID_BASE", "BOLETIM 2 • BASE SÓLIDA"),
-    ALL_IN_LEVERAGE("ALL_IN_LEVERAGE", "BOLETIM 3 • ALAVANCAGEM")
+    VALUE_EV("VALUE_EV", "BOLETIM 1 • ALTA PROB."),
+    SOLID_BASE("SOLID_BASE", "BOLETIM 2 • CONSENSO"),
+    ALL_IN_LEVERAGE("ALL_IN_LEVERAGE", "BOLETIM 3 • VALOR & MÚLTIPLA")
 }
 
 data class GeneratedSlip(

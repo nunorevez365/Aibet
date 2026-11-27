@@ -141,12 +141,12 @@ class EspnTennisDataSource {
             val sortedMatches = chosenPool
                 .sortedWith(
                     compareByDescending<DatedTennisMatch> { it.isSingles }
-                        .thenBy { it.isLive }
+                        .thenByDescending { it.isLive }
                         .thenBy { it.kickoffMillis }
                 )
                 .map { it.match }
                 .distinctBy { "${it.jogador1.lowercase(Locale.ROOT)}_${it.jogador2.lowercase(Locale.ROOT)}" }
-                .take(10)
+                .take(14)
 
             val diag = when {
                 sortedMatches.size >= 2 -> null
@@ -293,8 +293,23 @@ class EspnTennisDataSource {
         val competitors = comp.optJSONArray("competitors") ?: return
         if (competitors.length() < 2) return
 
-        val c1 = competitors.optJSONObject(0) ?: return
-        val c2 = competitors.optJSONObject(1) ?: return
+        // Strictly resolve Player 1 / Player 2 by ESPN `order` (1/2) or `homeAway` ("home"/"away")
+        val compList = (0 until competitors.length()).mapNotNull { competitors.optJSONObject(it) }
+        if (compList.size < 2) return
+        val orderedComps = compList.sortedWith(
+            compareBy<JSONObject> { item ->
+                val ord = item.optInt("order", 0)
+                when {
+                    ord == 1 -> 0
+                    ord == 2 -> 1
+                    item.optString("homeAway", "").equals("home", ignoreCase = true) -> 0
+                    item.optString("homeAway", "").equals("away", ignoreCase = true) -> 1
+                    else -> 2
+                }
+            }
+        )
+        val c1 = orderedComps[0]
+        val c2 = orderedComps[1]
 
         val p1Name = extractPlayerName(c1)
         val p2Name = extractPlayerName(c2)
@@ -336,8 +351,17 @@ class EspnTennisDataSource {
 
         val oddsObj = comp.optJSONArray("odds")?.optJSONObject(0)
         val providerName = oddsObj?.optJSONObject("provider")?.optString("name", null)
-        val realOdd1 = parseAmericanOrDecimal(oddsObj?.optJSONObject("homeTeamOdds"))
-        val realOdd2 = parseAmericanOrDecimal(oddsObj?.optJSONObject("awayTeamOdds"))
+
+        // Strictly align homeTeamOdds / awayTeamOdds with each competitor's `homeAway` attribute
+        val c1HomeAway = c1.optString("homeAway", "").lowercase(Locale.ROOT)
+        val c2HomeAway = c2.optString("homeAway", "").lowercase(Locale.ROOT)
+        val homeOddVal = parseAmericanOrDecimal(oddsObj?.optJSONObject("homeTeamOdds"))
+        val awayOddVal = parseAmericanOrDecimal(oddsObj?.optJSONObject("awayTeamOdds"))
+        val (realOdd1, realOdd2) = when {
+            c1HomeAway == "away" && c2HomeAway == "home" -> awayOddVal to homeOddVal
+            c1HomeAway == "home" && c2HomeAway == "away" -> homeOddVal to awayOddVal
+            else -> homeOddVal to awayOddVal
+        }
 
         val margin = 1.055
         fun fairToOdd(prob: Double): Double {
@@ -388,6 +412,18 @@ class EspnTennisDataSource {
             }
         }
 
+        val isLiveMatch = statusState == "in"
+        val liveScoreText = if (isLiveMatch) {
+            buildLiveTennisScore(c1, c2, comp)
+        } else {
+            ""
+        }
+        val favMlOdd = minOf(oddP1Ml, oddP2Ml)
+        val initialSentiment = (
+            (if (providerName != null) 66 else 56) +
+                (if (favMlOdd <= 1.55) 10 else if (favMlOdd <= 1.80) 5 else 0)
+            ).coerceIn(38, 92)
+
         val rawMatch = RawTennisMatchData(
             id = "espn_tn_${tour.slug}_$compId",
             dataHoraWet = formatDateToPortugalLabel(parsedDate),
@@ -419,18 +455,45 @@ class EspnTennisDataSource {
             fontesVerificadas = listOfNotNull(
                 "ESPN • ${tour.displayName} ($tournamentName)",
                 providerName?.let { "Odds: $it" }
-            )
+            ),
+            kickoffMillis = parsedDate.time,
+            isLive = isLiveMatch,
+            liveScoreText = liveScoreText,
+            marketSentimentScore = initialSentiment,
+            marketSentimentNote = ""
         )
 
         outMatches.putIfAbsent(
             compId,
             DatedTennisMatch(
                 kickoffMillis = parsedDate.time,
-                isLive = statusState == "in",
+                isLive = isLiveMatch,
                 isSingles = isSingles,
                 match = rawMatch
             )
         )
+    }
+
+    private fun buildLiveTennisScore(c1: JSONObject, c2: JSONObject, comp: JSONObject): String {
+        val ls1 = c1.optJSONArray("linescores")
+        val ls2 = c2.optJSONArray("linescores")
+        val sets = mutableListOf<String>()
+        if (ls1 != null && ls2 != null) {
+            val count = minOf(ls1.length(), ls2.length())
+            for (s in 0 until count) {
+                val g1 = ls1.optJSONObject(s)?.optDouble("value", Double.NaN) ?: Double.NaN
+                val g2 = ls2.optJSONObject(s)?.optDouble("value", Double.NaN) ?: Double.NaN
+                if (!g1.isNaN() && !g2.isNaN()) {
+                    sets.add("${g1.toInt()}-${g2.toInt()}")
+                }
+            }
+        }
+        val detail = comp.optJSONObject("status")?.optJSONObject("type")?.optString("shortDetail", "").orEmpty().trim()
+        return when {
+            sets.isNotEmpty() -> sets.joinToString(", ") + if (detail.isNotBlank()) " ($detail)" else ""
+            detail.isNotBlank() -> detail
+            else -> "Ao Vivo"
+        }
     }
 
     private fun extractPlayerName(competitor: JSONObject): String {

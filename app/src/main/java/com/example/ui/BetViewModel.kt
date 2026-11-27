@@ -394,6 +394,32 @@ class BetViewModel(
         }
     }
 
+    fun analyzeSpecificSport(sport: SportMode) {
+        when (sport) {
+            SportMode.FOOTBALL -> analyzeFootballPipeline()
+            SportMode.BASKETBALL -> analyzeBasketballPipeline()
+            SportMode.TENNIS -> analyzeTennisPipeline()
+        }
+    }
+
+    fun analyzeAllSportsForHourly() {
+        analyzeFootballPipeline()
+        analyzeBasketballPipeline()
+        analyzeTennisPipeline()
+    }
+
+    fun openMatchFromHourly(sport: SportMode, matchIndex: Int) {
+        val safeIdx = matchIndex.coerceAtLeast(0)
+        _uiState.update { state ->
+            when (sport) {
+                SportMode.FOOTBALL -> state.copy(sportMode = sport, selectedMatchIndex = safeIdx)
+                SportMode.BASKETBALL -> state.copy(sportMode = sport, selectedBasketballMatchIndex = safeIdx)
+                SportMode.TENNIS -> state.copy(sportMode = sport, selectedTennisMatchIndex = safeIdx)
+            }
+        }
+        persistCurrentSettings()
+    }
+
     private fun analyzeFootballPipeline() {
         if (_uiState.value.analysisState is AnalysisUiState.Analyzing) return
 
@@ -803,7 +829,7 @@ class BetViewModel(
             if (m.id == matchId) {
                 val safeTotal = totalLine.coerceIn(100.0, 290.0)
                 val safeQ1 = q1TotalLine.coerceIn(20.0, 85.0)
-                val safeCushion = if (m.isNbaFormat) 6.5 else 5.5
+                val safeCushion = if (m.isNbaFormat) 10.5 else 8.5
                 m.copy(
                     totalLine = safeTotal,
                     homeSpreadLine = homeSpreadLine.coerceIn(-40.0, 40.0),

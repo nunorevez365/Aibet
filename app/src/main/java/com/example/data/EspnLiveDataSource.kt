@@ -128,12 +128,12 @@ class EspnLiveDataSource {
                 .distinct()
                 .sorted()
 
-            // Prioritize upcoming ("pre") games before live ("in") games, sorted chronologically
+            // Prioritize live ("in") games first, then upcoming ("pre") strictly chronologically by Portugal hour
             val sortedMatches = allDatedMatches
-                .sortedWith(compareBy<DatedMatch> { it.isLive }.thenBy { it.kickoffMillis })
+                .sortedWith(compareByDescending<DatedMatch> { it.isLive }.thenBy { it.kickoffMillis })
                 .map { it.match }
                 .distinctBy { "${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
-                .take(10)
+                .take(14)
 
             val diag = when {
                 sortedMatches.size >= 2 -> null
@@ -405,6 +405,15 @@ class EspnLiveDataSource {
             )
 
             val kickoffWet = formatDateToPortugalLabel(parsedDate)
+            val isLiveMatch = statusState == "in"
+            val liveScoreText = if (isLiveMatch) {
+                val hScore = homeObj.optString("score", "0").ifBlank { "0" }
+                val aScore = awayObj.optString("score", "0").ifBlank { "0" }
+                val clock = comp.optJSONObject("status")?.optJSONObject("type")?.optString("shortDetail", "").orEmpty().trim()
+                if (clock.isNotBlank()) "$hScore-$aScore ($clock)" else "$hScore-$aScore (Ao Vivo)"
+            } else {
+                ""
+            }
             val formInfo = buildFormSummary(
                 homeName,
                 homeObj.optString("form", ""),
@@ -412,11 +421,18 @@ class EspnLiveDataSource {
                 awayObj.optString("form", ""),
                 extractedOdds.fromProviderName
             )
+            val initialSentimentScore = computeInitialSoccerSentiment(
+                hasLiveOdds = extractedOdds.fromProviderName != null,
+                homeForm = homeObj.optString("form", ""),
+                awayForm = awayObj.optString("form", ""),
+                odd1 = extractedOdds.odd1,
+                odd2 = extractedOdds.odd2
+            )
 
             results.add(
                 DatedMatch(
                     kickoffMillis = parsedDate.time,
-                    isLive = statusState == "in",
+                    isLive = isLiveMatch,
                     match = RawMatchData(
                         id = "espn_${league.slug}_$eventId",
                         dataHoraWet = kickoffWet,
@@ -437,7 +453,12 @@ class EspnLiveDataSource {
                         fontesVerificadas = listOfNotNull(
                             "ESPN (${league.displayName})",
                             extractedOdds.fromProviderName?.let { "Odds: $it" }
-                        )
+                        ),
+                        kickoffMillis = parsedDate.time,
+                        isLive = isLiveMatch,
+                        liveScoreText = liveScoreText,
+                        marketSentimentScore = initialSentimentScore,
+                        marketSentimentNote = ""
                     )
                 )
             )
@@ -544,7 +565,7 @@ class EspnLiveDataSource {
             }
         }
 
-        val rawMatrix = QuantEngine.buildDixonColesMatrix(xgHome, xgAway, rho = 0.0)
+        val rawMatrix = QuantEngine.buildDixonColesMatrix(xgHome, xgAway, rho = QuantEngine.DIXON_COLES_RHO)
         var p1 = 0.0
         var pX = 0.0
         var p2 = 0.0
@@ -625,6 +646,21 @@ class EspnLiveDataSource {
             parts.add("Odds de mercado base • Toca em 'Ajustar Odds Betclic.pt' na Matriz para editar ao cêntimo")
         }
         return parts.joinToString(" • ")
+    }
+
+    private fun computeInitialSoccerSentiment(
+        hasLiveOdds: Boolean,
+        homeForm: String,
+        awayForm: String,
+        odd1: Double,
+        odd2: Double
+    ): Int {
+        var score = if (hasLiveOdds) 66 else 56
+        val favOdd = minOf(odd1, odd2)
+        if (favOdd <= 1.75) score += 8
+        val formGap = abs(formMultiplier(homeForm) - formMultiplier(awayForm))
+        if (formGap >= 0.08) score += 6
+        return score.coerceIn(35, 92)
     }
 
     internal fun isoToCompactDate(isoDate: String): String? {
