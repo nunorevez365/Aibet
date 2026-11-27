@@ -21,6 +21,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.round
@@ -69,6 +70,8 @@ class EspnBasketballDataSource {
     private val secondaryLeagues = listOf(
         BasketLeagueConfig("mens-college-basketball", "NCAA Div. I", 74.8, 3.2, isNbaFormat = false)
     )
+
+    private val standingsCache = ConcurrentHashMap<String, Map<String, BasketTeamStats>>()
 
     data class BasketFetchPayload(
         val effectiveCycleInfo: TemporalCycleInfo,
@@ -161,7 +164,10 @@ class EspnBasketballDataSource {
      * in parallel for today's Portugal calendar date (including midnight US-evening tip-offs),
      * keeping up to 80 games sorted Live first, then chronologically by Portugal hour.
      */
-    suspend fun fetchAllTodayMatches(todayCycleInfo: TemporalCycleInfo): BasketFetchPayload =
+    suspend fun fetchAllTodayMatches(
+        todayCycleInfo: TemporalCycleInfo,
+        fastLivePulse: Boolean = false
+    ): BasketFetchPayload =
         withContext(Dispatchers.IO) {
             val allowedDatesWet = todayCycleInfo.exactDatesIso.toSet()
             val queryCompactDays = expandCompactDaysForUsTimezone(todayCycleInfo.exactDatesIso)
@@ -176,7 +182,8 @@ class EspnBasketballDataSource {
                         allowedDatesWet = allowedDatesWet,
                         priorityBase = 0,
                         successHttp = successHttp,
-                        failedHttp = failedHttp
+                        failedHttp = failedHttp,
+                        useCachedStandingsOnly = fastLivePulse
                     )
                 }
                 val sJob = async {
@@ -186,7 +193,8 @@ class EspnBasketballDataSource {
                         allowedDatesWet = allowedDatesWet,
                         priorityBase = 1,
                         successHttp = successHttp,
-                        failedHttp = failedHttp
+                        failedHttp = failedHttp,
+                        useCachedStandingsOnly = fastLivePulse
                     )
                 }
                 pJob.await() to sJob.await()
@@ -223,7 +231,8 @@ class EspnBasketballDataSource {
         allowedDatesWet: Set<String>,
         priorityBase: Int,
         successHttp: AtomicInteger,
-        failedHttp: AtomicInteger
+        failedHttp: AtomicInteger,
+        useCachedStandingsOnly: Boolean = false
     ): Triple<List<DatedBasketMatch>, List<GroundingSource>, Set<String>> = coroutineScope {
         val semaphore = Semaphore(6)
         val jobs = leagues.map { league ->
@@ -245,7 +254,7 @@ class EspnBasketballDataSource {
                         val wet = extractPortugalIsoDate(utc)
                         wet != null && wet in allowedDatesWet
                     }
-                    if (!hasMatch) {
+                    if (!hasMatch && !useCachedStandingsOnly) {
                         val defUrl = "https://site.api.espn.com/apis/site/v2/sports/basketball/${league.slug}/scoreboard"
                         val body = semaphore.withPermit { httpGet(defUrl, successHttp, failedHttp) }
                         if (body != null) collectEvents(body, uniqueEvents, observed)
@@ -261,7 +270,13 @@ class EspnBasketballDataSource {
                         return@runCatching Triple(emptyList<DatedBasketMatch>(), null as GroundingSource?, observed.toSet())
                     }
 
-                    val standings = semaphore.withPermit { fetchStandings(league.slug, league.defaultPpg) }
+                    val standings = standingsCache[league.slug] ?: if (useCachedStandingsOnly) {
+                        emptyMap()
+                    } else {
+                        val fetched = semaphore.withPermit { fetchStandings(league.slug, league.defaultPpg) }
+                        if (fetched.isNotEmpty()) standingsCache[league.slug] = fetched
+                        fetched
+                    }
                     val parsed = parseEvents(matching, league, standings, allowedDatesWet, priorityBase)
                     val source = if (parsed.isNotEmpty()) {
                         GroundingSource(

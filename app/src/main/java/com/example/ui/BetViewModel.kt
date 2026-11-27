@@ -129,7 +129,9 @@ data class BetUiState(
     val basketballState: BasketballUiState = BasketballUiState.Idle,
     val tennisState: TennisUiState = TennisUiState.Idle,
     val allTodaySlate: AllTodaySlateState = AllTodaySlateState(),
-    val calibratingMatchId: String? = null
+    val calibratingMatchId: String? = null,
+    val liveAutoRefreshEnabled: Boolean = true,
+    val isLivePulsing: Boolean = false
 )
 
 class BetViewModel(
@@ -583,6 +585,224 @@ class BetViewModel(
         }
     }
 
+    fun toggleLiveAutoRefresh() {
+        val next = !_uiState.value.liveAutoRefreshEnabled
+        _uiState.update { it.copy(liveAutoRefreshEnabled = next) }
+        _snackbarMessages.tryEmit(
+            if (next) "Atualização Live automática (20s) ativada."
+            else "Atualização Live automática pausada."
+        )
+    }
+
+    /**
+     * Sub-second Real-Time Live Pulse:
+     * Fetches ONLY scoreboards across Football, Basketball, and Tennis in parallel using
+     * cached standings/rankings (`fastLivePulse = true`), updates the Todos Hoje slate
+     * seamlessly without showing a blocking spinner or resetting scroll, AND syncs live
+     * score/minute/status directly into any open match in Matriz Quant.
+     */
+    fun pulseLiveNow(silent: Boolean = false) {
+        val current = _uiState.value
+        if (current.isLivePulsing || current.allTodaySlate.isLoading) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLivePulsing = true) }
+            try {
+                val todayDates = QuantEngine.getDatesForPreset(CyclePreset.TODAY).toSet()
+                val todayCycle = QuantEngine.buildCycleInfoForDates(todayDates)
+
+                var freshFb: List<RawMatchData> = emptyList()
+                var freshBk: List<RawBasketballMatchData> = emptyList()
+                var freshTn: List<RawTennisMatchData> = emptyList()
+
+                supervisorScope {
+                    val fbJob = async {
+                        runCatching {
+                            withTimeoutOrNull(8_000L) {
+                                geminiRepository.fetchAllTodayFast(todayCycle, fastLivePulse = true)
+                            }?.matches.orEmpty()
+                        }.getOrDefault(emptyList())
+                    }
+                    val bkJob = async {
+                        runCatching {
+                            withTimeoutOrNull(8_000L) {
+                                basketballRepository.fetchAllTodayFast(todayCycle, fastLivePulse = true)
+                            }?.matches.orEmpty()
+                        }.getOrDefault(emptyList())
+                    }
+                    val tnJob = async {
+                        runCatching {
+                            withTimeoutOrNull(8_000L) {
+                                tennisRepository.fetchAllTodayFast(todayCycle, fastLivePulse = true)
+                            }?.matches.orEmpty()
+                        }.getOrDefault(emptyList())
+                    }
+                    freshFb = fbJob.await()
+                    freshBk = bkJob.await()
+                    freshTn = tnJob.await()
+                }
+
+                // Preserve any user-calibrated AI sentiment or edited odds when merging fresh live scores
+                val mergedFbRaw = if (freshFb.isNotEmpty()) {
+                    val prevById = allTodayFootballRaw.associateBy { it.id }
+                    freshFb.map { incoming ->
+                        val prev = prevById[incoming.id]
+                        if (prev != null && prev.marketSentimentNote.isNotBlank() && incoming.marketSentimentNote.isBlank()) {
+                            incoming.copy(
+                                marketSentimentNote = prev.marketSentimentNote,
+                                xgCasaEstimado = prev.xgCasaEstimado,
+                                xgForaEstimado = prev.xgForaEstimado,
+                                odd1 = prev.odd1,
+                                oddX = prev.oddX,
+                                odd2 = prev.odd2,
+                                oddOver25 = prev.oddOver25,
+                                oddUnder35 = prev.oddUnder35,
+                                oddBtts = prev.oddBtts
+                            )
+                        } else {
+                            incoming
+                        }
+                    }
+                } else {
+                    emptyList()
+                }
+
+                val mergedBkRaw = if (freshBk.isNotEmpty()) {
+                    val prevById = allTodayBasketRaw.associateBy { it.id }
+                    freshBk.map { incoming ->
+                        val prev = prevById[incoming.id]
+                        if (prev != null && prev.marketSentimentNote.isNotBlank() && incoming.marketSentimentNote.isBlank()) {
+                            incoming.copy(
+                                marketSentimentNote = prev.marketSentimentNote,
+                                totalLine = prev.totalLine,
+                                homeSpreadLine = prev.homeSpreadLine
+                            )
+                        } else {
+                            incoming
+                        }
+                    }
+                } else {
+                    emptyList()
+                }
+
+                val mergedTnRaw = if (freshTn.isNotEmpty()) {
+                    val prevById = allTodayTennisRaw.associateBy { it.id }
+                    freshTn.map { incoming ->
+                        val prev = prevById[incoming.id]
+                        if (prev != null && prev.marketSentimentNote.isNotBlank() && incoming.marketSentimentNote.isBlank()) {
+                            incoming.copy(
+                                marketSentimentNote = prev.marketSentimentNote,
+                                serveHoldProb1 = prev.serveHoldProb1,
+                                serveHoldProb2 = prev.serveHoldProb2
+                            )
+                        } else {
+                            incoming
+                        }
+                    }
+                } else {
+                    emptyList()
+                }
+
+                val analyzedTriple = withContext(Dispatchers.Default) {
+                    val fbA = if (mergedFbRaw.isNotEmpty()) mergedFbRaw.map { QuantEngine.analyzeMatch(it) } else null
+                    val bkA = if (mergedBkRaw.isNotEmpty()) mergedBkRaw.map { BasketballQuantEngine.analyzeMatch(it) } else null
+                    val tnA = if (mergedTnRaw.isNotEmpty()) mergedTnRaw.map { TennisQuantEngine.analyzeMatch(it) } else null
+                    Triple(fbA, bkA, tnA)
+                }
+
+                if (mergedFbRaw.isNotEmpty()) allTodayFootballRaw = mergedFbRaw
+                if (mergedBkRaw.isNotEmpty()) allTodayBasketRaw = mergedBkRaw
+                if (mergedTnRaw.isNotEmpty()) allTodayTennisRaw = mergedTnRaw
+
+                // Sync live status & live score back into active Matriz Quant / Boletins bundles
+                var activeBundleChanged = false
+                if (mergedFbRaw.isNotEmpty()) {
+                    val liveById = mergedFbRaw.associateBy { it.id }
+                    lastFetchResult?.let { cur ->
+                        var touched = false
+                        val updated = cur.matches.map { m ->
+                            val fresh = liveById[m.id]
+                            if (fresh != null && (fresh.isLive != m.isLive || fresh.liveScoreText != m.liveScoreText)) {
+                                touched = true
+                                m.copy(isLive = fresh.isLive, liveScoreText = fresh.liveScoreText)
+                            } else m
+                        }
+                        if (touched) {
+                            lastFetchResult = cur.copy(matches = updated)
+                            activeBundleChanged = true
+                        }
+                    }
+                }
+                if (mergedBkRaw.isNotEmpty()) {
+                    val liveById = mergedBkRaw.associateBy { it.id }
+                    lastBasketballFetchResult?.let { cur ->
+                        var touched = false
+                        val updated = cur.matches.map { m ->
+                            val fresh = liveById[m.id]
+                            if (fresh != null && (fresh.isLive != m.isLive || fresh.liveScoreText != m.liveScoreText)) {
+                                touched = true
+                                m.copy(isLive = fresh.isLive, liveScoreText = fresh.liveScoreText)
+                            } else m
+                        }
+                        if (touched) {
+                            lastBasketballFetchResult = cur.copy(matches = updated)
+                            activeBundleChanged = true
+                        }
+                    }
+                }
+                if (mergedTnRaw.isNotEmpty()) {
+                    val liveById = mergedTnRaw.associateBy { it.id }
+                    lastTennisFetchResult?.let { cur ->
+                        var touched = false
+                        val updated = cur.matches.map { m ->
+                            val fresh = liveById[m.id]
+                            if (fresh != null && (fresh.isLive != m.isLive || fresh.liveScoreText != m.liveScoreText)) {
+                                touched = true
+                                m.copy(isLive = fresh.isLive, liveScoreText = fresh.liveScoreText)
+                            } else m
+                        }
+                        if (touched) {
+                            lastTennisFetchResult = cur.copy(matches = updated)
+                            activeBundleChanged = true
+                        }
+                    }
+                }
+
+                val updatedStamp = formatPortugalClockNow()
+                _uiState.update { st ->
+                    st.copy(
+                        isLivePulsing = false,
+                        allTodaySlate = st.allTodaySlate.copy(
+                            footballMatches = analyzedTriple.first ?: st.allTodaySlate.footballMatches,
+                            basketballMatches = analyzedTriple.second ?: st.allTodaySlate.basketballMatches,
+                            tennisMatches = analyzedTriple.third ?: st.allTodaySlate.tennisMatches,
+                            lastUpdatedLabel = updatedStamp,
+                            errorMessage = null
+                        )
+                    )
+                }
+
+                if (activeBundleChanged) {
+                    recalculateLocallyIfReady()
+                }
+
+                if (!silent) {
+                    val liveCount = _uiState.value.allTodaySlate.let { sl ->
+                        sl.footballMatches.count { it.rawMatch.isLive } +
+                            sl.basketballMatches.count { it.rawMatch.isLive } +
+                            sl.tennisMatches.count { it.rawMatch.isLive }
+                    }
+                    _snackbarMessages.tryEmit("Live atualizado ($updatedStamp) • $liveCount jogos em direto.")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Fast live pulse failed: ${e.message}")
+                _uiState.update { it.copy(isLivePulsing = false) }
+            }
+        }
+    }
+
     fun openMatchFromHourly(sport: SportMode, matchIndex: Int) {
         val safeIdx = matchIndex.coerceAtLeast(0)
         _uiState.update { state ->
@@ -821,7 +1041,7 @@ class BetViewModel(
 
     private fun formatPortugalClockNow(): String {
         val tz = TimeZone.getTimeZone("Europe/Lisbon")
-        return SimpleDateFormat("HH:mm", Locale("pt", "PT")).apply { timeZone = tz }.format(Date())
+        return SimpleDateFormat("HH:mm:ss", Locale("pt", "PT")).apply { timeZone = tz }.format(Date())
     }
 
     private fun analyzeFootballPipeline() {

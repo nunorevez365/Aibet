@@ -73,6 +73,7 @@ import com.example.quant.BasketballMatchAnalysis
 import com.example.quant.MarketSentimentInfo
 import com.example.quant.MarketType
 import com.example.quant.MatchQuantAnalysis
+import com.example.quant.ProTipsterEngine
 import com.example.quant.SentimentLevel
 import com.example.quant.SportMode
 import com.example.quant.TennisMarketType
@@ -341,7 +342,9 @@ fun HourlyScheduleTab(
     uiState: BetUiState,
     onLoadAllToday: () -> Unit,
     onAnalyzeSport: (SportMode) -> Unit,
-    onOpenMatchById: (SportMode, String) -> Unit
+    onOpenMatchById: (SportMode, String) -> Unit,
+    onToggleLiveAutoRefresh: () -> Unit = {},
+    onPulseLiveNow: () -> Unit = {}
 ) {
     var selectedSport by rememberSaveable { mutableStateOf(HourlySportFilter.ALL) }
     var selectedStatus by rememberSaveable { mutableStateOf(HourlyStatusFilter.ALL) }
@@ -428,9 +431,9 @@ fun HourlyScheduleTab(
 
     // Compute exact LazyColumn item indices for 1-tap quick hour jumping
     val headerCountBeforeTimeline = if (filteredEntries.isNotEmpty() && (liveEntries.isNotEmpty() || hourGroups.isNotEmpty())) {
-        6 // header + liveStatusBanner + search + sportFilters + statusFilters + quickHourBar
+        7 // header + turboLiveBar + liveStatusBanner + search + sportFilters + statusFilters + quickHourBar
     } else {
-        5 // header + liveStatusBanner + search + sportFilters + statusFilters
+        6 // header + turboLiveBar + liveStatusBanner + search + sportFilters + statusFilters
     }
 
     val liveSectionIndex = headerCountBeforeTimeline
@@ -464,6 +467,16 @@ fun HourlyScheduleTab(
                 liveCount = totalLiveAll,
                 preCount = totalPreAll,
                 onLoadAllToday = onLoadAllToday
+            )
+        }
+
+        item(key = "hourly_live_turbo_bar") {
+            LiveTurboControlBar(
+                isAutoRefreshEnabled = uiState.liveAutoRefreshEnabled,
+                isPulsing = uiState.isLivePulsing,
+                lastUpdatedLabel = slate.lastUpdatedLabel,
+                onToggleAutoRefresh = onToggleLiveAutoRefresh,
+                onPulseNow = onPulseLiveNow
             )
         }
 
@@ -1246,6 +1259,54 @@ private fun HourlyMatchAnalysisCard(
                     }
                 }
             }
+
+            // Pro Tipster Sharp Grade + Units + Timing + Live / 1.ª Parte chip
+            val tipsterSummary = remember(entry) {
+                when (entry) {
+                    is HourlyMatchEntry.Football -> {
+                        val half = ProTipsterEngine.computeFootballHalfTimeProfile(entry.analysis)
+                        val live = ProTipsterEngine.computeLiveFootballTelemetry(entry.analysis, half)
+                        val insight = ProTipsterEngine.evaluateFootballTipster(entry.analysis, half, live)
+                        val extraChip = when {
+                            live.isLive && live.isFirstHalf && live.probAnotherGoal1H != null ->
+                                "LIVE +1G 1P: ${QuantFormatters.percent(live.probAnotherGoal1H)}"
+                            live.isLive ->
+                                "LIVE +1G 2P: ${QuantFormatters.percent(live.probAnotherGoal2H)}"
+                            else ->
+                                "1P +0.5: ${QuantFormatters.percent(half.prob1HOver05)}"
+                        }
+                        insight to extraChip
+                    }
+                    is HourlyMatchEntry.Basketball -> {
+                        val live = ProTipsterEngine.computeLiveBasketballTelemetry(entry.analysis)
+                        val insight = ProTipsterEngine.evaluateBasketballTipster(entry.analysis, live)
+                        val extraChip = if (live.isLive) {
+                            String.format(Locale.US, "Live −1σ: +%.1f", live.liveSafeOver1SdLine)
+                        } else {
+                            String.format(Locale.US, "Proj: %.1f pts", entry.analysis.projectedCombinedTotal)
+                        }
+                        insight to extraChip
+                    }
+                    is HourlyMatchEntry.Tennis -> {
+                        val live = ProTipsterEngine.computeLiveTennisTelemetry(entry.analysis)
+                        val insight = ProTipsterEngine.evaluateTennisTipster(entry.analysis, live)
+                        val extraChip = if (live.isLive) {
+                            val favPct = maxOf(live.liveProbP1Win, live.liveProbP2Win)
+                            "Markov Live: ${QuantFormatters.percent(favPct)}"
+                        } else {
+                            "Piso: ${entry.analysis.rawMatch.superficie.label}"
+                        }
+                        insight to extraChip
+                    }
+                }
+            }
+
+            SharpMiniBadgesRow(
+                grade = tipsterSummary.first.grade,
+                timing = tipsterSummary.first.timing,
+                units = tipsterSummary.first.recommendedUnits,
+                extraChipText = tipsterSummary.second
+            )
 
             // Sport-specific quantitative metrics
             when (entry) {

@@ -22,6 +22,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.ln
@@ -110,6 +111,8 @@ class EspnLiveDataSource {
         )
         ).associateBy { it.slug }
 
+    private val standingsCache = ConcurrentHashMap<String, Map<String, TeamSeasonStats>>()
+
     data class EspnFetchPayload(
         val effectiveCycleInfo: TemporalCycleInfo,
         val matches: List<RawMatchData>,
@@ -195,9 +198,12 @@ class EspnLiveDataSource {
      * Ultra-fast global "Todos os Jogos Hoje (Pré & Live)" fetch using ESPN's single-endpoint
      * `soccer/all/scoreboard?dates=YYYYMMDD` (covers ~90% of Betclic daily football slate in 1 call),
      * augmented with parallel standings for major leagues and odds/form-calibrated xG for all others.
-     * Uncapped (up to 120 matches) and bounded by strict timeouts so the UI never freezes.
+     * When `fastLivePulse = true`, reuses cached standings so live score/clock updates complete in ~400ms.
      */
-    suspend fun fetchAllTodayMatches(todayCycleInfo: TemporalCycleInfo): EspnFetchPayload =
+    suspend fun fetchAllTodayMatches(
+        todayCycleInfo: TemporalCycleInfo,
+        fastLivePulse: Boolean = false
+    ): EspnFetchPayload =
         withContext(Dispatchers.IO) {
             val allowedDatesWet = todayCycleInfo.exactDatesIso.toSet()
             val compactDays = todayCycleInfo.exactDatesIso
@@ -212,9 +218,10 @@ class EspnLiveDataSource {
             val leagueNamesBySlug = HashMap<String, String>()
 
             // 1. Primary fast call: ESPN global soccer/all/scoreboard (single request per date!)
+            val httpTimeout = if (fastLivePulse) 4_500 else 7_000
             for (dayCompact in compactDays) {
                 val allUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=$dayCompact"
-                val body = httpGet(allUrl, successHttp, failedHttp, timeoutMs = 7_000)
+                val body = httpGet(allUrl, successHttp, failedHttp, timeoutMs = httpTimeout)
                 if (body != null) {
                     collectGlobalSoccerEvents(body, uniqueEventsById, observedDates, leagueNamesBySlug)
                 }
@@ -235,26 +242,32 @@ class EspnLiveDataSource {
             val sources = mutableListOf<GroundingSource>()
 
             if (matchingGlobal.isNotEmpty()) {
-                // Group events by resolved league slug so we only fetch standings for active known leagues
                 val grouped = LinkedHashMap<String, MutableList<JSONObject>>()
                 for (ev in matchingGlobal) {
                     val slug = resolveEventLeagueSlug(ev)
                     grouped.getOrPut(slug) { mutableListOf() }.add(ev)
                 }
 
-                // Fetch standings in parallel ONLY for recognized leagues (strict 4.5s budget so it never stalls)
+                // In fastLivePulse mode, reuse in-memory cached standings (zero extra HTTP latency!).
                 val activeKnownSlugs = grouped.keys.filter { it in extendedCatalogBySlug }.take(12)
-                val standingsBySlug: Map<String, Map<String, TeamSeasonStats>> =
+                val missingStandingsSlugs = if (fastLivePulse) {
+                    emptyList()
+                } else {
+                    activeKnownSlugs.filter { !standingsCache.containsKey(it) }
+                }
+                if (missingStandingsSlugs.isNotEmpty()) {
                     withTimeoutOrNull(4_500L) {
                         coroutineScope {
                             val sem = Semaphore(8)
-                            activeKnownSlugs.map { slug ->
+                            missingStandingsSlugs.map { slug ->
                                 async {
-                                    slug to sem.withPermit { fetchLeagueStandings(slug, timeoutMs = 4_000) }
+                                    val st = sem.withPermit { fetchLeagueStandings(slug, timeoutMs = 4_000) }
+                                    if (st.isNotEmpty()) standingsCache[slug] = st
                                 }
-                            }.awaitAll().toMap()
+                            }.awaitAll()
                         }
-                    } ?: emptyMap()
+                    }
+                }
 
                 for ((slug, eventsInLeague) in grouped) {
                     val config = extendedCatalogBySlug[slug] ?: LeagueConfig(
@@ -265,7 +278,7 @@ class EspnLiveDataSource {
                         defaultAvgGoalsPerTeam = 1.35,
                         baseElo = 1560.0
                     )
-                    val standings = standingsBySlug[slug].orEmpty()
+                    val standings = standingsCache[slug].orEmpty()
                     allDated.addAll(
                         parseScoreboardEvents(
                             events = eventsInLeague,
@@ -284,8 +297,8 @@ class EspnLiveDataSource {
                 )
             }
 
-            // 2. Fallback: if soccer/all returned < 6 games, also check our primary league catalog
-            if (allDated.size < 6) {
+            // 2. Fallback: only run full catalog sweep on non-pulse loads when global returned < 6 games
+            if (!fastLivePulse && allDated.size < 6) {
                 val fallbackOutcomes = withTimeoutOrNull(7_000L) {
                     fetchAcrossLeagues(
                         leagues = leagueCatalog,

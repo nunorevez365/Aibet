@@ -97,8 +97,11 @@ class GeminiRepository(
     /**
      * Fast uncapped fetch of ALL soccer matches today (Pré & Live) with zero bulk Gemini latency.
      */
-    suspend fun fetchAllTodayFast(todayCycleInfo: TemporalCycleInfo): EspnLiveDataSource.EspnFetchPayload {
-        return espnDataSource.fetchAllTodayMatches(todayCycleInfo)
+    suspend fun fetchAllTodayFast(
+        todayCycleInfo: TemporalCycleInfo,
+        fastLivePulse: Boolean = false
+    ): EspnLiveDataSource.EspnFetchPayload {
+        return espnDataSource.fetchAllTodayMatches(todayCycleInfo, fastLivePulse = fastLivePulse)
     }
 
     /**

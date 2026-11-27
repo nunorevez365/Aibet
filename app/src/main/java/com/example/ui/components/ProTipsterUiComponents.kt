@@ -1,0 +1,1113 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SportsBasketball
+import androidx.compose.material.icons.filled.SportsTennis
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.quant.EntryTiming
+import com.example.quant.HalfTimeProfile
+import com.example.quant.LiveBasketballTelemetry
+import com.example.quant.LiveFootballTelemetry
+import com.example.quant.LiveTennisTelemetry
+import com.example.quant.ProTipsterEngine
+import com.example.quant.ProTipsterInsight
+import com.example.quant.RawBasketballMatchData
+import com.example.quant.RawMatchData
+import com.example.quant.RawTennisMatchData
+import com.example.quant.SharpGrade
+import com.example.quant.StakeMode
+import com.example.quant.TennisQuantEngine
+import com.example.ui.QuantFormatters
+import com.example.ui.theme.MonoFontFamily
+import java.util.Locale
+
+@Composable
+fun LiveTurboControlBar(
+    isAutoRefreshEnabled: Boolean,
+    isPulsing: Boolean,
+    lastUpdatedLabel: String,
+    onToggleAutoRefresh: () -> Unit,
+    onPulseNow: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeAccent = if (isAutoRefreshEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = onToggleAutoRefresh,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("live_auto_refresh_toggle"),
+                shape = RoundedCornerShape(10.dp),
+                color = if (isAutoRefreshEnabled) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.55f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isAutoRefreshEnabled) Icons.Filled.PlayCircle else Icons.Filled.PauseCircle,
+                        contentDescription = if (isAutoRefreshEnabled) "Auto-refresh ativo" else "Auto-refresh pausado",
+                        tint = activeAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isAutoRefreshEnabled) "LIVE AUTO 20s" else "AUTO PAUSADO",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = activeAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (lastUpdatedLabel.isNotBlank()) "Último: $lastUpdatedLabel" else "Pulso ultra-rápido",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onPulseNow,
+                enabled = !isPulsing,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("live_pulse_now_button"),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f))
+            ) {
+                if (isPulsing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Live…",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = "Atualizar em tempo real agora",
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Live Agora",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProTipsterRadarCard(
+    insight: ProTipsterInsight,
+    bankrollAmount: Double,
+    stakeMode: StakeMode,
+    modifier: Modifier = Modifier
+) {
+    val gradeAccent = sharpGradeColor(insight.grade)
+    val timingAccent = entryTimingColor(insight.timing)
+    val euroStake = ProTipsterEngine.computeStakeForUnits(
+        units = insight.recommendedUnits,
+        bankroll = bankrollAmount,
+        stakeMode = stakeMode
+    )
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("pro_tipster_radar_card"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.2.dp, gradeAccent.copy(alpha = 0.65f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.EmojiEvents,
+                        contentDescription = null,
+                        tint = gradeAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Radar Pro Tipster",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = insight.grade.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = gradeAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = gradeAccent.copy(alpha = 0.2f),
+                    border = BorderStroke(1.2.dp, gradeAccent)
+                ) {
+                    Text(
+                        text = "GRAU ${insight.grade.badge}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = gradeAccent,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            // Timing + Fractional Unit Sizing Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.small,
+                    color = timingAccent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, timingAccent.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Schedule,
+                            contentDescription = null,
+                            tint = timingAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Timing Ideal",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = insight.timing.badge,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = timingAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                    border = BorderStroke(1.dp, gradeAccent.copy(alpha = 0.4f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Gestão de Unidades",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (insight.recommendedUnits > 0.0) {
+                                "${String.format(Locale.US, "%.1fu", insight.recommendedUnits)} • ${QuantFormatters.euro(euroStake)}"
+                            } else {
+                                "0.0u • PASSAR"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = gradeAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // Sharp Primary Pick box
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Entrada Principal Tipster",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = insight.primaryPickLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${QuantFormatters.percent(insight.primaryPickProb)} • @${QuantFormatters.odd(insight.primaryPickOdd)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = gradeAccent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            if (!insight.trapAlert.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Warning,
+                            contentDescription = "Alerta de risco",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = insight.trapAlert,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = insight.proReasoning,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun FootballHalfTimeAnalysisCard(
+    halfProfile: HalfTimeProfile,
+    liveTelemetry: LiveFootballTelemetry,
+    rawMatch: RawMatchData,
+    modifier: Modifier = Modifier
+) {
+    val accent1H = MaterialTheme.colorScheme.tertiary
+    val accent2H = MaterialTheme.colorScheme.primary
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("football_halftime_analysis_card"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(
+            width = if (liveTelemetry.isLive) 1.5.dp else 1.dp,
+            color = if (liveTelemetry.isLive) MaterialTheme.colorScheme.error.copy(alpha = 0.7f) else accent1H.copy(alpha = 0.55f)
+        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Timer,
+                        contentDescription = null,
+                        tint = if (liveTelemetry.isLive) MaterialTheme.colorScheme.error else accent1H,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "1.ª Parte vs 2.ª Parte (Pré & Live)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = halfProfile.tacticalHalfLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent1H,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (liveTelemetry.isLive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest
+                ) {
+                    Text(
+                        text = liveTelemetry.periodLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = if (liveTelemetry.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // LIVE Real-Time Next-Goal Radar ("Vão marcar ainda nesta 1.ª parte?")
+            if (liveTelemetry.isLive) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.error)
+                            )
+                            Text(
+                                text = "PULSO LIVE • ${rawMatch.equipaCasa.take(12)} ${liveTelemetry.homeGoals}-${liveTelemetry.awayGoals} ${rawMatch.equipaFora.take(12)} (${liveTelemetry.periodLabel})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (liveTelemetry.isFirstHalf && liveTelemetry.probAnotherGoal1H != null) {
+                                HalfKpiPill(
+                                    label = "+1 Golo ainda na 1P",
+                                    value = QuantFormatters.percent(liveTelemetry.probAnotherGoal1H),
+                                    accent = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            HalfKpiPill(
+                                label = "+1 Golo na 2.ª Parte",
+                                value = QuantFormatters.percent(liveTelemetry.probAnotherGoal2H),
+                                accent = accent2H,
+                                modifier = Modifier.weight(1f)
+                            )
+                            HalfKpiPill(
+                                label = "+1 Golo no Jogo",
+                                value = QuantFormatters.percent(liveTelemetry.probAnotherGoalMatch),
+                                accent = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Text(
+                            text = "Live 1X2 Ajustado: 1 (${QuantFormatters.percent(liveTelemetry.liveProb1)}) • X (${QuantFormatters.percent(liveTelemetry.liveProbX)}) • 2 (${QuantFormatters.percent(liveTelemetry.liveProb2)}) | 1X: ${QuantFormatters.percent(liveTelemetry.liveProb1X)} • X2: ${QuantFormatters.percent(liveTelemetry.liveProbX2)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            // xG Distribution Split Bar: 1st Half vs 2nd Half
+            val xg1H = halfProfile.lambda1HHome + halfProfile.lambda1HAway
+            val xg2H = halfProfile.lambda2HHome + halfProfile.lambda2HAway
+            val frac1H = (xg1H / (xg1H + xg2H).coerceAtLeast(0.01)).toFloat().coerceIn(0.25f, 0.75f)
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "1.ª Parte: %.2f xG (%.0f%%)", xg1H, frac1H * 100f),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = accent1H
+                    )
+                    Text(
+                        text = String.format(Locale.US, "2.ª Parte: %.2f xG (%.0f%%)", xg2H, (1f - frac1H) * 100f),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = accent2H
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(frac1H)
+                            .fillMaxHeight()
+                            .background(accent1H)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f - frac1H)
+                            .fillMaxHeight()
+                            .background(accent2H)
+                    )
+                }
+            }
+
+            // Side-by-side 1.ª Parte vs 2.ª Parte Betclic Markets
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HalfMarketsColumnCard(
+                    title = "1.ª Parte (1P)",
+                    over05Prob = halfProfile.prob1HOver05,
+                    over05Odd = halfProfile.fairOdd1HOver05,
+                    over15Prob = halfProfile.prob1HOver15,
+                    over15Odd = halfProfile.fairOdd1HOver15,
+                    bttsProb = halfProfile.prob1HBtts,
+                    p1 = halfProfile.prob1HHome,
+                    pX = halfProfile.prob1HDraw,
+                    p2 = halfProfile.prob1HAway,
+                    accent = accent1H,
+                    modifier = Modifier.weight(1f)
+                )
+                HalfMarketsColumnCard(
+                    title = "2.ª Parte (2P)",
+                    over05Prob = halfProfile.prob2HOver05,
+                    over05Odd = halfProfile.fairOdd2HOver05,
+                    over15Prob = halfProfile.prob2HOver15,
+                    over15Odd = halfProfile.fairOdd2HOver15,
+                    bttsProb = halfProfile.prob2HBtts,
+                    p1 = halfProfile.prob2HHome,
+                    pX = halfProfile.prob2HDraw,
+                    p2 = halfProfile.prob2HAway,
+                    accent = accent2H,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Team Scores in 1H + Parte com Mais Golos
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HalfKpiPill(
+                    label = "Casa Marca 1P",
+                    value = QuantFormatters.percent(halfProfile.prob1HHomeScores),
+                    accent = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f)
+                )
+                HalfKpiPill(
+                    label = "Fora Marca 1P",
+                    value = QuantFormatters.percent(halfProfile.prob1HAwayScores),
+                    accent = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Parte com Mais Golos + Top 3 HT/FT
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Parte com Mais Golos (Betclic)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HalfKpiPill(
+                        label = "1.ª Parte",
+                        value = QuantFormatters.percent(halfProfile.probMoreGoals1H),
+                        accent = accent1H,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HalfKpiPill(
+                        label = "Igual",
+                        value = QuantFormatters.percent(halfProfile.probEqualGoalsHalves),
+                        accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HalfKpiPill(
+                        label = "2.ª Parte",
+                        value = QuantFormatters.percent(halfProfile.probMoreGoals2H),
+                        accent = accent2H,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            if (halfProfile.topHtFtCombos.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Intervalo/Final:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    halfProfile.topHtFtCombos.forEach { (combo, prob) ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                        ) {
+                            Text(
+                                text = "$combo (${String.format(Locale.US, "%.0f%%", prob * 100)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HalfMarketsColumnCard(
+    title: String,
+    over05Prob: Double,
+    over05Odd: Double,
+    over15Prob: Double,
+    over15Odd: Double,
+    bttsProb: Double,
+    p1: Double,
+    pX: Double,
+    p2: Double,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = accent
+            )
+            HalfStatRow("Mais 0.5", "${QuantFormatters.percent(over05Prob)} @${QuantFormatters.odd(over05Odd)}", accent)
+            HalfStatRow("Mais 1.5", "${QuantFormatters.percent(over15Prob)} @${QuantFormatters.odd(over15Odd)}", MaterialTheme.colorScheme.onSurface)
+            HalfStatRow("Ambas", QuantFormatters.percent(bttsProb), MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                text = "1:${(p1 * 100).toInt()}% • X:${(pX * 100).toInt()}% • 2:${(p2 * 100).toInt()}%",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = MonoFontFamily,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun HalfStatRow(label: String, value: String, valueColor: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = MonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun HalfKpiPill(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+fun LiveBasketballPulseCard(
+    liveTelemetry: LiveBasketballTelemetry,
+    rawMatch: RawBasketballMatchData,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("live_basketball_pulse_card"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SportsBasketball,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Telemetria Live & Ritmo (σ Reduzido)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${rawMatch.equipaCasa.take(12)} ${liveTelemetry.homePts}-${liveTelemetry.awayPts} ${rawMatch.equipaFora.take(12)} • ${liveTelemetry.quarterLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HalfKpiPill(
+                    label = "Total Proj. Live",
+                    value = String.format(Locale.US, "%.1f pts", liveTelemetry.liveProjectedTotal),
+                    accent = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.weight(1f)
+                )
+                HalfKpiPill(
+                    label = "Seguro Live (−1σ)",
+                    value = "Mais ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver1SdLine)}",
+                    accent = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                HalfKpiPill(
+                    label = "Ultra Live (−1.5σ)",
+                    value = "Mais ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver15SdLine)}",
+                    accent = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Speed,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = liveTelemetry.paceStatusLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun LiveTennisPulseCard(
+    liveTelemetry: LiveTennisTelemetry,
+    rawMatch: RawTennisMatchData,
+    modifier: Modifier = Modifier
+) {
+    val p1Short = TennisQuantEngine.shortSurname(rawMatch.jogador1)
+    val p2Short = TennisQuantEngine.shortSurname(rawMatch.jogador2)
+    val frac1 = liveTelemetry.liveProbP1Win.toFloat().coerceIn(0.05f, 0.95f)
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("live_tennis_pulse_card"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SportsTennis,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Markov Live em Direto",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Sets ${liveTelemetry.setsP1}-${liveTelemetry.setsP2} • ${liveTelemetry.currentSetLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "$p1Short: ${QuantFormatters.percent(liveTelemetry.liveProbP1Win)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "$p2Short: ${QuantFormatters.percent(liveTelemetry.liveProbP2Win)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(frac1)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f - frac1)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.secondary)
+                )
+            }
+
+            Text(
+                text = liveTelemetry.liveHeadline,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun SharpMiniBadgesRow(
+    grade: SharpGrade,
+    timing: EntryTiming,
+    units: Double,
+    extraChipText: String,
+    modifier: Modifier = Modifier
+) {
+    val gradeColor = sharpGradeColor(grade)
+    val timingColor = entryTimingColor(timing)
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = gradeColor.copy(alpha = 0.18f),
+            border = BorderStroke(1.dp, gradeColor.copy(alpha = 0.6f))
+        ) {
+            Text(
+                text = if (units > 0.0) {
+                    "Grau ${grade.badge} • ${String.format(Locale.US, "%.1fu", units)}"
+                } else {
+                    grade.badge
+                },
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = gradeColor,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = timingColor.copy(alpha = 0.14f)
+        ) {
+            Text(
+                text = timing.badge,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = timingColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+            )
+        }
+
+        if (extraChipText.isNotBlank()) {
+            Surface(
+                modifier = Modifier.weight(1f, fill = false),
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest
+            ) {
+                Text(
+                    text = extraChipText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun sharpGradeColor(grade: SharpGrade): Color = when (grade) {
+    SharpGrade.S_ELITE -> MaterialTheme.colorScheme.primary
+    SharpGrade.A_SHARP -> MaterialTheme.colorScheme.secondary
+    SharpGrade.B_SOLID -> MaterialTheme.colorScheme.tertiary
+    SharpGrade.C_WAIT -> MaterialTheme.colorScheme.onSurfaceVariant
+    SharpGrade.AVOID -> MaterialTheme.colorScheme.error
+}
+
+@Composable
+private fun entryTimingColor(timing: EntryTiming): Color = when (timing) {
+    EntryTiming.LIVE_HOT -> MaterialTheme.colorScheme.error
+    EntryTiming.ENTER_PRE -> MaterialTheme.colorScheme.primary
+    EntryTiming.WAIT_LIVE_15 -> MaterialTheme.colorScheme.tertiary
+    EntryTiming.WAIT_Q1_DIP -> MaterialTheme.colorScheme.secondary
+    EntryTiming.PASS_TRAP -> MaterialTheme.colorScheme.error
+}

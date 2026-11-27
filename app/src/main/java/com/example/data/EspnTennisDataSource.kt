@@ -21,6 +21,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.ln
@@ -56,6 +57,8 @@ class EspnTennisDataSource {
         TourConfig("atp", "ATP", "ATP Tour"),
         TourConfig("wta", "WTA", "WTA Tour")
     )
+
+    private val rankingsCache = ConcurrentHashMap<String, Map<String, Int>>()
 
     data class TennisFetchPayload(
         val effectiveCycleInfo: TemporalCycleInfo,
@@ -185,7 +188,10 @@ class EspnTennisDataSource {
      * Uncapped "Todos os Jogos Hoje (Pré & Live)" tennis fetch: pulls all ATP & WTA matches
      * for today's Portugal date (up to 80 matches), prioritizing Live and Singles in chronological order.
      */
-    suspend fun fetchAllTodayMatches(todayCycleInfo: TemporalCycleInfo): TennisFetchPayload =
+    suspend fun fetchAllTodayMatches(
+        todayCycleInfo: TemporalCycleInfo,
+        fastLivePulse: Boolean = false
+    ): TennisFetchPayload =
         withContext(Dispatchers.IO) {
             val allowedDatesWet = todayCycleInfo.exactDatesIso.toSet()
             val compactDays = todayCycleInfo.exactDatesIso
@@ -200,7 +206,13 @@ class EspnTennisDataSource {
                 tours.map { tour ->
                     async {
                         runCatching {
-                            val rankings = semaphore.withPermit { fetchRankingsMap(tour.slug) }
+                            val rankings = rankingsCache[tour.slug] ?: if (fastLivePulse) {
+                                emptyMap()
+                            } else {
+                                val fetched = semaphore.withPermit { fetchRankingsMap(tour.slug) }
+                                if (fetched.isNotEmpty()) rankingsCache[tour.slug] = fetched
+                                fetched
+                            }
                             val collected = LinkedHashMap<String, DatedTennisMatch>()
                             val observedDates = LinkedHashSet<String>()
 
@@ -217,7 +229,7 @@ class EspnTennisDataSource {
                                 )
                             }
 
-                            if (collected.isEmpty()) {
+                            if (collected.isEmpty() && !fastLivePulse) {
                                 val defUrl = "https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard"
                                 val body = semaphore.withPermit { httpGet(defUrl, successHttp, failedHttp) }
                                 if (body != null) {

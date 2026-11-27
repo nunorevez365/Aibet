@@ -459,6 +459,8 @@ fun BasketballMatrixContent(
     onSelectMatch: (Int) -> Unit,
     onUpdateLinesAndOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
     onCalibrateMatchAi: (String) -> Unit = {},
+    onToggleLiveAutoRefresh: () -> Unit = {},
+    onPulseLiveNow: () -> Unit = {},
     onNavigateToAnalyze: () -> Unit
 ) {
     val successState = uiState.basketballState as? BasketballUiState.Success
@@ -641,6 +643,18 @@ fun BasketballMatrixContent(
             }
         }
 
+        if (selectedMatch.rawMatch.isLive) {
+            item(key = "basket_live_turbo_${selectedMatch.rawMatch.id}") {
+                LiveTurboControlBar(
+                    isAutoRefreshEnabled = uiState.liveAutoRefreshEnabled,
+                    isPulsing = uiState.isLivePulsing,
+                    lastUpdatedLabel = uiState.allTodaySlate.lastUpdatedLabel,
+                    onToggleAutoRefresh = onToggleLiveAutoRefresh,
+                    onPulseNow = onPulseLiveNow
+                )
+            }
+        }
+
         item(key = "basket_intel_${selectedMatch.rawMatch.id}") {
             BasketballIntelCard(match = selectedMatch)
         }
@@ -650,6 +664,27 @@ fun BasketballMatrixContent(
                 isCalibrating = uiState.calibratingMatchId == selectedMatch.rawMatch.id,
                 onClick = { onCalibrateMatchAi(selectedMatch.rawMatch.id) }
             )
+        }
+
+        item(key = "basket_pro_tipster_${selectedMatch.rawMatch.id}") {
+            val proPair = remember(selectedMatch) {
+                val live = com.example.quant.ProTipsterEngine.computeLiveBasketballTelemetry(selectedMatch)
+                val insight = com.example.quant.ProTipsterEngine.evaluateBasketballTipster(selectedMatch, live)
+                live to insight
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (proPair.first.isLive) {
+                    LiveBasketballPulseCard(
+                        liveTelemetry = proPair.first,
+                        rawMatch = selectedMatch.rawMatch
+                    )
+                }
+                ProTipsterRadarCard(
+                    insight = proPair.second,
+                    bankrollAmount = uiState.budgetAmount,
+                    stakeMode = uiState.stakeMode
+                )
+            }
         }
 
         item(key = "basket_safe_over_sd_${selectedMatch.rawMatch.id}") {

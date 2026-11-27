@@ -82,8 +82,11 @@ class TennisRepository(
     /**
      * Fast uncapped fetch of ALL tennis matches today (Pré & Live) with zero bulk Gemini latency.
      */
-    suspend fun fetchAllTodayFast(todayCycleInfo: TemporalCycleInfo): EspnTennisDataSource.TennisFetchPayload {
-        return espnTennis.fetchAllTodayMatches(todayCycleInfo)
+    suspend fun fetchAllTodayFast(
+        todayCycleInfo: TemporalCycleInfo,
+        fastLivePulse: Boolean = false
+    ): EspnTennisDataSource.TennisFetchPayload {
+        return espnTennis.fetchAllTodayMatches(todayCycleInfo, fastLivePulse = fastLivePulse)
     }
 
     /**

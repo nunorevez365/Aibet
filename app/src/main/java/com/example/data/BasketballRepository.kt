@@ -84,8 +84,11 @@ class BasketballRepository(
     /**
      * Fast uncapped fetch of ALL basketball matches today (Pré & Live) with zero bulk Gemini latency.
      */
-    suspend fun fetchAllTodayFast(todayCycleInfo: TemporalCycleInfo): EspnBasketballDataSource.BasketFetchPayload {
-        return espnBasketball.fetchAllTodayMatches(todayCycleInfo)
+    suspend fun fetchAllTodayFast(
+        todayCycleInfo: TemporalCycleInfo,
+        fastLivePulse: Boolean = false
+    ): EspnBasketballDataSource.BasketFetchPayload {
+        return espnBasketball.fetchAllTodayMatches(todayCycleInfo, fastLivePulse = fastLivePulse)
     }
 
     /**

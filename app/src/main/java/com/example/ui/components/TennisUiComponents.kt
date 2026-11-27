@@ -389,6 +389,8 @@ fun TennisMatrixContent(
         String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double
     ) -> Unit,
     onCalibrateMatchAi: (String) -> Unit = {},
+    onToggleLiveAutoRefresh: () -> Unit = {},
+    onPulseLiveNow: () -> Unit = {},
     onNavigateToAnalyze: () -> Unit
 ) {
     val successState = uiState.tennisState as? TennisUiState.Success
@@ -571,6 +573,18 @@ fun TennisMatrixContent(
             }
         }
 
+        if (selectedMatch.rawMatch.isLive) {
+            item(key = "tennis_live_turbo_${selectedMatch.rawMatch.id}") {
+                LiveTurboControlBar(
+                    isAutoRefreshEnabled = uiState.liveAutoRefreshEnabled,
+                    isPulsing = uiState.isLivePulsing,
+                    lastUpdatedLabel = uiState.allTodaySlate.lastUpdatedLabel,
+                    onToggleAutoRefresh = onToggleLiveAutoRefresh,
+                    onPulseNow = onPulseLiveNow
+                )
+            }
+        }
+
         item(key = "tennis_intel_${selectedMatch.rawMatch.id}") {
             TennisIntelCard(match = selectedMatch)
         }
@@ -580,6 +594,27 @@ fun TennisMatrixContent(
                 isCalibrating = uiState.calibratingMatchId == selectedMatch.rawMatch.id,
                 onClick = { onCalibrateMatchAi(selectedMatch.rawMatch.id) }
             )
+        }
+
+        item(key = "tennis_pro_tipster_${selectedMatch.rawMatch.id}") {
+            val proPair = remember(selectedMatch) {
+                val live = com.example.quant.ProTipsterEngine.computeLiveTennisTelemetry(selectedMatch)
+                val insight = com.example.quant.ProTipsterEngine.evaluateTennisTipster(selectedMatch, live)
+                live to insight
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (proPair.first.isLive) {
+                    LiveTennisPulseCard(
+                        liveTelemetry = proPair.first,
+                        rawMatch = selectedMatch.rawMatch
+                    )
+                }
+                ProTipsterRadarCard(
+                    insight = proPair.second,
+                    bankrollAmount = uiState.budgetAmount,
+                    stakeMode = uiState.stakeMode
+                )
+            }
         }
 
         item(key = "tennis_sets_${selectedMatch.rawMatch.id}") {

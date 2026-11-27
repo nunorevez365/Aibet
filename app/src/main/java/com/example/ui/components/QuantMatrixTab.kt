@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.quant.MarketEvaluation
 import com.example.quant.MatchQuantAnalysis
+import com.example.quant.ProTipsterEngine
 import com.example.quant.QuantEngine
 import com.example.quant.SportMode
 import com.example.ui.AnalysisUiState
@@ -83,6 +84,8 @@ fun QuantMatrixTab(
     onUpdateBasketballOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
     onUpdateTennisOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
     onCalibrateMatchAi: (SportMode, String) -> Unit = { _, _ -> },
+    onToggleLiveAutoRefresh: () -> Unit = {},
+    onPulseLiveNow: () -> Unit = {},
     onNavigateToAnalyze: () -> Unit
 ) {
     if (uiState.sportMode == SportMode.BASKETBALL) {
@@ -92,6 +95,8 @@ fun QuantMatrixTab(
             onSelectMatch = onSelectBasketballMatch,
             onUpdateLinesAndOdds = onUpdateBasketballOdds,
             onCalibrateMatchAi = { matchId -> onCalibrateMatchAi(SportMode.BASKETBALL, matchId) },
+            onToggleLiveAutoRefresh = onToggleLiveAutoRefresh,
+            onPulseLiveNow = onPulseLiveNow,
             onNavigateToAnalyze = onNavigateToAnalyze
         )
         return
@@ -103,6 +108,8 @@ fun QuantMatrixTab(
             onSelectMatch = onSelectTennisMatch,
             onUpdateLinesAndOdds = onUpdateTennisOdds,
             onCalibrateMatchAi = { matchId -> onCalibrateMatchAi(SportMode.TENNIS, matchId) },
+            onToggleLiveAutoRefresh = onToggleLiveAutoRefresh,
+            onPulseLiveNow = onPulseLiveNow,
             onNavigateToAnalyze = onNavigateToAnalyze
         )
         return
@@ -245,6 +252,18 @@ fun QuantMatrixTab(
             }
         }
 
+        if (selectedMatch.rawMatch.isLive) {
+            item(key = "match_live_turbo_${selectedMatch.rawMatch.id}") {
+                LiveTurboControlBar(
+                    isAutoRefreshEnabled = uiState.liveAutoRefreshEnabled,
+                    isPulsing = uiState.isLivePulsing,
+                    lastUpdatedLabel = uiState.allTodaySlate.lastUpdatedLabel,
+                    onToggleAutoRefresh = onToggleLiveAutoRefresh,
+                    onPulseNow = onPulseLiveNow
+                )
+            }
+        }
+
         item(key = "match_intel_${selectedMatch.rawMatch.id}") {
             MatchIntelCard(match = selectedMatch)
         }
@@ -254,6 +273,27 @@ fun QuantMatrixTab(
                 isCalibrating = uiState.calibratingMatchId == selectedMatch.rawMatch.id,
                 onClick = { onCalibrateMatchAi(SportMode.FOOTBALL, selectedMatch.rawMatch.id) }
             )
+        }
+
+        item(key = "match_pro_tipster_${selectedMatch.rawMatch.id}") {
+            val proTriple = remember(selectedMatch) {
+                val half = ProTipsterEngine.computeFootballHalfTimeProfile(selectedMatch)
+                val live = ProTipsterEngine.computeLiveFootballTelemetry(selectedMatch, half)
+                val insight = ProTipsterEngine.evaluateFootballTipster(selectedMatch, half, live)
+                Triple(half, live, insight)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ProTipsterRadarCard(
+                    insight = proTriple.third,
+                    bankrollAmount = uiState.budgetAmount,
+                    stakeMode = uiState.stakeMode
+                )
+                FootballHalfTimeAnalysisCard(
+                    halfProfile = proTriple.first,
+                    liveTelemetry = proTriple.second,
+                    rawMatch = selectedMatch.rawMatch
+                )
+            }
         }
 
         item(key = "dixon_coles_matrix_${selectedMatch.rawMatch.id}") {

@@ -60,6 +60,7 @@ import com.example.ui.components.HourlyScheduleTab
 import com.example.ui.components.QuantMatrixTab
 import com.example.ui.theme.DeepSlateNavy
 import com.example.ui.theme.ObsidianVoid
+import kotlinx.coroutines.delay
 
 private data class QuantNavTab(
     val titleRes: Int,
@@ -107,6 +108,16 @@ fun MainScreen(viewModel: BetViewModel) {
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    // Agile 20-second real-time scoreboard auto-refresh while viewing Todos (tab 1) or Matriz Quant (tab 2)
+    LaunchedEffect(uiState.liveAutoRefreshEnabled, selectedTab) {
+        if (uiState.liveAutoRefreshEnabled && (selectedTab == 1 || selectedTab == 2)) {
+            while (true) {
+                delay(20_000L)
+                viewModel.pulseLiveNow(silent = true)
+            }
         }
     }
 
@@ -291,7 +302,9 @@ fun MainScreen(viewModel: BetViewModel) {
                                     onOpenMatchById = { sport, matchId ->
                                         viewModel.openMatchByIdFromHourly(sport, matchId)
                                         selectedTab = 2
-                                    }
+                                    },
+                                    onToggleLiveAutoRefresh = viewModel::toggleLiveAutoRefresh,
+                                    onPulseLiveNow = { viewModel.pulseLiveNow(silent = false) }
                                 )
                                 2 -> QuantMatrixTab(
                                     uiState = uiState,
@@ -304,6 +317,8 @@ fun MainScreen(viewModel: BetViewModel) {
                                     onUpdateBasketballOdds = viewModel::updateBasketballLinesAndOdds,
                                     onUpdateTennisOdds = viewModel::updateTennisLinesAndOdds,
                                     onCalibrateMatchAi = viewModel::calibrateSingleMatchWithAi,
+                                    onToggleLiveAutoRefresh = viewModel::toggleLiveAutoRefresh,
+                                    onPulseLiveNow = { viewModel.pulseLiveNow(silent = false) },
                                     onNavigateToAnalyze = { selectedTab = 0 }
                                 )
                                 else -> HistoryRoiTab(
