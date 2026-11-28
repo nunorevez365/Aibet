@@ -33,4 +33,9 @@
     <string name="cd_delete_slip">Eliminar boletim do histórico</string>
     <string name="cd_refresh_analysis">Atualizar análise quantitativa</string>
     <string name="cd_info_cycle">Informação do ciclo temporal ativo</string>
+    <string name="cd_app_version_badge">Versão atual da aplicação e novidades</string>
+    <string name="app_version_badge_format">v%1$s (#%2$d)</string>
+    <string name="app_version_dialog_title">BetQuant AI • Versão %1$s (Build %2$d)</string>
+    <string name="app_version_dialog_close">Fechar</string>
+    <string name="app_version_changelog">• 7 Desportos Betclic integrados: Futebol, Basquetebol, Ténis, Hóquei (NHL), Futebol Americano (NFL/NCAA), Basebol (MLB) e UFC/MMA.\n• Correção da seleção de cartões: tocar em qualquer jogo em Todos, Radar ou Boletins abre sempre o jogo exato pelo ID único.\n• Matriz Quant ajustada ao vivo por períodos, quartos, innings e rounds + verificador Anti-Armadilha da Betclic com Plano B.\n• Versão sempre visível no topo da app e atualizada em cada nova compilação.</string>
 </resources>

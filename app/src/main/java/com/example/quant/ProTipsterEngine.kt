@@ -1784,7 +1784,8 @@ object ProTipsterEngine {
         basketballMatches: List<BasketballMatchAnalysis>,
         tennisMatches: List<TennisMatchAnalysis>,
         watchedKeys: Set<String>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        proSportMatches: List<ProSportMatchAnalysis> = emptyList()
     ): List<RadarSignal> {
         val signals = mutableListOf<RadarSignal>()
 
@@ -2093,6 +2094,77 @@ object ProTipsterEngine {
                             urgencyScore = (if (isWatched && startingSoon) 114.0 else if (isWatched) 93.0 else 63.0) + insight.primaryPickProb * 24.0,
                             liveScoreOrTime = if (startingSoon) "Começa em ${minsToKickoff}m" else raw.dataHoraWet,
                             summary = "Hold ${(raw.serveHoldProb1 * 100).toInt()}% vs ${(raw.serveHoldProb2 * 100).toInt()}% em ${raw.superficie.label}."
+                        )
+                    )
+                }
+            }
+        }
+
+        // 4. EXTRA BETCLIC PRO SPORTS RADAR (NHL HOCKEY, NFL/NCAA, MLB BASEBALL, UFC/MMA)
+        for (m in proSportMatches) {
+            val raw = m.rawMatch
+            val wKey = watchKey(raw.sport, raw.id)
+            val isWatched = wKey in watchedKeys
+            val live = ProSportQuantEngine.computeLiveTelemetry(m)
+            val insight = ProSportQuantEngine.evaluateProSportTipster(m, live)
+            val title = "${raw.equipaCasa} vs ${raw.equipaFora}"
+
+            if (live.isLive) {
+                val favProb = max(live.liveHomeWinProb, live.liveAwayWinProb)
+                val highProb = max(favProb, live.liveSafeOverProb)
+                if (highProb >= 0.70 || abs(live.paceDeltaVsPre) >= (if (raw.sport == SportMode.AMERICAN_FOOTBALL) 4.5 else 0.8) || isWatched) {
+                    val action = if (raw.sport == SportMode.MMA || favProb >= live.liveSafeOverProb) {
+                        val favName = if (live.liveHomeWinProb >= live.liveAwayWinProb) raw.equipaCasa.take(14) else raw.equipaFora.take(14)
+                        "Live Venc.: $favName"
+                    } else {
+                        "Live Mais ${fmt1(live.liveSafeOverLine)} (${raw.sport.shortLabel})"
+                    }
+                    val pShow = if (raw.sport == SportMode.MMA || favProb >= live.liveSafeOverProb) favProb else live.liveSafeOverProb
+                    signals.add(
+                        RadarSignal(
+                            alertKey = "pro_live_${raw.sport.name}_${raw.id}_${live.homeScore}_${live.awayScore}_${live.periodNumber}",
+                            watchKey = wKey,
+                            sport = raw.sport,
+                            matchId = raw.id,
+                            matchTitle = title,
+                            competition = raw.competicao,
+                            isLive = true,
+                            isWatched = isWatched,
+                            signalType = RadarSignalType.LIVE_PACE_WINDOW,
+                            grade = insight.grade,
+                            betclicActionLabel = action,
+                            probability = pShow,
+                            fairOdd = fairBetclicOdd(pShow),
+                            urgencyScore = (if (isWatched) 121.0 else 83.0) + pShow * 24.0,
+                            liveScoreOrTime = if (raw.sport == SportMode.MMA) live.periodLabel else "${live.homeScore}-${live.awayScore} (${live.periodLabel})",
+                            summary = "${live.liveHeadline} • ${live.paceStatusLabel}"
+                        )
+                    )
+                }
+            } else {
+                val minsToKickoff = if (raw.kickoffMillis > 0L) (raw.kickoffMillis - nowMillis) / 60_000L else Long.MAX_VALUE
+                val startingSoon = minsToKickoff in 1L..25L
+                val isElitePre = (insight.grade == SharpGrade.S_ELITE || insight.grade == SharpGrade.A_SHARP) &&
+                    insight.primaryPickProb >= 0.68
+                if (isElitePre || isWatched) {
+                    signals.add(
+                        RadarSignal(
+                            alertKey = if (startingSoon) "pro_soon_${raw.id}" else "pro_pre_${raw.id}",
+                            watchKey = wKey,
+                            sport = raw.sport,
+                            matchId = raw.id,
+                            matchTitle = title,
+                            competition = raw.competicao,
+                            isLive = false,
+                            isWatched = isWatched,
+                            signalType = if (startingSoon) RadarSignalType.PRE_STARTING_SOON else RadarSignalType.PRE_LIVE_ELITE,
+                            grade = insight.grade,
+                            betclicActionLabel = insight.primaryPickLabel,
+                            probability = insight.primaryPickProb,
+                            fairOdd = fairBetclicOdd(insight.primaryPickProb),
+                            urgencyScore = (if (isWatched && startingSoon) 114.0 else if (isWatched) 92.0 else 62.0) + insight.primaryPickProb * 24.0,
+                            liveScoreOrTime = if (startingSoon) "Começa em ${minsToKickoff}m" else raw.dataHoraWet,
+                            summary = m.sentiment.summary
                         )
                     )
                 }

@@ -83,6 +83,7 @@ import com.example.quant.CyclePreset
 import com.example.quant.GeneratedSlip
 import com.example.quant.GroundingSource
 import com.example.quant.MonteCarloReport
+import com.example.quant.ProSportSlip
 import com.example.quant.QuantEngine
 import com.example.quant.SelectableDay
 import com.example.quant.SportMode
@@ -92,6 +93,7 @@ import com.example.quant.TennisSlip
 import com.example.ui.AnalysisUiState
 import com.example.ui.BasketballUiState
 import com.example.ui.BetUiState
+import com.example.ui.ProSportUiState
 import com.example.ui.QuantFormatters
 import com.example.ui.TennisUiState
 import com.example.ui.theme.MonoFontFamily
@@ -114,15 +116,16 @@ fun BoletinsTab(
     onSaveAllBasketballSlips: () -> Unit,
     onSaveTennisSlip: (TennisSlip) -> Unit,
     onSaveAllTennisSlips: () -> Unit,
-    onOpenMatrixForMatch: (Int) -> Unit,
-    onOpenMatrixForBasketballMatch: (Int) -> Unit,
-    onOpenMatrixForTennisMatch: (Int) -> Unit,
+    onSaveProSportSlip: (ProSportSlip) -> Unit = {},
+    onSaveAllProSportSlips: (SportMode) -> Unit = {},
+    onOpenMatrixById: (SportMode, String) -> Unit,
     onOpenAllToday: () -> Unit = {}
 ) {
     val isCurrentlyLoading = when (uiState.sportMode) {
         SportMode.FOOTBALL -> uiState.analysisState is AnalysisUiState.Analyzing
         SportMode.BASKETBALL -> uiState.basketballState is BasketballUiState.Analyzing
         SportMode.TENNIS -> uiState.tennisState is TennisUiState.Analyzing
+        else -> uiState.proSportStates[uiState.sportMode] is ProSportUiState.Analyzing
     }
 
     LazyColumn(
@@ -300,7 +303,7 @@ fun BoletinsTab(
                             isSaved = uiState.savedBasketballSlipKeys.contains("${bundle.slip1.type.code}_${bundle.slip1.isFullLeverageVariant}"),
                             bundle = bundle,
                             onSave = { onSaveBasketballSlip(bundle.slip1) },
-                            onOpenMatchMatrix = onOpenMatrixForBasketballMatch
+                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.BASKETBALL, id) }
                         )
                     }
 
@@ -312,7 +315,7 @@ fun BoletinsTab(
                             isSaved = uiState.savedBasketballSlipKeys.contains("${bundle.slip2.type.code}_${bundle.slip2.isFullLeverageVariant}"),
                             bundle = bundle,
                             onSave = { onSaveBasketballSlip(bundle.slip2) },
-                            onOpenMatchMatrix = onOpenMatrixForBasketballMatch
+                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.BASKETBALL, id) }
                         )
                     }
 
@@ -327,7 +330,7 @@ fun BoletinsTab(
                             isFullLeverage = uiState.useFullLeverageSlip3,
                             onToggleLeverage = onToggleSlip3Variant,
                             onSave = { onSaveBasketballSlip(activeSlip3) },
-                            onOpenMatchMatrix = onOpenMatrixForBasketballMatch
+                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.BASKETBALL, id) }
                         )
                     }
 
@@ -433,7 +436,7 @@ fun BoletinsTab(
                             isSaved = uiState.savedTennisSlipKeys.contains("${bundle.slip1.type.code}_${bundle.slip1.isFullLeverageVariant}"),
                             bundle = bundle,
                             onSave = { onSaveTennisSlip(bundle.slip1) },
-                            onOpenMatchMatrix = onOpenMatrixForTennisMatch
+                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.TENNIS, id) }
                         )
                     }
 
@@ -445,7 +448,7 @@ fun BoletinsTab(
                             isSaved = uiState.savedTennisSlipKeys.contains("${bundle.slip2.type.code}_${bundle.slip2.isFullLeverageVariant}"),
                             bundle = bundle,
                             onSave = { onSaveTennisSlip(bundle.slip2) },
-                            onOpenMatchMatrix = onOpenMatrixForTennisMatch
+                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.TENNIS, id) }
                         )
                     }
 
@@ -460,7 +463,7 @@ fun BoletinsTab(
                             isFullLeverage = uiState.useFullLeverageSlip3,
                             onToggleLeverage = onToggleSlip3Variant,
                             onSave = { onSaveTennisSlip(activeSlip3) },
-                            onOpenMatchMatrix = onOpenMatrixForTennisMatch
+                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.TENNIS, id) }
                         )
                     }
 
@@ -567,7 +570,7 @@ fun BoletinsTab(
                         isSaved = uiState.savedSlipKeys.contains("${bundle.slip1.type.code}_${bundle.slip1.isFullLeverageVariant}"),
                         bundle = bundle,
                         onSave = { onSaveSlip(bundle.slip1) },
-                        onOpenMatchMatrix = onOpenMatrixForMatch
+                        onOpenMatchById = { id -> onOpenMatrixById(SportMode.FOOTBALL, id) }
                     )
                 }
 
@@ -579,7 +582,7 @@ fun BoletinsTab(
                         isSaved = uiState.savedSlipKeys.contains("${bundle.slip2.type.code}_${bundle.slip2.isFullLeverageVariant}"),
                         bundle = bundle,
                         onSave = { onSaveSlip(bundle.slip2) },
-                        onOpenMatchMatrix = onOpenMatrixForMatch
+                        onOpenMatchById = { id -> onOpenMatrixById(SportMode.FOOTBALL, id) }
                     )
                 }
 
@@ -594,7 +597,7 @@ fun BoletinsTab(
                         isFullLeverage = uiState.useFullLeverageSlip3,
                         onToggleLeverage = onToggleSlip3Variant,
                         onSave = { onSaveSlip(activeSlip3) },
-                        onOpenMatchMatrix = onOpenMatrixForMatch
+                        onOpenMatchById = { id -> onOpenMatrixById(SportMode.FOOTBALL, id) }
                     )
                 }
 
@@ -608,6 +611,140 @@ fun BoletinsTab(
                 }
             }
         }
+        }
+        else -> {
+            val activeSport = uiState.sportMode
+            val proState = uiState.proSportStates[activeSport] ?: ProSportUiState.Idle
+            val savedKeys = uiState.savedProSportSlipKeys[activeSport].orEmpty()
+            when (proState) {
+                is ProSportUiState.Idle -> {
+                    item(key = "pro_idle_${activeSport.name}") {
+                        IdleMethodologyCard(sportMode = activeSport)
+                    }
+                }
+                is ProSportUiState.Analyzing -> {
+                    item(key = "pro_analyzing_${activeSport.name}") {
+                        PipelineProgressCard(
+                            stepIndex = proState.stepIndex,
+                            stepLabel = proState.stepLabel
+                        )
+                    }
+                }
+                is ProSportUiState.Error -> {
+                    item(key = "pro_error_${activeSport.name}") {
+                        ErrorCard(
+                            message = proState.message,
+                            canRestoreCached = proState.canRestoreCached,
+                            onRetry = onAnalyzeClick,
+                            onRestoreCached = onRestoreCachedAnalysis
+                        )
+                    }
+                }
+                is ProSportUiState.Success -> {
+                    val bundle = proState.bundle
+                    val activeSlip3 = if (uiState.useFullLeverageSlip3) bundle.slip3Full else bundle.slip3Base
+                    val activeMc = if (uiState.useFullLeverageSlip3) bundle.monteCarloFull else bundle.monteCarloBase
+
+                    item(key = "pro_mc_${activeSport.name}") {
+                        MonteCarloTelemetryCard(
+                            report = activeMc,
+                            stakeMode = bundle.stakeMode,
+                            matchCount = bundle.matches.size,
+                            summaryNote = bundle.modelSummaryNote
+                        )
+                    }
+
+                    item(key = "pro_slips_header_${activeSport.name}") {
+                        val spAccent = proSportAccentColor(activeSport)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Boletins ${activeSport.label} (3)",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                Text(
+                                    text = "Modelo Quantitativo Betclic + Ajuste por Períodos + Anti-Armadilha",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { onSaveAllProSportSlips(activeSport) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("save_all_pro_slips_${activeSport.name.lowercase()}"),
+                                border = BorderStroke(1.dp, spAccent)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.BookmarkAdded,
+                                    contentDescription = null,
+                                    tint = spAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.label_save_all_slips),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = spAccent,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "pro_slip_1_${activeSport.name}") {
+                        ProSportSlipCard(
+                            slip = bundle.slip1,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            accentContainer = MaterialTheme.colorScheme.primaryContainer,
+                            isSaved = savedKeys.contains("${bundle.slip1.type.code}_${bundle.slip1.isFullLeverageVariant}"),
+                            onSave = { onSaveProSportSlip(bundle.slip1) },
+                            onOpenMatchById = { id -> onOpenMatrixById(activeSport, id) }
+                        )
+                    }
+
+                    item(key = "pro_slip_2_${activeSport.name}") {
+                        ProSportSlipCard(
+                            slip = bundle.slip2,
+                            accentColor = MaterialTheme.colorScheme.secondary,
+                            accentContainer = MaterialTheme.colorScheme.secondaryContainer,
+                            isSaved = savedKeys.contains("${bundle.slip2.type.code}_${bundle.slip2.isFullLeverageVariant}"),
+                            onSave = { onSaveProSportSlip(bundle.slip2) },
+                            onOpenMatchById = { id -> onOpenMatrixById(activeSport, id) }
+                        )
+                    }
+
+                    item(key = "pro_slip_3_${activeSport.name}") {
+                        ProSportSlipCard(
+                            slip = activeSlip3,
+                            accentColor = MaterialTheme.colorScheme.tertiary,
+                            accentContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                            isSaved = savedKeys.contains("${activeSlip3.type.code}_${activeSlip3.isFullLeverageVariant}"),
+                            showLeverageToggle = true,
+                            isFullLeverage = uiState.useFullLeverageSlip3,
+                            onToggleLeverage = onToggleSlip3Variant,
+                            onSave = { onSaveProSportSlip(activeSlip3) },
+                            onOpenMatchById = { id -> onOpenMatrixById(activeSport, id) }
+                        )
+                    }
+
+                    if (bundle.groundingSources.isNotEmpty() || bundle.searchQueries.isNotEmpty()) {
+                        item(key = "pro_sources_${activeSport.name}") {
+                            GroundingSourcesCard(
+                                sources = bundle.groundingSources,
+                                queries = bundle.searchQueries
+                            )
+                        }
+                    }
+                }
+            }
         }
         }
     }
@@ -717,6 +854,10 @@ private fun QuantHeroBanner(
                 val targetCompText = when (sportMode) {
                     SportMode.BASKETBALL -> "NBA, WNBA & NCAA • Pontos por Quarto (Q1–Q4), Handicap, Over/Under e Margem Segura Betclic"
                     SportMode.TENNIS -> "ATP & WTA Tour • Modelo Markov de Serviço, Sets Exatos, Total de Jogos, Handicap e Tie-Break"
+                    SportMode.HOCKEY -> "NHL Hóquei no Gelo • Matriz Poisson 0–10, 3 Períodos Live, Tempo Reg. 1X/X2, Puck Line e Totais Betclic"
+                    SportMode.AMERICAN_FOOTBALL -> "NFL & NCAA • Quartos Q1–Q4 + Intervalo, Spread, Totais de Pontos e Verificador Anti-Armadilha Betclic"
+                    SportMode.BASEBALL -> "MLB Basebol • Runs 9 Innings, F5 1.ª Metade, Run Line ±1.5 e Totais Seguros Betclic"
+                    SportMode.MMA -> "UFC / MMA • Modelo Elo + Sobrevivência de Rounds, Vencedor ML, Decisão vs Antes do Limite Betclic"
                     SportMode.FOOTBALL -> cycleInfo.cycle.targetCompetitions
                 }
                 Text(
@@ -1193,18 +1334,24 @@ private fun AnalyzePipelineButton(
     onClick: () -> Unit
 ) {
     val accentBg = when (sportMode) {
-        SportMode.BASKETBALL -> MaterialTheme.colorScheme.tertiary
-        SportMode.TENNIS -> MaterialTheme.colorScheme.secondary
-        SportMode.FOOTBALL -> MaterialTheme.colorScheme.primary
+        SportMode.BASKETBALL, SportMode.AMERICAN_FOOTBALL -> MaterialTheme.colorScheme.tertiary
+        SportMode.TENNIS, SportMode.HOCKEY -> MaterialTheme.colorScheme.secondary
+        SportMode.MMA -> MaterialTheme.colorScheme.error
+        SportMode.FOOTBALL, SportMode.BASEBALL -> MaterialTheme.colorScheme.primary
     }
     val accentFg = when (sportMode) {
-        SportMode.BASKETBALL -> MaterialTheme.colorScheme.onTertiary
-        SportMode.TENNIS -> MaterialTheme.colorScheme.onSecondary
-        SportMode.FOOTBALL -> MaterialTheme.colorScheme.onPrimary
+        SportMode.BASKETBALL, SportMode.AMERICAN_FOOTBALL -> MaterialTheme.colorScheme.onTertiary
+        SportMode.TENNIS, SportMode.HOCKEY -> MaterialTheme.colorScheme.onSecondary
+        SportMode.MMA -> MaterialTheme.colorScheme.onError
+        SportMode.FOOTBALL, SportMode.BASEBALL -> MaterialTheme.colorScheme.onPrimary
     }
     val ctaLabel = when (sportMode) {
         SportMode.BASKETBALL -> "Analisar Basquetebol & Gerar Boletins"
         SportMode.TENNIS -> "Analisar Ténis & Gerar Boletins"
+        SportMode.HOCKEY -> "Analisar Hóquei NHL & Gerar Boletins"
+        SportMode.AMERICAN_FOOTBALL -> "Analisar NFL/NCAA & Gerar Boletins"
+        SportMode.BASEBALL -> "Analisar Basebol MLB & Gerar Boletins"
+        SportMode.MMA -> "Analisar UFC / MMA & Gerar Boletins"
         SportMode.FOOTBALL -> stringResource(R.string.cta_analyze_generate)
     }
 
@@ -1396,6 +1543,10 @@ private fun IdleMethodologyCard(sportMode: SportMode) {
                 text = when (sportMode) {
                     SportMode.BASKETBALL -> "Motor Quantitativo de Basquetebol Pronto"
                     SportMode.TENNIS -> "Motor Quantitativo de Ténis Pronto"
+                    SportMode.HOCKEY -> "Motor Quantitativo NHL Hóquei Pronto"
+                    SportMode.AMERICAN_FOOTBALL -> "Motor Quantitativo NFL / NCAA Pronto"
+                    SportMode.BASEBALL -> "Motor Quantitativo MLB Basebol Pronto"
+                    SportMode.MMA -> "Motor Quantitativo UFC / MMA Pronto"
                     SportMode.FOOTBALL -> stringResource(R.string.empty_slips_title)
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -1405,6 +1556,10 @@ private fun IdleMethodologyCard(sportMode: SportMode) {
                 text = when (sportMode) {
                     SportMode.BASKETBALL -> "Escolhe os dias e carrega em Analisar para projetar pontos por quarto (Q1–Q4), margens/handicaps e totais da Betclic."
                     SportMode.TENNIS -> "Escolhe os dias e carrega em Analisar para modelar serviço (hold %), sets exatos, total de jogos, handicap e tie-breaks ATP/WTA."
+                    SportMode.HOCKEY -> "Escolhe os dias e carrega em Analisar para calcular golos NHL por período (1.º–3.º), Tempo Reg. 1X/X2, Puck Line e Totais Betclic."
+                    SportMode.AMERICAN_FOOTBALL -> "Escolhe os dias e carrega em Analisar para projetar pontos Q1–Q4, intervalo, Spread e Totais Seguros NFL/NCAA na Betclic."
+                    SportMode.BASEBALL -> "Escolhe os dias e carrega em Analisar para modelar runs por inning, F5 (1.ª metade), Run Line ±1.5 e Totais MLB na Betclic."
+                    SportMode.MMA -> "Escolhe os dias e carrega em Analisar para calcular probabilidades de vencedor UFC, Total de Rounds e Combate à Decisão na Betclic."
                     SportMode.FOOTBALL -> stringResource(R.string.empty_slips_desc)
                 },
                 style = MaterialTheme.typography.bodyMedium,
@@ -1422,6 +1577,26 @@ private fun IdleMethodologyCard(sportMode: SportMode) {
                         PipelineBadgeLine("1", "Calendário oficial ATP & WTA em tempo real nos dias escolhidos + rankings oficiais e superfície")
                         PipelineBadgeLine("2", "Modelo Markov exato de hold de serviço: probabilidades de sets (2-0/2-1), total de jogos e tie-break")
                         PipelineBadgeLine("3", "11 mercados Betclic: ML, 1.º Set, Mais/Menos Jogos, Handicap Jogos, Sets Exatos, Kelly 1/4 e Monte Carlo 100.000×")
+                    }
+                    SportMode.HOCKEY -> {
+                        PipelineBadgeLine("1", "Calendário oficial NHL em tempo real + classificações, golos marcados/sofridos e linhas reais")
+                        PipelineBadgeLine("2", "Matriz Poisson 0–10 golos + ajuste ao vivo pelos 3 períodos (20 min) e empate em tempo regulamentar")
+                        PipelineBadgeLine("3", "Mercados Betclic: ML c/ OT, 1X/X2 Tempo Reg., Puck Line ±1.5, Mais/Menos Seguro e Monte Carlo 100.000×")
+                    }
+                    SportMode.AMERICAN_FOOTBALL -> {
+                        PipelineBadgeLine("1", "Calendário oficial NFL & NCAA + registos reais, pontos marcados/sofridos e linhas de Spread/Total")
+                        PipelineBadgeLine("2", "Projeção por quartos Q1–Q4 + trava de precisão ao intervalo + verificador Anti-Armadilha Betclic")
+                        PipelineBadgeLine("3", "Mercados Betclic: Mais Seguro (−1σ), Spread/Handicap, 1.ª Parte, Equipa Total e Monte Carlo 100.000×")
+                    }
+                    SportMode.BASEBALL -> {
+                        PipelineBadgeLine("1", "Calendário oficial MLB em tempo real + médias de runs e linhas oficiais")
+                        PipelineBadgeLine("2", "Distribuição de runs nos 9 innings + divisão F5 (1.ª metade) vs Bullpen (2.ª metade)")
+                        PipelineBadgeLine("3", "Mercados Betclic: ML, Run Line ±1.5, Mais/Menos Runs Seguro, Equipa Total e Monte Carlo 100.000×")
+                    }
+                    SportMode.MMA -> {
+                        PipelineBadgeLine("1", "Cartaz oficial UFC (Main Card & Prelims) em tempo real + registos e probabilidades")
+                        PipelineBadgeLine("2", "Modelo logístico de vencedor + curva de sobrevivência por round (3 ou 5 rounds)")
+                        PipelineBadgeLine("3", "Mercados Betclic: Vencedor ML, Mais/Menos Rounds, Decisão vs Antes do Limite e Monte Carlo 100.000×")
                     }
                     SportMode.FOOTBALL -> {
                         PipelineBadgeLine("1", "Calendário oficial em tempo real nos dias escolhidos + classificações, golos e odds Betclic")
@@ -1669,7 +1844,7 @@ private fun GeneratedSlipCard(
     isFullLeverage: Boolean = false,
     onToggleLeverage: (Boolean) -> Unit = {},
     onSave: () -> Unit,
-    onOpenMatchMatrix: (Int) -> Unit
+    onOpenMatchById: (String) -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -1780,13 +1955,12 @@ private fun GeneratedSlipCard(
             // Individual legs
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 slip.selections.forEach { leg ->
-                    val matchIdx = bundle.matches.indexOfFirst { it.rawMatch.id == leg.matchId }
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(MaterialTheme.shapes.small)
-                            .clickable(enabled = matchIdx >= 0) {
-                                if (matchIdx >= 0) onOpenMatchMatrix(matchIdx)
+                            .clickable {
+                                onOpenMatchById(leg.matchId)
                             },
                         shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)

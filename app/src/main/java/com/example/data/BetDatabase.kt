@@ -15,7 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.quant.BasketballSlip
 import com.example.quant.BetStatus
 import com.example.quant.GeneratedSlip
+import com.example.quant.ProSportSlip
 import com.example.quant.RoiSummary
+import com.example.quant.SportMode
 import com.example.quant.StakeMode
 import com.example.quant.TennisSlip
 import kotlinx.coroutines.flow.Flow
@@ -157,6 +159,14 @@ class BetHistoryRepository(private val dao: BetSlipDao) {
         dao.insertSlips(slips.map { it.toEntity(cycleLabel) })
     }
 
+    suspend fun saveProSportSlip(slip: ProSportSlip, cycleLabel: String): Long {
+        return dao.insertSlip(slip.toEntity(cycleLabel))
+    }
+
+    suspend fun saveProSportSlips(slips: List<ProSportSlip>, cycleLabel: String) {
+        dao.insertSlips(slips.map { it.toEntity(cycleLabel) })
+    }
+
     suspend fun updateOutcome(slip: BetSlipEntity, newStatus: BetStatus) {
         val computedNetProfit = when (newStatus) {
             BetStatus.PENDING -> 0.0
@@ -284,6 +294,46 @@ private fun TennisSlip.toEntity(cycleLabel: String): BetSlipEntity {
     return BetSlipEntity(
         cycleLabel = "🎾 $cycleLabel",
         slipCategory = "TENNIS_${type.code}",
+        title = title,
+        selectionsSummary = summary,
+        combinedOdd = combinedOdd,
+        stake = stake,
+        isFreebet = stakeMode == StakeMode.FREEBET,
+        expectedValue = expectedValue,
+        trueProbability = combinedTrueProb
+    )
+}
+
+private fun ProSportSlip.toEntity(cycleLabel: String): BetSlipEntity {
+    val summary = selections.joinToString("\n") { leg ->
+        val edgeSign = if (leg.edge >= 0) "+" else ""
+        String.format(
+            Locale.US,
+            "%s • %s @ %.2f (Edge %s%.1f%%)",
+            leg.matchLabel,
+            leg.lineLabel,
+            leg.odd,
+            edgeSign,
+            leg.edge * 100.0
+        )
+    }
+    val icon = when (sport) {
+        SportMode.HOCKEY -> "🏒"
+        SportMode.AMERICAN_FOOTBALL -> "🏈"
+        SportMode.BASEBALL -> "⚾"
+        SportMode.MMA -> "🥊"
+        else -> "🏆"
+    }
+    val prefix = when (sport) {
+        SportMode.HOCKEY -> "HOCKEY"
+        SportMode.AMERICAN_FOOTBALL -> "NFL"
+        SportMode.BASEBALL -> "MLB"
+        SportMode.MMA -> "UFC"
+        else -> "PRO"
+    }
+    return BetSlipEntity(
+        cycleLabel = "$icon $cycleLabel",
+        slipCategory = "${prefix}_${type.code}",
         title = title,
         selectionsSummary = summary,
         combinedOdd = combinedOdd,

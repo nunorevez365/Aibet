@@ -28,7 +28,11 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SportsBaseball
 import androidx.compose.material.icons.filled.SportsBasketball
+import androidx.compose.material.icons.filled.SportsFootball
+import androidx.compose.material.icons.filled.SportsHockey
+import androidx.compose.material.icons.filled.SportsMma
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.SportsTennis
 import androidx.compose.material.icons.filled.Timer
@@ -90,27 +94,42 @@ fun SportModeSelectorRow(
     onSelectSport: (SportMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    val entries = SportMode.entries
+    val listState = rememberLazyListState()
+    LaunchedEffect(sportMode) {
+        val idx = entries.indexOf(sportMode).coerceAtLeast(0)
+        listState.animateScrollToItem(idx)
+    }
+
+    LazyRow(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        SportMode.entries.forEach { mode ->
+        itemsIndexed(entries, key = { _, mode -> mode.name }) { _, mode ->
             val selected = sportMode == mode
             val accent = when (mode) {
                 SportMode.FOOTBALL -> MaterialTheme.colorScheme.primary
                 SportMode.BASKETBALL -> MaterialTheme.colorScheme.tertiary
                 SportMode.TENNIS -> MaterialTheme.colorScheme.secondary
+                SportMode.HOCKEY -> MaterialTheme.colorScheme.secondary
+                SportMode.AMERICAN_FOOTBALL -> MaterialTheme.colorScheme.tertiary
+                SportMode.BASEBALL -> MaterialTheme.colorScheme.primary
+                SportMode.MMA -> MaterialTheme.colorScheme.error
             }
             val container = when (mode) {
                 SportMode.FOOTBALL -> MaterialTheme.colorScheme.primaryContainer
                 SportMode.BASKETBALL -> MaterialTheme.colorScheme.tertiaryContainer
                 SportMode.TENNIS -> MaterialTheme.colorScheme.secondaryContainer
+                SportMode.HOCKEY -> MaterialTheme.colorScheme.secondaryContainer
+                SportMode.AMERICAN_FOOTBALL -> MaterialTheme.colorScheme.tertiaryContainer
+                SportMode.BASEBALL -> MaterialTheme.colorScheme.primaryContainer
+                SportMode.MMA -> MaterialTheme.colorScheme.errorContainer
             }
 
             Surface(
                 onClick = { onSelectSport(mode) },
                 modifier = Modifier
-                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("sport_mode_${mode.name.lowercase()}"),
                 shape = MaterialTheme.shapes.medium,
@@ -121,7 +140,7 @@ fun SportModeSelectorRow(
                 )
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
@@ -130,12 +149,16 @@ fun SportModeSelectorRow(
                             SportMode.FOOTBALL -> Icons.Filled.SportsSoccer
                             SportMode.BASKETBALL -> Icons.Filled.SportsBasketball
                             SportMode.TENNIS -> Icons.Filled.SportsTennis
+                            SportMode.HOCKEY -> Icons.Filled.SportsHockey
+                            SportMode.AMERICAN_FOOTBALL -> Icons.Filled.SportsFootball
+                            SportMode.BASEBALL -> Icons.Filled.SportsBaseball
+                            SportMode.MMA -> Icons.Filled.SportsMma
                         },
-                        contentDescription = null,
+                        contentDescription = mode.label,
                         tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = mode.shortLabel,
                         style = MaterialTheme.typography.labelLarge,
@@ -162,7 +185,7 @@ fun BasketballSlipCard(
     isFullLeverage: Boolean = false,
     onToggleLeverage: (Boolean) -> Unit = {},
     onSave: () -> Unit,
-    onOpenMatchMatrix: (Int) -> Unit
+    onOpenMatchById: (String) -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -277,13 +300,12 @@ fun BasketballSlipCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 slip.selections.forEach { leg ->
-                    val matchIdx = bundle.matches.indexOfFirst { it.rawMatch.id == leg.matchId }
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(MaterialTheme.shapes.small)
-                            .clickable(enabled = matchIdx >= 0) {
-                                if (matchIdx >= 0) onOpenMatchMatrix(matchIdx)
+                            .clickable {
+                                onOpenMatchById(leg.matchId)
                             },
                         shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
@@ -526,15 +548,22 @@ fun BasketballMatrixContent(
     }
 
     val matches = successState.bundle.matches
-    val safeIndex = uiState.selectedBasketballMatchIndex.coerceIn(0, matches.lastIndex)
+    val idIndex = uiState.selectedBasketballMatchId?.let { targetId ->
+        matches.indexOfFirst { it.rawMatch.id == targetId }
+    } ?: -1
+    val safeIndex = if (idIndex >= 0) idIndex else uiState.selectedBasketballMatchIndex.coerceIn(0, matches.lastIndex)
     val selectedMatch = matches[safeIndex]
     var showOddsDialog by remember(selectedMatch.rawMatch.id) { mutableStateOf(false) }
     val chipRowState = rememberLazyListState()
+    val matrixListState = rememberLazyListState()
 
     LaunchedEffect(safeIndex, matches.size) {
         if (matches.isNotEmpty()) {
             chipRowState.animateScrollToItem(safeIndex)
         }
+    }
+    LaunchedEffect(selectedMatch.rawMatch.id) {
+        matrixListState.scrollToItem(0)
     }
 
     if (showOddsDialog) {
@@ -552,6 +581,7 @@ fun BasketballMatrixContent(
     }
 
     LazyColumn(
+        state = matrixListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)

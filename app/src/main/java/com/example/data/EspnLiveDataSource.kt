@@ -19,6 +19,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -93,25 +94,83 @@ class EspnLiveDataSource {
 
     private val extendedCatalogBySlug: Map<String, LeagueConfig> = (
         leagueCatalog + listOf(
+            // Portugal & Taças
             LeagueConfig("por.2", "Liga Portugal 2", 1.28, 1500.0),
+            LeagueConfig("por.taca.portugal", "Taça de Portugal", 1.38, 1580.0),
+            // Inglaterra
             LeagueConfig("eng.2", "Championship", 1.36, 1590.0),
+            LeagueConfig("eng.3", "League One", 1.36, 1510.0),
+            LeagueConfig("eng.4", "League Two", 1.34, 1460.0),
+            LeagueConfig("eng.5", "National League", 1.38, 1410.0),
+            LeagueConfig("eng.w.1", "Inglaterra WSL F.", 1.52, 1560.0),
+            // Espanha
             LeagueConfig("esp.2", "LaLiga 2", 1.24, 1540.0),
-            LeagueConfig("ita.2", "Serie B", 1.26, 1530.0),
+            LeagueConfig("esp.w.1", "Espanha Liga F.", 1.50, 1550.0),
+            // Alemanha
             LeagueConfig("ger.2", "2. Bundesliga", 1.50, 1560.0),
+            LeagueConfig("ger.3", "3. Liga", 1.44, 1480.0),
+            LeagueConfig("ger.dfb_pokal", "DFB-Pokal", 1.52, 1640.0),
+            // Itália
+            LeagueConfig("ita.2", "Serie B", 1.26, 1530.0),
+            LeagueConfig("ita.coppa_italia", "Coppa Italia", 1.36, 1650.0),
+            // França
             LeagueConfig("fra.2", "Ligue 2", 1.24, 1520.0),
-            LeagueConfig("tur.1", "Süper Lig", 1.44, 1590.0),
+            LeagueConfig("fra.coupe_de_france", "Coupe de France", 1.40, 1600.0),
+            // Resto da Europa (Betclic.pt)
+            LeagueConfig("ned.2", "Eerste Divisie", 1.56, 1490.0),
             LeagueConfig("bel.1", "Pro League Bélgica", 1.44, 1590.0),
-            LeagueConfig("sco.1", "Premiership Escócia", 1.40, 1550.0),
+            LeagueConfig("tur.1", "Turquia Süper Lig", 1.44, 1590.0),
+            LeagueConfig("sco.1", "Escócia Premiership", 1.40, 1550.0),
+            LeagueConfig("sco.2", "Escócia Championship", 1.34, 1460.0),
+            LeagueConfig("aut.1", "Áustria Bundesliga", 1.46, 1560.0),
+            LeagueConfig("sui.1", "Suíça Super League", 1.46, 1550.0),
+            LeagueConfig("gre.1", "Grécia Super League", 1.32, 1540.0),
+            LeagueConfig("den.1", "Dinamarca Superliga", 1.44, 1550.0),
+            LeagueConfig("nor.1", "Noruega Eliteserien", 1.48, 1530.0),
+            LeagueConfig("swe.1", "Suécia Allsvenskan", 1.42, 1520.0),
+            LeagueConfig("pol.1", "Polónia Ekstraklasa", 1.34, 1510.0),
+            LeagueConfig("cze.1", "Chéquia First League", 1.38, 1530.0),
+            LeagueConfig("rou.1", "Roménia Liga I", 1.28, 1490.0),
+            LeagueConfig("rus.1", "Rússia Premier League", 1.34, 1550.0),
+            LeagueConfig("irl.1", "Irlanda Premier Div.", 1.32, 1450.0),
+            // Ásia & Oceânia (J-League, K-League, A-League, Arábia Saudita, etc.)
+            LeagueConfig("jpn.1", "Japão J1 League", 1.36, 1560.0),
+            LeagueConfig("kor.1", "Coreia K League 1", 1.32, 1540.0),
+            LeagueConfig("aus.1", "Austrália A-League", 1.52, 1510.0),
+            LeagueConfig("aus.w.1", "Austrália A-League F.", 1.50, 1480.0),
+            LeagueConfig("ksa.1", "Arábia Saudita Pro League", 1.48, 1560.0),
+            LeagueConfig("chn.1", "China Super League", 1.40, 1490.0),
+            LeagueConfig("ind.1", "Índia Super League", 1.42, 1440.0),
+            LeagueConfig("tha.1", "Tailândia League 1", 1.40, 1440.0),
+            LeagueConfig("afc.champions", "AFC Champions League", 1.40, 1570.0),
+            // Américas & Competições Internacionais
             LeagueConfig("bra.1", "Brasileirão Série A", 1.30, 1620.0),
-            LeagueConfig("arg.1", "Liga Profesional Argentina", 1.18, 1580.0),
+            LeagueConfig("bra.2", "Brasileirão Série B", 1.18, 1510.0),
+            LeagueConfig("arg.1", "Argentina Liga Profesional", 1.18, 1580.0),
+            LeagueConfig("col.1", "Colômbia Primera A", 1.24, 1530.0),
+            LeagueConfig("chi.1", "Chile Primera División", 1.36, 1510.0),
+            LeagueConfig("uru.1", "Uruguai Primera División", 1.26, 1500.0),
+            LeagueConfig("per.1", "Peru Liga 1", 1.34, 1480.0),
+            LeagueConfig("ecu.1", "Equador LigaPro", 1.32, 1510.0),
+            LeagueConfig("mex.1", "México Liga MX", 1.40, 1570.0),
+            LeagueConfig("mex.2", "México Liga de Expansión", 1.30, 1460.0),
             LeagueConfig("usa.1", "MLS", 1.50, 1560.0),
-            LeagueConfig("ksa.1", "Saudi Pro League", 1.48, 1560.0),
-            LeagueConfig("mex.1", "Liga MX", 1.40, 1570.0),
-            LeagueConfig("conmebol.libertadores", "Copa Libertadores", 1.32, 1630.0)
+            LeagueConfig("usa.nwsl", "EUA NWSL F.", 1.38, 1520.0),
+            LeagueConfig("uefa.wchampions", "UEFA Champions F.", 1.56, 1620.0),
+            LeagueConfig("conmebol.libertadores", "Copa Libertadores", 1.32, 1630.0),
+            LeagueConfig("conmebol.sudamericana", "Copa Sudamericana", 1.26, 1560.0),
+            LeagueConfig("caf.champions", "CAF Champions League", 1.24, 1510.0),
+            LeagueConfig("fifa.friendly", "Amigáveis Internacionais", 1.36, 1620.0)
         )
         ).associateBy { it.slug }
 
+    private val americasLateNightSlugs = setOf(
+        "bra.1", "bra.2", "arg.1", "col.1", "chi.1", "uru.1", "per.1", "ecu.1",
+        "mex.1", "mex.2", "usa.1", "usa.nwsl", "conmebol.libertadores", "conmebol.sudamericana"
+    )
+
     private val standingsCache = ConcurrentHashMap<String, Map<String, TeamSeasonStats>>()
+    private val activeTodayLeagueSlugs = ConcurrentHashMap<String, Set<String>>()
 
     data class EspnFetchPayload(
         val effectiveCycleInfo: TemporalCycleInfo,
@@ -195,10 +254,13 @@ class EspnLiveDataSource {
         }
 
     /**
-     * Ultra-fast global "Todos os Jogos Hoje (Pré & Live)" fetch using ESPN's single-endpoint
-     * `soccer/all/scoreboard?dates=YYYYMMDD` (covers ~90% of Betclic daily football slate in 1 call),
-     * augmented with parallel standings for major leagues and odds/form-calibrated xG for all others.
-     * When `fastLivePulse = true`, reuses cached standings so live score/clock updates complete in ~400ms.
+     * Complete global "Todos os Jogos Hoje (Pré & Live)" fetch:
+     * Queries BOTH ESPN's `soccer/all/scoreboard` AND all 68+ global Betclic-matching leagues
+     * (Portugal 1/2/Taça, Europe 1st/2nd/3rd tiers, Japão J1, Coreia K1, Austrália A-League,
+     * Arábia Saudita, América do Sul, Feminino & Taças) concurrently with high parallelism.
+     *
+     * Records which leagues have games today in `activeTodayLeagueSlugs` so subsequent 15–20s
+     * `fastLivePulse = true` ticks only refresh active leagues + `soccer/all` (~1s total, zero lag).
      */
     suspend fun fetchAllTodayMatches(
         todayCycleInfo: TemporalCycleInfo,
@@ -209,59 +271,152 @@ class EspnLiveDataSource {
             val compactDays = todayCycleInfo.exactDatesIso
                 .mapNotNull { isoToCompactDate(it) }
                 .distinct()
+            val todayWetIso = formatDateToPortugalIso(Date())
+            val includesToday = todayWetIso in allowedDatesWet
+            val lisbonCal = Calendar.getInstance(TimeZone.getTimeZone("Europe/Lisbon"))
+            val lisbonHour = lisbonCal.get(Calendar.HOUR_OF_DAY)
+            val yesterdayCompact = if (includesToday && lisbonHour < 6) {
+                val prev = (lisbonCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
+                SimpleDateFormat("yyyyMMdd", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("Europe/Lisbon")
+                }.format(prev.time)
+            } else {
+                null
+            }
+            val globalQueryDays = buildList {
+                addAll(compactDays)
+                if (yesterdayCompact != null && yesterdayCompact !in this) add(yesterdayCompact)
+            }
+            val cacheBuster = System.currentTimeMillis() / 5_000L
 
             val successHttp = AtomicInteger(0)
             val failedHttp = AtomicInteger(0)
 
-            val uniqueEventsById = LinkedHashMap<String, JSONObject>()
+            val explicitEventsBySlug = ConcurrentHashMap<String, MutableMap<String, JSONObject>>()
+            val seenExplicitEventIds = ConcurrentHashMap.newKeySet<String>()
+            val globalEventsById = LinkedHashMap<String, JSONObject>()
             val observedDates = LinkedHashSet<String>()
-            val leagueNamesBySlug = HashMap<String, String>()
+            val leagueNamesBySlug = ConcurrentHashMap<String, String>()
 
-            // 1. Primary fast call: ESPN global soccer/all/scoreboard (single request per date!)
-            val httpTimeout = if (fastLivePulse) 4_500 else 7_000
-            for (dayCompact in compactDays) {
-                val allUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=$dayCompact"
-                val body = httpGet(allUrl, successHttp, failedHttp, timeoutMs = httpTimeout)
-                if (body != null) {
-                    collectGlobalSoccerEvents(body, uniqueEventsById, observedDates, leagueNamesBySlug)
+            val cachedActiveSlugs = activeTodayLeagueSlugs[todayWetIso]
+            val useFullCatalogSweep = !fastLivePulse || cachedActiveSlugs.isNullOrEmpty()
+            val targetSlugs: List<String> = if (useFullCatalogSweep) {
+                extendedCatalogBySlug.keys.toList()
+            } else {
+                cachedActiveSlugs!!.toList()
+            }
+
+            val httpTimeout = if (fastLivePulse) 3_800 else 4_800
+            val sweepCeilingMs = if (useFullCatalogSweep) 12_500L else 6_500L
+
+            // 1. Run global `soccer/all/scoreboard` AND parallel multi-league sweep concurrently!
+            withTimeoutOrNull(sweepCeilingMs) {
+                coroutineScope {
+                    val globalJob = async {
+                        for (dayCompact in globalQueryDays) {
+                            val allUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=$dayCompact&limit=400&_t=$cacheBuster"
+                            val body = httpGet(allUrl, successHttp, failedHttp, timeoutMs = httpTimeout + 1_200)
+                            if (body != null) {
+                                synchronized(globalEventsById) {
+                                    collectGlobalSoccerEvents(body, globalEventsById, observedDates, leagueNamesBySlug)
+                                }
+                            }
+                        }
+                    }
+
+                    val semaphore = Semaphore(18)
+                    val leagueJobs = targetSlugs.map { slug ->
+                        async {
+                            runCatching {
+                                val leagueDays = buildList {
+                                    addAll(compactDays)
+                                    if (yesterdayCompact != null && slug in americasLateNightSlugs && yesterdayCompact !in this) {
+                                        add(yesterdayCompact)
+                                    }
+                                }
+                                val bucket = LinkedHashMap<String, JSONObject>()
+                                for (dayCompact in leagueDays) {
+                                    val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?dates=$dayCompact&limit=100&_t=$cacheBuster"
+                                    val body = semaphore.withPermit {
+                                        httpGet(url, successHttp, failedHttp, timeoutMs = httpTimeout)
+                                    } ?: continue
+                                    val localDates = HashSet<String>()
+                                    collectScoreboardEvents(body, bucket, localDates)
+                                }
+                                if (bucket.isNotEmpty()) {
+                                    explicitEventsBySlug[slug] = bucket
+                                    seenExplicitEventIds.addAll(bucket.keys)
+                                }
+                            }
+                        }
+                    }
+
+                    globalJob.await()
+                    leagueJobs.awaitAll()
                 }
             }
 
-            // Filter to live ("in") or upcoming ("pre") matching today's Portugal date
-            val matchingGlobal = uniqueEventsById.values.filter { ev ->
-                val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return@filter false
+            // 2. Merge explicit per-league events + any extra events from `soccer/all` not already captured
+            fun isMatchingTodayEvent(ev: JSONObject): Boolean {
+                val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return false
                 val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state", "")
                     .orEmpty().lowercase(Locale.ROOT)
-                if (state == "post") return@filter false
+                if (state == "post") return false
+                if (includesToday && state == "in") return true
                 val utcStr = comp.optString("date", ev.optString("date", ""))
                 val wetIso = extractPortugalIsoDate(utcStr)
-                wetIso != null && wetIso in allowedDatesWet
+                return wetIso != null && wetIso in allowedDatesWet
+            }
+
+            val groupedBySlug = LinkedHashMap<String, MutableList<JSONObject>>()
+            val discoveredActiveSlugs = HashSet<String>()
+
+            // Explicit catalog leagues first (preserves exact Betclic/PT league display names)
+            for ((slug, evMap) in explicitEventsBySlug) {
+                val matching = evMap.values.filter { isMatchingTodayEvent(it) }
+                if (matching.isNotEmpty()) {
+                    groupedBySlug.getOrPut(slug) { mutableListOf() }.addAll(matching)
+                    if (slug in extendedCatalogBySlug) {
+                        discoveredActiveSlugs.add(slug)
+                    }
+                }
+            }
+
+            // Merge any remaining leagues/cups returned by `soccer/all/scoreboard`
+            for ((eventId, ev) in globalEventsById) {
+                if (eventId in seenExplicitEventIds) continue
+                if (!isMatchingTodayEvent(ev)) continue
+                val slug = resolveEventLeagueSlug(ev)
+                groupedBySlug.getOrPut(slug) { mutableListOf() }.add(ev)
+                if (slug in extendedCatalogBySlug) {
+                    discoveredActiveSlugs.add(slug)
+                }
+            }
+
+            // Cache active league slugs for today so live pulses stay lightning fast (~1s)
+            if (includesToday && discoveredActiveSlugs.isNotEmpty()) {
+                val mergedActive = (activeTodayLeagueSlugs[todayWetIso].orEmpty() + discoveredActiveSlugs)
+                activeTodayLeagueSlugs[todayWetIso] = mergedActive
             }
 
             val allDated = mutableListOf<DatedMatch>()
             val sources = mutableListOf<GroundingSource>()
 
-            if (matchingGlobal.isNotEmpty()) {
-                val grouped = LinkedHashMap<String, MutableList<JSONObject>>()
-                for (ev in matchingGlobal) {
-                    val slug = resolveEventLeagueSlug(ev)
-                    grouped.getOrPut(slug) { mutableListOf() }.add(ev)
-                }
-
-                // In fastLivePulse mode, reuse in-memory cached standings (zero extra HTTP latency!).
-                val activeKnownSlugs = grouped.keys.filter { it in extendedCatalogBySlug }.take(12)
+            if (groupedBySlug.isNotEmpty()) {
+                // In fastLivePulse mode, reuse in-memory cached standings (zero extra HTTP latency!)
+                val activeKnownSlugs = groupedBySlug.keys.filter { it in extendedCatalogBySlug }.take(18)
                 val missingStandingsSlugs = if (fastLivePulse) {
                     emptyList()
                 } else {
                     activeKnownSlugs.filter { !standingsCache.containsKey(it) }
                 }
                 if (missingStandingsSlugs.isNotEmpty()) {
-                    withTimeoutOrNull(4_500L) {
+                    withTimeoutOrNull(4_000L) {
                         coroutineScope {
-                            val sem = Semaphore(8)
+                            val sem = Semaphore(10)
                             missingStandingsSlugs.map { slug ->
                                 async {
-                                    val st = sem.withPermit { fetchLeagueStandings(slug, timeoutMs = 4_000) }
+                                    val st = sem.withPermit { fetchLeagueStandings(slug, timeoutMs = 3_500) }
                                     if (st.isNotEmpty()) standingsCache[slug] = st
                                 }
                             }.awaitAll()
@@ -269,7 +424,7 @@ class EspnLiveDataSource {
                     }
                 }
 
-                for ((slug, eventsInLeague) in grouped) {
+                for ((slug, eventsInLeague) in groupedBySlug) {
                     val config = extendedCatalogBySlug[slug] ?: LeagueConfig(
                         slug = slug,
                         displayName = leagueNamesBySlug[slug]
@@ -284,39 +439,25 @@ class EspnLiveDataSource {
                             events = eventsInLeague,
                             league = config,
                             standings = standings,
-                            allowedDatesWet = allowedDatesWet
+                            allowedDatesWet = allowedDatesWet,
+                            includesToday = includesToday
                         )
                     )
                 }
 
                 sources.add(
                     GroundingSource(
-                        title = "ESPN Global • Todos os Jogos de Futebol Hoje",
+                        title = "ESPN Global • ${groupedBySlug.size} Ligas de Futebol Hoje",
                         uri = "https://www.espn.com/soccer/scoreboard"
                     )
                 )
-            }
-
-            // 2. Fallback: only run full catalog sweep on non-pulse loads when global returned < 6 games
-            if (!fastLivePulse && allDated.size < 6) {
-                val fallbackOutcomes = withTimeoutOrNull(7_000L) {
-                    fetchAcrossLeagues(
-                        leagues = leagueCatalog,
-                        compactDays = compactDays,
-                        allowedDatesWet = allowedDatesWet,
-                        successHttp = successHttp,
-                        failedHttp = failedHttp
-                    )
-                }.orEmpty()
-                allDated.addAll(fallbackOutcomes.flatMap { it.matches })
-                sources.addAll(fallbackOutcomes.mapNotNull { it.source })
             }
 
             val sortedMatches = allDated
                 .sortedWith(compareByDescending<DatedMatch> { it.isLive }.thenBy { it.kickoffMillis })
                 .map { it.match }
                 .distinctBy { "${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
-                .take(120)
+                .take(350)
 
             val diag = if (sortedMatches.isEmpty() && successHttp.get() == 0 && failedHttp.get() > 0) {
                 "Sem ligação aos servidores oficiais de Futebol. Verifica a internet."
@@ -552,7 +693,8 @@ class EspnLiveDataSource {
         events: List<JSONObject>,
         league: LeagueConfig,
         standings: Map<String, TeamSeasonStats>,
-        allowedDatesWet: Set<String>
+        allowedDatesWet: Set<String>,
+        includesToday: Boolean = false
     ): List<DatedMatch> {
         val results = mutableListOf<DatedMatch>()
         val leagueAvgGf = standings.values
@@ -578,8 +720,9 @@ class EspnLiveDataSource {
             val utcStr = comp.optString("date", event.optString("date", ""))
             val parsedDate = parseUtcDate(utcStr) ?: return@forEachIndexed
             val wetIsoDate = formatDateToPortugalIso(parsedDate)
-            // STRICT filter: discard any fixture not falling on the user's selected WET/WEST dates!
-            if (wetIsoDate !in allowedDatesWet) return@forEachIndexed
+            // Keep any currently live game when viewing Today (handles post-midnight Americas kickoffs),
+            // otherwise strictly keep fixtures matching the selected Portugal WET/WEST dates.
+            if (!(includesToday && statusState == "in") && wetIsoDate !in allowedDatesWet) return@forEachIndexed
 
             val competitors = comp.optJSONArray("competitors") ?: return@forEachIndexed
             var homeObj: JSONObject? = null

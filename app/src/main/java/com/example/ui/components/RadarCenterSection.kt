@@ -21,7 +21,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.SportsBaseball
 import androidx.compose.material.icons.filled.SportsBasketball
+import androidx.compose.material.icons.filled.SportsFootball
+import androidx.compose.material.icons.filled.SportsHockey
+import androidx.compose.material.icons.filled.SportsMma
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.SportsTennis
 import androidx.compose.material.icons.outlined.NotificationsNone
@@ -289,13 +293,13 @@ fun MultiSportRadarStrip(
                     )
                     Column {
                         Text(
-                            text = "Radar Live & Pré-Live (3 Desportos)",
+                            text = "Radar Live & Pré-Live (7 Desportos)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Futebol • Basquetebol • Ténis • Toca no sino para notificação imediata",
+                            text = "Futebol • Basquet • Ténis • NHL • NFL • MLB • UFC",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -381,14 +385,19 @@ private fun RadarSignalCard(
 ) {
     val accent = when {
         signal.isLive -> MaterialTheme.colorScheme.error
-        signal.sport == SportMode.FOOTBALL -> MaterialTheme.colorScheme.primary
-        signal.sport == SportMode.BASKETBALL -> MaterialTheme.colorScheme.tertiary
+        signal.sport == SportMode.FOOTBALL || signal.sport == SportMode.BASEBALL -> MaterialTheme.colorScheme.primary
+        signal.sport == SportMode.BASKETBALL || signal.sport == SportMode.AMERICAN_FOOTBALL -> MaterialTheme.colorScheme.tertiary
+        signal.sport == SportMode.MMA -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.secondary
     }
     val sportIcon = when (signal.sport) {
         SportMode.FOOTBALL -> Icons.Filled.SportsSoccer
         SportMode.BASKETBALL -> Icons.Filled.SportsBasketball
         SportMode.TENNIS -> Icons.Filled.SportsTennis
+        SportMode.HOCKEY -> Icons.Filled.SportsHockey
+        SportMode.AMERICAN_FOOTBALL -> Icons.Filled.SportsFootball
+        SportMode.BASEBALL -> Icons.Filled.SportsBaseball
+        SportMode.MMA -> Icons.Filled.SportsMma
     }
 
     Surface(

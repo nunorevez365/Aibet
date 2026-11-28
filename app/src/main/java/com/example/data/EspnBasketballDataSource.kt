@@ -72,7 +72,9 @@ class EspnBasketballDataSource {
 
     private val secondaryLeagues = listOf(
         BasketLeagueConfig("mens-college-basketball", "NCAA Div. I", 74.8, 3.2, isNbaFormat = false, regulationPeriods = 2, periodMinutes = 20, extraQueryParams = "groups=50&limit=400"),
-        BasketLeagueConfig("womens-college-basketball", "NCAA F. Div. I", 67.5, 3.0, isNbaFormat = false, regulationPeriods = 4, periodMinutes = 10, extraQueryParams = "groups=50&limit=400")
+        BasketLeagueConfig("womens-college-basketball", "NCAA F. Div. I", 67.5, 3.0, isNbaFormat = false, regulationPeriods = 4, periodMinutes = 10, extraQueryParams = "groups=50&limit=400"),
+        BasketLeagueConfig("nba-development", "NBA G League", 112.0, 2.6, isNbaFormat = true, regulationPeriods = 4, periodMinutes = 12, extraQueryParams = "limit=100"),
+        BasketLeagueConfig("nbl", "Austrália NBL", 88.5, 2.8, isNbaFormat = false, regulationPeriods = 4, periodMinutes = 10, extraQueryParams = "limit=100")
     )
 
     private val standingsCache = ConcurrentHashMap<String, Map<String, BasketTeamStats>>()

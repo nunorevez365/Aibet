@@ -73,6 +73,9 @@ import com.example.quant.BasketballMatchAnalysis
 import com.example.quant.MarketSentimentInfo
 import com.example.quant.MarketType
 import com.example.quant.MatchQuantAnalysis
+import com.example.quant.ProSportMarketType
+import com.example.quant.ProSportMatchAnalysis
+import com.example.quant.ProSportQuantEngine
 import com.example.quant.ProTipsterEngine
 import com.example.quant.SentimentLevel
 import com.example.quant.SportMode
@@ -83,6 +86,7 @@ import com.example.ui.AllTodaySlateState
 import com.example.ui.AnalysisUiState
 import com.example.ui.BasketballUiState
 import com.example.ui.BetUiState
+import com.example.ui.ProSportUiState
 import com.example.ui.QuantFormatters
 import com.example.ui.TennisUiState
 import com.example.ui.theme.MonoFontFamily
@@ -95,7 +99,11 @@ private enum class HourlySportFilter(val label: String, val tag: String) {
     ALL("Todos", "hourly_filter_all"),
     FOOTBALL("Futebol", "hourly_filter_football"),
     BASKETBALL("Basquet", "hourly_filter_basketball"),
-    TENNIS("Ténis", "hourly_filter_tennis")
+    TENNIS("Ténis", "hourly_filter_tennis"),
+    HOCKEY("Hóquei", "hourly_filter_hockey"),
+    AMERICAN_FOOTBALL("NFL", "hourly_filter_nfl"),
+    BASEBALL("Basebol", "hourly_filter_baseball"),
+    MMA("UFC", "hourly_filter_mma")
 }
 
 private enum class HourlyStatusFilter(val label: String, val tag: String) {
@@ -201,6 +209,25 @@ private sealed interface HourlyMatchEntry {
             val chosen = if (ml != null && ml.trueProbability >= 0.68) ml else (winSet ?: ml)
             chosen?.let { BestSafePick(it.lineLabel, it.trueProbability, it.odd) }
         }
+    }
+
+    data class ProSport(
+        val analysis: ProSportMatchAnalysis,
+        override val kickoffMillis: Long
+    ) : HourlyMatchEntry {
+        override val uniqueKey: String = "p_${analysis.rawMatch.sport.name}_${analysis.rawMatch.id}"
+        override val rawId: String = analysis.rawMatch.id
+        override val sport: SportMode = analysis.rawMatch.sport
+        override val kickoffLabel: String = analysis.rawMatch.dataHoraWet
+        override val isLive: Boolean = analysis.rawMatch.isLive
+        override val liveScoreText: String = analysis.rawMatch.liveScoreText
+        override val searchText: String =
+            "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao} ${analysis.rawMatch.sport.label}".lowercase(Locale.ROOT)
+        override val bestPick: BestSafePick? = (
+            analysis.bestSafeMarket
+                ?: analysis.bestValueMarket
+                ?: analysis.markets.maxByOrNull { it.trueProbability }
+            )?.let { BestSafePick(it.lineLabel, it.trueProbability, it.odd) }
     }
 }
 
@@ -376,9 +403,26 @@ fun HourlyScheduleTab(
         tennisBundle?.matches?.forEach { map.putIfAbsent(it.rawMatch.id, it) }
         map.values.toList()
     }
+    val mergedProSports = remember(slate.proSportMatches, uiState.proSportStates) {
+        val map = LinkedHashMap<String, ProSportMatchAnalysis>()
+        slate.proSportMatches.forEach { m ->
+            map["${m.rawMatch.sport.name}:${m.rawMatch.id}"] = m
+        }
+        uiState.proSportStates.values.forEach { st ->
+            (st as? ProSportUiState.Success)?.bundle?.matches?.forEach { m ->
+                map.putIfAbsent("${m.rawMatch.sport.name}:${m.rawMatch.id}", m)
+            }
+        }
+        map.values.toList()
+    }
+    val proSportCounts = remember(mergedProSports) {
+        mergedProSports.groupingBy { it.rawMatch.sport }.eachCount()
+    }
 
-    val allCombinedEntries = remember(mergedFootball, mergedBasket, mergedTennis) {
-        val list = ArrayList<HourlyMatchEntry>(mergedFootball.size + mergedBasket.size + mergedTennis.size)
+    val allCombinedEntries = remember(mergedFootball, mergedBasket, mergedTennis, mergedProSports) {
+        val list = ArrayList<HourlyMatchEntry>(
+            mergedFootball.size + mergedBasket.size + mergedTennis.size + mergedProSports.size
+        )
         mergedFootball.forEach { m ->
             list.add(HourlyMatchEntry.Football(m, resolveSortMillis(m.rawMatch.kickoffMillis, m.rawMatch.dataHoraWet)))
         }
@@ -387,6 +431,9 @@ fun HourlyScheduleTab(
         }
         mergedTennis.forEach { m ->
             list.add(HourlyMatchEntry.Tennis(m, resolveSortMillis(m.rawMatch.kickoffMillis, m.rawMatch.dataHoraWet)))
+        }
+        mergedProSports.forEach { m ->
+            list.add(HourlyMatchEntry.ProSport(m, resolveSortMillis(m.rawMatch.kickoffMillis, m.rawMatch.dataHoraWet)))
         }
         list.sortedWith(compareByDescending<HourlyMatchEntry> { it.isLive }.thenBy { it.kickoffMillis })
     }
@@ -401,6 +448,10 @@ fun HourlyScheduleTab(
                 HourlySportFilter.FOOTBALL -> entry.sport == SportMode.FOOTBALL
                 HourlySportFilter.BASKETBALL -> entry.sport == SportMode.BASKETBALL
                 HourlySportFilter.TENNIS -> entry.sport == SportMode.TENNIS
+                HourlySportFilter.HOCKEY -> entry.sport == SportMode.HOCKEY
+                HourlySportFilter.AMERICAN_FOOTBALL -> entry.sport == SportMode.AMERICAN_FOOTBALL
+                HourlySportFilter.BASEBALL -> entry.sport == SportMode.BASEBALL
+                HourlySportFilter.MMA -> entry.sport == SportMode.MMA
             }
             if (!sportOk) return@filter false
 
@@ -555,6 +606,10 @@ fun HourlyScheduleTab(
                         HourlySportFilter.FOOTBALL -> mergedFootball.size
                         HourlySportFilter.BASKETBALL -> mergedBasket.size
                         HourlySportFilter.TENNIS -> mergedTennis.size
+                        HourlySportFilter.HOCKEY -> proSportCounts[SportMode.HOCKEY] ?: 0
+                        HourlySportFilter.AMERICAN_FOOTBALL -> proSportCounts[SportMode.AMERICAN_FOOTBALL] ?: 0
+                        HourlySportFilter.BASEBALL -> proSportCounts[SportMode.BASEBALL] ?: 0
+                        HourlySportFilter.MMA -> proSportCounts[SportMode.MMA] ?: 0
                     }
                     FilterChip(
                         selected = selectedSport == filter,
@@ -968,7 +1023,7 @@ private fun AllTodayHeaderCard(
             }
 
             Text(
-                text = "Motor instantâneo sem travar: cálculos de alta probabilidade (1X/X2, Res. Exatos, Basquet Mais Pontos −σ, Ténis Markov) + sentimento de mercado. Toca em qualquer jogo para ajustar odds Pré ou Live.",
+                text = "Motor instantâneo 7 Desportos Betclic (Futebol, Basquet, Ténis, NHL, NFL/NCAA, MLB e UFC): alta probabilidade, Live por períodos e sentimento de mercado. Toca em qualquer jogo para abrir a Matriz certa.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -996,6 +1051,7 @@ private fun AllTodayHeaderCard(
                         if (slate.isLoadingFootball) add("Futebol")
                         if (slate.isLoadingBasketball) add("Basquet")
                         if (slate.isLoadingTennis) add("Ténis")
+                        if (slate.isLoadingExtraSports) add("NHL/NFL/MLB/UFC")
                     }.joinToString(", ")
                     Text(
                         text = "A carregar: ${active.ifBlank { "Todos" }}…",
@@ -1087,9 +1143,9 @@ private fun HourlyEmptyCard(
             )
             Text(
                 text = errorMessage ?: if (hasAnyLoaded) {
-                    "Limpa a pesquisa ou muda o filtro de estado (Ao Vivo / Pré-Jogo / Alta Prob.) para ver todos os jogos disponíveis."
+                    "Limpa a pesquisa ou muda o filtro de desporto/estado (Ao Vivo / Pré-Jogo / Alta Prob.) para ver todos os jogos disponíveis."
                 } else {
-                    "Toca abaixo para carregar todas as ligas de Futebol, NBA/NCAA e ATP/WTA de hoje em segundos, sem travar."
+                    "Toca abaixo para carregar todas as ligas de Futebol, Basquet, Ténis, NHL, NFL/NCAA, MLB e UFC de hoje em segundos."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1113,6 +1169,10 @@ private fun HourlyEmptyCard(
                             HourlySportFilter.FOOTBALL -> onLoadSport(SportMode.FOOTBALL)
                             HourlySportFilter.BASKETBALL -> onLoadSport(SportMode.BASKETBALL)
                             HourlySportFilter.TENNIS -> onLoadSport(SportMode.TENNIS)
+                            HourlySportFilter.HOCKEY -> onLoadSport(SportMode.HOCKEY)
+                            HourlySportFilter.AMERICAN_FOOTBALL -> onLoadSport(SportMode.AMERICAN_FOOTBALL)
+                            HourlySportFilter.BASEBALL -> onLoadSport(SportMode.BASEBALL)
+                            HourlySportFilter.MMA -> onLoadSport(SportMode.MMA)
                         }
                     },
                     enabled = !isLoading,
@@ -1140,6 +1200,7 @@ private fun entryDisplayLabel(entry: HourlyMatchEntry): String = when (entry) {
     is HourlyMatchEntry.Football -> "${entry.analysis.rawMatch.equipaCasa} vs ${entry.analysis.rawMatch.equipaFora}"
     is HourlyMatchEntry.Basketball -> "${entry.analysis.rawMatch.equipaCasa} vs ${entry.analysis.rawMatch.equipaFora}"
     is HourlyMatchEntry.Tennis -> "${TennisQuantEngine.shortSurname(entry.analysis.rawMatch.jogador1)} vs ${TennisQuantEngine.shortSurname(entry.analysis.rawMatch.jogador2)}"
+    is HourlyMatchEntry.ProSport -> "${entry.analysis.rawMatch.equipaCasa} vs ${entry.analysis.rawMatch.equipaFora}"
 }
 
 @Composable
@@ -1149,16 +1210,8 @@ private fun HourlyMatchAnalysisCard(
     onToggleWatch: () -> Unit,
     onClick: () -> Unit
 ) {
-    val accent = when (entry.sport) {
-        SportMode.FOOTBALL -> MaterialTheme.colorScheme.primary
-        SportMode.BASKETBALL -> MaterialTheme.colorScheme.tertiary
-        SportMode.TENNIS -> MaterialTheme.colorScheme.secondary
-    }
-    val sportIcon = when (entry.sport) {
-        SportMode.FOOTBALL -> Icons.Filled.SportsSoccer
-        SportMode.BASKETBALL -> Icons.Filled.SportsBasketball
-        SportMode.TENNIS -> Icons.Filled.SportsTennis
-    }
+    val accent = proSportAccentColor(entry.sport)
+    val sportIcon = proSportIcon(entry.sport)
 
     Card(
         modifier = Modifier
@@ -1181,11 +1234,13 @@ private fun HourlyMatchAnalysisCard(
                 is HourlyMatchEntry.Football -> entry.analysis.rawMatch.competicao
                 is HourlyMatchEntry.Basketball -> entry.analysis.rawMatch.competicao
                 is HourlyMatchEntry.Tennis -> "${entry.analysis.rawMatch.circuito} • ${entry.analysis.rawMatch.torneio}"
+                is HourlyMatchEntry.ProSport -> entry.analysis.rawMatch.competicao
             }
             val sentiment = when (entry) {
                 is HourlyMatchEntry.Football -> entry.analysis.sentiment
                 is HourlyMatchEntry.Basketball -> entry.analysis.sentiment
                 is HourlyMatchEntry.Tennis -> entry.analysis.sentiment
+                is HourlyMatchEntry.ProSport -> entry.analysis.sentiment
             }
 
             // Top row: Live/Pre pill + League + Sentiment score
@@ -1331,6 +1386,26 @@ private fun HourlyMatchAnalysisCard(
                         }
                         insight to extraChip
                     }
+                    is HourlyMatchEntry.ProSport -> {
+                        val live = ProSportQuantEngine.computeLiveTelemetry(entry.analysis)
+                        val insight = ProSportQuantEngine.evaluateProSportTipster(entry.analysis, live)
+                        val unit = when (entry.sport) {
+                            SportMode.HOCKEY -> "golos"
+                            SportMode.AMERICAN_FOOTBALL -> "pts"
+                            SportMode.BASEBALL -> "runs"
+                            SportMode.MMA -> "Rds"
+                            else -> "pts"
+                        }
+                        val extraChip = when {
+                            entry.sport == SportMode.MMA -> {
+                                val fav = maxOf(entry.analysis.probHomeMl, entry.analysis.probAwayMl)
+                                if (live.isLive) "Live ${live.periodLabel}" else "Fav: ${QuantFormatters.percent(fav)} • ${entry.analysis.rawMatch.regulationPeriods} Rds"
+                            }
+                            live.isLive -> String.format(Locale.US, "Live Proj: %.1f %s", live.liveProjectedTotal, unit)
+                            else -> String.format(Locale.US, "Proj: %.1f %s", entry.analysis.projectedTotal, unit)
+                        }
+                        insight to extraChip
+                    }
                 }
             }
 
@@ -1346,6 +1421,7 @@ private fun HourlyMatchAnalysisCard(
                 is HourlyMatchEntry.Football -> FootballHourlyBody(entry.analysis)
                 is HourlyMatchEntry.Basketball -> BasketballHourlyBody(entry.analysis)
                 is HourlyMatchEntry.Tennis -> TennisHourlyBody(entry.analysis)
+                is HourlyMatchEntry.ProSport -> ProSportHourlyBody(entry.analysis)
             }
 
             // Compact Market Sentiment + action hint
@@ -1570,6 +1646,93 @@ private fun TennisHourlyBody(match: TennisMatchAnalysis) {
                 color = MaterialTheme.colorScheme.secondary
             )
         }
+    }
+}
+
+@Composable
+private fun ProSportHourlyBody(match: ProSportMatchAnalysis) {
+    val raw = match.rawMatch
+    val accent = proSportAccentColor(raw.sport)
+    val unitLabel = when (raw.sport) {
+        SportMode.HOCKEY -> "golos"
+        SportMode.AMERICAN_FOOTBALL -> "pts"
+        SportMode.BASEBALL -> "runs"
+        SportMode.MMA -> "rounds"
+        else -> "pts"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = if (raw.sport == SportMode.MMA) {
+                "${raw.equipaCasa}  vs  ${raw.equipaFora}"
+            } else {
+                "Casa: ${raw.equipaCasa}  vs  Fora: ${raw.equipaFora}"
+            },
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        val primaryMarket = match.bestSafeMarket
+            ?: match.markets.maxByOrNull { it.trueProbability }
+        val secondaryMarket = match.bestValueMarket
+            ?.takeIf { it.market != primaryMarket?.market }
+            ?: match.markets
+                .filter { it.market != primaryMarket?.market }
+                .maxByOrNull { it.trueProbability }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (primaryMarket != null) {
+                HourlyMetricBox(
+                    label = "Segurança Quant",
+                    value = "${primaryMarket.lineLabel} • ${QuantFormatters.percent(primaryMarket.trueProbability)}",
+                    accent = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (secondaryMarket != null) {
+                HourlyMetricBox(
+                    label = "Alternativa / Valor",
+                    value = "${secondaryMarket.lineLabel} • @${QuantFormatters.odd(secondaryMarket.odd)}",
+                    accent = accent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        val summaryLine = if (raw.sport == SportMode.MMA) {
+            String.format(
+                Locale.US,
+                "Vitória: %.0f%% vs %.0f%% • %d Rounds • Linha: %.1f %s",
+                match.probHomeMl * 100.0,
+                match.probAwayMl * 100.0,
+                raw.regulationPeriods,
+                raw.totalLine,
+                unitLabel
+            )
+        } else {
+            String.format(
+                Locale.US,
+                "Projeção: %.1f–%.1f (Total %.1f %s, σ=%.1f) • Linha: %.1f • Casa %.0f%%",
+                match.projectedHome,
+                match.projectedAway,
+                match.projectedTotal,
+                unitLabel,
+                match.totalStdDev,
+                raw.totalLine,
+                match.probHomeMl * 100.0
+            )
+        }
+        Text(
+            text = summaryLine,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = MonoFontFamily,
+            color = accent
+        )
     }
 }
 

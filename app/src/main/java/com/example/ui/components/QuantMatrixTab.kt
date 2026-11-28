@@ -79,10 +79,12 @@ fun QuantMatrixTab(
     onSelectMatch: (Int) -> Unit,
     onSelectBasketballMatch: (Int) -> Unit,
     onSelectTennisMatch: (Int) -> Unit,
+    onSelectProSportMatch: (SportMode, Int) -> Unit = { _, _ -> },
     onToggleFullMatrix: () -> Unit,
     onUpdateMatchOdds: (String, Double, Double, Double, Double, Double, Double) -> Unit,
     onUpdateBasketballOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
     onUpdateTennisOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
+    onUpdateProSportOdds: (SportMode, String, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     onCalibrateMatchAi: (SportMode, String) -> Unit = { _, _ -> },
     onToggleLiveAutoRefresh: () -> Unit = {},
     onPulseLiveNow: () -> Unit = {},
@@ -117,6 +119,21 @@ fun QuantMatrixTab(
         )
         return
     }
+    if (uiState.sportMode.isExtraProSport) {
+        ProSportMatrixContent(
+            uiState = uiState,
+            sport = uiState.sportMode,
+            onSelectSport = onSelectSport,
+            onSelectMatch = onSelectProSportMatch,
+            onUpdateLinesAndOdds = onUpdateProSportOdds,
+            onCalibrateMatchAi = onCalibrateMatchAi,
+            onToggleLiveAutoRefresh = onToggleLiveAutoRefresh,
+            onPulseLiveNow = onPulseLiveNow,
+            onToggleWatchMatch = onToggleWatchMatch,
+            onNavigateToAnalyze = onNavigateToAnalyze
+        )
+        return
+    }
 
     val successState = uiState.analysisState as? AnalysisUiState.Success
     if (successState == null || successState.bundle.matches.isEmpty()) {
@@ -136,15 +153,22 @@ fun QuantMatrixTab(
     }
 
     val matches = successState.bundle.matches
-    val safeIndex = uiState.selectedMatchIndex.coerceIn(0, matches.lastIndex)
+    val idIndex = uiState.selectedMatchId?.let { targetId ->
+        matches.indexOfFirst { it.rawMatch.id == targetId }
+    } ?: -1
+    val safeIndex = if (idIndex >= 0) idIndex else uiState.selectedMatchIndex.coerceIn(0, matches.lastIndex)
     val selectedMatch = matches[safeIndex]
     var showOddsDialog by remember(selectedMatch.rawMatch.id) { mutableStateOf(false) }
     val chipRowState = rememberLazyListState()
+    val matrixListState = rememberLazyListState()
 
     LaunchedEffect(safeIndex, matches.size) {
         if (matches.isNotEmpty()) {
             chipRowState.animateScrollToItem(safeIndex)
         }
+    }
+    LaunchedEffect(selectedMatch.rawMatch.id) {
+        matrixListState.scrollToItem(0)
     }
 
     if (showOddsDialog) {
@@ -159,6 +183,7 @@ fun QuantMatrixTab(
     }
 
     LazyColumn(
+        state = matrixListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)

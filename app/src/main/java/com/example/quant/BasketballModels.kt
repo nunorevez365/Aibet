@@ -3,7 +3,14 @@ package com.example.quant
 enum class SportMode(val label: String, val shortLabel: String) {
     FOOTBALL("Futebol", "Futebol"),
     BASKETBALL("Basquetebol", "Basquet"),
-    TENNIS("Ténis", "Ténis")
+    TENNIS("Ténis", "Ténis"),
+    HOCKEY("Hóquei NHL", "Hóquei"),
+    AMERICAN_FOOTBALL("NFL / NCAA", "NFL"),
+    BASEBALL("Basebol MLB", "Basebol"),
+    MMA("UFC / MMA", "UFC");
+
+    val isExtraProSport: Boolean
+        get() = this == HOCKEY || this == AMERICAN_FOOTBALL || this == BASEBALL || this == MMA
 }
 
 enum class BasketballMarketType(val code: String, val displayName: String) {
