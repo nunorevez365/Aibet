@@ -7,23 +7,25 @@ import com.example.quant.SportMode
 import com.example.quant.TemporalCycleInfo
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "ProSportsRepository"
+private const val MODEL_NAME = "gemini-3.5-flash-lite"
 
 class ProSportsRepository(
     private val espnSource: EspnProSportsDataSource = EspnProSportsDataSource()
 ) {
-    private val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-        modelName = "gemini-2.5-flash",
-        generationConfig = generationConfig {
-            temperature = 0.1f
-            responseMimeType = "application/json"
-        }
-    )
+    private val model by lazy {
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.2f
+                responseMimeType = "application/json"
+            }
+        )
+    }
 
     suspend fun fetchSportMatches(
         sport: SportMode,

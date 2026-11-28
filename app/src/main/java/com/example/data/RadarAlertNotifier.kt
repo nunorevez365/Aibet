@@ -31,17 +31,21 @@ class RadarAlertNotifier(private val context: Context) {
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Radar Live & Pré-Live",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Alertas imediatos de oportunidades Live e Pré-Live em Futebol, Basquetebol e Ténis."
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 220, 120, 260)
+            runCatching {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Radar Live & Pré-Live",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alertas imediatos de oportunidades Live e Pré-Live nos 7 desportos Betclic."
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 220, 120, 260)
+                }
+                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.createNotificationChannel(channel)
+            }.onFailure {
+                Log.w(TAG, "Failed to create radar notification channel: ${it.message}")
             }
-            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            nm?.createNotificationChannel(channel)
         }
     }
 

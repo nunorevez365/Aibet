@@ -124,6 +124,7 @@ abstract class BetDatabase : RoomDatabase() {
                     "betquant_ai.db"
                 )
                     .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }

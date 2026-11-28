@@ -218,80 +218,100 @@ class BetViewModel(
     private fun restorePersistedState() {
         val store = cacheStore ?: return
         viewModelScope.launch {
-            val validIsoSet = _uiState.value.selectableDays.map { it.isoDate }.toSet()
-            val savedSettings = withContext(Dispatchers.IO) {
-                store.loadSettings(validIsoSet)
-            }
-            if (savedSettings != null) {
-                val restoredCycle = QuantEngine.buildCycleInfoForDates(savedSettings.selectedDatesIso)
-                _uiState.update {
-                    it.copy(
-                        sportMode = savedSettings.sportMode,
-                        stakeMode = savedSettings.stakeMode,
-                        budgetAmount = savedSettings.budgetAmount,
-                        budgetInput = String.format(java.util.Locale.US, "%.2f", savedSettings.budgetAmount),
-                        useFullLeverageSlip3 = savedSettings.useFullLeverageSlip3,
-                        activePreset = savedSettings.activePreset,
-                        selectedDatesIso = savedSettings.selectedDatesIso,
-                        cycleInfo = restoredCycle
-                    )
+            try {
+                val validIsoSet = _uiState.value.selectableDays.map { it.isoDate }.toSet()
+                val savedSettings = withContext(Dispatchers.IO) {
+                    runCatching { store.loadSettings(validIsoSet) }.getOrNull()
                 }
-            }
+                if (savedSettings != null) {
+                    val restoredCycle = QuantEngine.buildCycleInfoForDates(savedSettings.selectedDatesIso)
+                    _uiState.update {
+                        it.copy(
+                            sportMode = savedSettings.sportMode,
+                            stakeMode = savedSettings.stakeMode,
+                            budgetAmount = savedSettings.budgetAmount,
+                            budgetInput = String.format(java.util.Locale.US, "%.2f", savedSettings.budgetAmount),
+                            useFullLeverageSlip3 = savedSettings.useFullLeverageSlip3,
+                            activePreset = savedSettings.activePreset,
+                            selectedDatesIso = savedSettings.selectedDatesIso,
+                            cycleInfo = restoredCycle
+                        )
+                    }
+                }
 
-            val cachedFootball = withContext(Dispatchers.IO) {
-                runCatching { store.loadLatestAnalysis() }.getOrNull()
-            }
-            if (cachedFootball != null && cachedFootball.matches.size >= 2) {
-                lastFetchResult = cachedFootball
-                val snapshot = _uiState.value
-                val restoredBundle = withContext(Dispatchers.Default) {
-                    QuantEngine.buildAnalysisBundle(
-                        fetchResult = cachedFootball,
-                        stakeMode = snapshot.stakeMode,
-                        totalBudget = snapshot.budgetAmount
-                    )
+                val cachedFootball = withContext(Dispatchers.IO) {
+                    runCatching { store.loadLatestAnalysis() }.getOrNull()
                 }
-                _uiState.update { it.copy(analysisState = AnalysisUiState.Success(restoredBundle)) }
-            }
+                if (cachedFootball != null && cachedFootball.matches.size >= 2) {
+                    val snapshot = _uiState.value
+                    val restoredBundle = withContext(Dispatchers.Default) {
+                        runCatching {
+                            QuantEngine.buildAnalysisBundle(
+                                fetchResult = cachedFootball,
+                                stakeMode = snapshot.stakeMode,
+                                totalBudget = snapshot.budgetAmount
+                            )
+                        }.getOrNull()
+                    }
+                    if (restoredBundle != null) {
+                        lastFetchResult = cachedFootball
+                        _uiState.update { it.copy(analysisState = AnalysisUiState.Success(restoredBundle)) }
+                    }
+                }
 
-            val cachedBasket = withContext(Dispatchers.IO) {
-                runCatching { store.loadLatestBasketballAnalysis() }.getOrNull()
-            }
-            if (cachedBasket != null && cachedBasket.matches.size >= 2) {
-                lastBasketballFetchResult = cachedBasket
-                val snapshot = _uiState.value
-                val restoredBasket = withContext(Dispatchers.Default) {
-                    BasketballQuantEngine.buildAnalysisBundle(
-                        fetchResult = cachedBasket,
-                        stakeMode = snapshot.stakeMode,
-                        totalBudget = snapshot.budgetAmount
-                    )
+                val cachedBasket = withContext(Dispatchers.IO) {
+                    runCatching { store.loadLatestBasketballAnalysis() }.getOrNull()
                 }
-                _uiState.update { it.copy(basketballState = BasketballUiState.Success(restoredBasket)) }
-            }
+                if (cachedBasket != null && cachedBasket.matches.size >= 2) {
+                    val snapshot = _uiState.value
+                    val restoredBasket = withContext(Dispatchers.Default) {
+                        runCatching {
+                            BasketballQuantEngine.buildAnalysisBundle(
+                                fetchResult = cachedBasket,
+                                stakeMode = snapshot.stakeMode,
+                                totalBudget = snapshot.budgetAmount
+                            )
+                        }.getOrNull()
+                    }
+                    if (restoredBasket != null) {
+                        lastBasketballFetchResult = cachedBasket
+                        _uiState.update { it.copy(basketballState = BasketballUiState.Success(restoredBasket)) }
+                    }
+                }
 
-            val cachedTennis = withContext(Dispatchers.IO) {
-                runCatching { store.loadLatestTennisAnalysis() }.getOrNull()
-            }
-            if (cachedTennis != null && cachedTennis.matches.size >= 2) {
-                lastTennisFetchResult = cachedTennis
-                val snapshot = _uiState.value
-                val restoredTennis = withContext(Dispatchers.Default) {
-                    TennisQuantEngine.buildAnalysisBundle(
-                        fetchResult = cachedTennis,
-                        stakeMode = snapshot.stakeMode,
-                        totalBudget = snapshot.budgetAmount
-                    )
+                val cachedTennis = withContext(Dispatchers.IO) {
+                    runCatching { store.loadLatestTennisAnalysis() }.getOrNull()
                 }
-                _uiState.update { it.copy(tennisState = TennisUiState.Success(restoredTennis)) }
+                if (cachedTennis != null && cachedTennis.matches.size >= 2) {
+                    val snapshot = _uiState.value
+                    val restoredTennis = withContext(Dispatchers.Default) {
+                        runCatching {
+                            TennisQuantEngine.buildAnalysisBundle(
+                                fetchResult = cachedTennis,
+                                stakeMode = snapshot.stakeMode,
+                                totalBudget = snapshot.budgetAmount
+                            )
+                        }.getOrNull()
+                    }
+                    if (restoredTennis != null) {
+                        lastTennisFetchResult = cachedTennis
+                        _uiState.update { it.copy(tennisState = TennisUiState.Success(restoredTennis)) }
+                    }
+                }
+
+                val savedWatched = withContext(Dispatchers.IO) {
+                    runCatching { store.loadWatchedMatches() }.getOrDefault(emptySet())
+                }
+                if (savedWatched.isNotEmpty()) {
+                    _uiState.update { it.copy(watchedMatchKeys = savedWatched) }
+                }
+                runCatching { refreshRadarSignals(triggerPushAlerts = false) }
+                    .onFailure { Log.w(TAG, "Initial radar scan skipped: ${it.message}") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to restore persisted state safely", t)
             }
-            val savedWatched = withContext(Dispatchers.IO) {
-                store.loadWatchedMatches()
-            }
-            if (savedWatched.isNotEmpty()) {
-                _uiState.update { it.copy(watchedMatchKeys = savedWatched) }
-            }
-            refreshRadarSignals(triggerPushAlerts = false)
         }
     }
 
