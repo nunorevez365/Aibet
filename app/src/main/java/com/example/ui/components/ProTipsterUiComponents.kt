@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -1025,6 +1027,7 @@ fun LiveTennisPulseCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SharpMiniBadgesRow(
     grade: SharpGrade,
@@ -1036,10 +1039,10 @@ fun SharpMiniBadgesRow(
     val gradeColor = sharpGradeColor(grade)
     val timingColor = entryTimingColor(timing)
 
-    Row(
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Surface(
             shape = RoundedCornerShape(6.dp),
@@ -1072,14 +1075,13 @@ fun SharpMiniBadgesRow(
                 fontWeight = FontWeight.Bold,
                 color = timingColor,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
             )
         }
 
         if (extraChipText.isNotBlank()) {
             Surface(
-                modifier = Modifier.weight(1f, fill = false),
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHighest
             ) {
@@ -1090,7 +1092,7 @@ fun SharpMiniBadgesRow(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.tertiary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                 )
             }

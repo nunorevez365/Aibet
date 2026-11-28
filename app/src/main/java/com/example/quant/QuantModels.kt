@@ -115,9 +115,13 @@ data class MarketEvaluation(
     val evPerEuroReal: Double,
     val evPerEuroFreebet: Double,
     val quarterKellyFraction: Double,
-    val sentimentScore: Int = 60
+    val sentimentScore: Int = 60,
+    val customCode: String? = null,
+    val customDisplayName: String? = null
 ) {
     val isPositiveEdge: Boolean get() = edge > 0.0
+    val effectiveCode: String get() = customCode ?: market.code
+    val effectiveDisplayName: String get() = customDisplayName ?: market.displayName
 }
 
 data class ScorelineProb(

@@ -153,10 +153,13 @@ private sealed interface HourlyMatchEntry {
         override val liveScoreText: String = analysis.rawMatch.liveScoreText
         override val searchText: String =
             "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao}".lowercase(Locale.ROOT)
-        override val bestPick: BestSafePick? = analysis.markets
-            .filter { it.market != MarketType.DRAW }
+        override val bestPick: BestSafePick? = (
+            analysis.markets
+                .filter { it.market != MarketType.DRAW && (!isLive || it.odd >= 1.10) }
+                .ifEmpty { analysis.markets.filter { it.market != MarketType.DRAW } }
+            )
             .maxByOrNull { it.trueProbability }
-            ?.let { BestSafePick(it.market.displayName, it.trueProbability, it.odd) }
+            ?.let { BestSafePick(it.effectiveDisplayName, it.trueProbability, it.odd) }
     }
 
     data class Basketball(
@@ -1243,61 +1246,70 @@ private fun HourlyMatchAnalysisCard(
                 is HourlyMatchEntry.ProSport -> entry.analysis.sentiment
             }
 
-            // Top row: Live/Pre pill + League + Sentiment score
+            // Row 1: Live/Pre status pill + Sentiment score + Watch Bell (never crushes league name!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (entry.isLive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    border = if (entry.isLive) BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)) else null
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (entry.isLive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest
-                    ) {
-                        Text(
-                            text = if (entry.isLive) {
-                                "LIVE ${entry.liveScoreText.ifBlank { "" }}".trim()
-                            } else {
-                                "PRÉ ${extractShortHourLabel(entry.kickoffLabel)}"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = MonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = if (entry.isLive) MaterialTheme.colorScheme.error else accent,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    Icon(
-                        imageVector = sportIcon,
-                        contentDescription = entry.sport.label,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp)
-                    )
                     Text(
-                        text = competition,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = if (entry.isLive) {
+                            "LIVE ${entry.liveScoreText.ifBlank { "" }}".trim()
+                        } else {
+                            "PRÉ ${extractShortHourLabel(entry.kickoffLabel)}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (entry.isLive) MaterialTheme.colorScheme.error else accent,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
-                SentimentCompactChip(sentiment = sentiment)
-                WatchMatchBellButton(
-                    isWatched = isWatched,
-                    onClick = onToggleWatch,
-                    testTag = "hourly_watch_${entry.uniqueKey}"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SentimentCompactChip(sentiment = sentiment)
+                    WatchMatchBellButton(
+                        isWatched = isWatched,
+                        onClick = onToggleWatch,
+                        testTag = "hourly_watch_${entry.uniqueKey}"
+                    )
+                }
+            }
+
+            // Row 2: Sport icon + Full League / Competition name (zero clipping!)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = sportIcon,
+                    contentDescription = entry.sport.label,
+                    tint = accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = competition,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
 
-            // Highlight banner: Best High-Probability Pick for Pré / Live
+            // Highlight banner: Best High-Probability Pick for Pré / Live (maxLines=2 prevents "Mai..." cut-off!)
             entry.bestPick?.let { pick ->
                 val isHighProb = pick.probability >= 0.70
                 val pickColor = if (isHighProb) MaterialTheme.colorScheme.primary else accent
@@ -1310,7 +1322,7 @@ private fun HourlyMatchAnalysisCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1323,27 +1335,33 @@ private fun HourlyMatchAnalysisCard(
                                 imageVector = Icons.Filled.Verified,
                                 contentDescription = null,
                                 tint = pickColor,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Melhor Entrada: ${pick.label}",
+                                text = if (entry.isLive) "Live: ${pick.label}" else "Top: ${pick.label}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = pickColor,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "${QuantFormatters.percent(pick.probability)} • @${QuantFormatters.odd(pick.odd)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = MonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = pickColor,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = pickColor.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "${QuantFormatters.percent(pick.probability)} • @${QuantFormatters.odd(pick.odd)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = pickColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1357,9 +1375,9 @@ private fun HourlyMatchAnalysisCard(
                         val insight = ProTipsterEngine.evaluateFootballTipster(entry.analysis, half, live)
                         val extraChip = when {
                             live.isLive && live.isFirstHalf && live.probAnotherGoal1H != null ->
-                                "LIVE +1G 1P: ${QuantFormatters.percent(live.probAnotherGoal1H)}"
+                                "+1G 1P: ${QuantFormatters.percent(live.probAnotherGoal1H)}"
                             live.isLive ->
-                                "LIVE +1G 2P: ${QuantFormatters.percent(live.probAnotherGoal2H)}"
+                                "+1G 2P: ${QuantFormatters.percent(live.probAnotherGoal2H)}"
                             else ->
                                 "1P +0.5: ${QuantFormatters.percent(half.prob1HOver05)}"
                         }
@@ -1475,8 +1493,11 @@ private fun FootballHourlyBody(match: MatchQuantAnalysis) {
             overflow = TextOverflow.Ellipsis
         )
 
-        val topSafe = match.markets
-            .filter { it.market != MarketType.DRAW }
+        val topSafe = (
+            match.markets
+                .filter { it.market != MarketType.DRAW && (!raw.isLive || it.odd >= 1.10) }
+                .ifEmpty { match.markets.filter { it.market != MarketType.DRAW } }
+            )
             .sortedByDescending { it.trueProbability }
             .take(2)
 
@@ -1486,7 +1507,7 @@ private fun FootballHourlyBody(match: MatchQuantAnalysis) {
         ) {
             topSafe.forEach { eval ->
                 HourlyMetricBox(
-                    label = eval.market.displayName,
+                    label = eval.effectiveDisplayName,
                     value = "${QuantFormatters.percent(eval.trueProbability)} • @${QuantFormatters.odd(eval.odd)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)

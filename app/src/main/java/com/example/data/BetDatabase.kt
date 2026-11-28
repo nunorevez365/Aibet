@@ -234,7 +234,7 @@ private fun GeneratedSlip.toEntity(cycleLabel: String): BetSlipEntity {
             Locale.US,
             "%s • %s @ %.2f (Edge %s%.1f%%)",
             leg.matchLabel,
-            leg.market.code,
+            leg.effectiveCode,
             leg.odd,
             edgeSign,
             leg.edge * 100.0

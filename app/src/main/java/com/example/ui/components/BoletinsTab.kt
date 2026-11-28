@@ -1995,7 +1995,7 @@ private fun GeneratedSlipCard(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = leg.market.displayName,
+                                        text = leg.effectiveDisplayName,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = accentColor,
                                         maxLines = 1,
@@ -2064,42 +2064,22 @@ private fun GeneratedSlipCard(
                 )
             }
 
-            // Responsive footer: probability summary stacked above full-width Save button
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Prob. Real: ${QuantFormatters.percent(slip.combinedTrueProb)}  •  Edge: ${QuantFormatters.signedPercentDirect(slip.edgePercent)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedButton(
-                    onClick = onSave,
-                    enabled = !isSaved,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("save_slip_${slip.type.code.lowercase()}"),
-                    border = BorderStroke(1.dp, if (isSaved) MaterialTheme.colorScheme.outline else accentColor)
-                ) {
-                    Icon(
-                        imageVector = if (isSaved) Icons.Filled.CheckCircle else Icons.Filled.BookmarkBorder,
-                        contentDescription = null,
-                        tint = if (isSaved) MaterialTheme.colorScheme.primary else accentColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isSaved) stringResource(R.string.label_saved) else stringResource(R.string.label_save_slip),
-                        color = if (isSaved) MaterialTheme.colorScheme.primary else accentColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            BetclicTicketFooterActions(
+                title = "${slip.type.badge} • ${slip.title}",
+                combinedOdd = slip.combinedOdd,
+                combinedTrueProb = slip.combinedTrueProb,
+                edgePercent = slip.edgePercent,
+                stake = slip.stake,
+                legSummaries = slip.selections.map {
+                    "${it.matchLabel} → ${it.effectiveDisplayName} (@${QuantFormatters.odd(it.odd)})"
+                },
+                accentColor = accentColor,
+                isSaved = isSaved,
+                saveEnabled = slip.selections.isNotEmpty(),
+                saveTestTag = "save_slip_${slip.type.code.lowercase()}",
+                copyTestTag = "copy_slip_${slip.type.code.lowercase()}",
+                onSave = onSave
+            )
         }
     }
 }

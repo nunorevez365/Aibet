@@ -181,6 +181,23 @@ data class BetclicLiveAlternative(
     val reason: String
 )
 
+data class HandicapLineEvaluation(
+    val line: Double,
+    val sideALabel: String,
+    val sideBLabel: String,
+    val probSideA: Double,
+    val probSideB: Double,
+    val fairOddA: Double,
+    val fairOddB: Double,
+    val isTrap: Boolean,
+    val verdictTitle: String,
+    val verdictDetail: String,
+    val bestSideLabel: String,
+    val bestSideProb: Double,
+    val bestSideFairOdd: Double,
+    val edgeAtOdd: Double?
+)
+
 data class HalfTimeProfile(
     val lambda1HHome: Double,
     val lambda1HAway: Double,
@@ -609,7 +626,7 @@ object ProTipsterEngine {
                 primaryOdd = bestLiveDc.third
             }
         } else {
-            primaryLabel = safest.market.displayName
+            primaryLabel = safest.effectiveDisplayName
             primaryProb = safest.trueProbability
             primaryOdd = safest.odd
         }
@@ -1284,18 +1301,292 @@ object ProTipsterEngine {
     }
 
     /**
-     * Evaluates ANY real-world Tennis Total Games line currently offered by Betclic.
+     * Evaluates ANY Football Handicap (Asian or European half-line ±0.5, ±1.5, ±2.5, etc.)
+     * using exact Poisson remaining-goals convolution when LIVE, or the full 12x12 Dixon-Coles
+     * score matrix when PRE-MATCH.
+     */
+    fun evaluateFootballHandicap(
+        analysis: MatchQuantAnalysis,
+        halfProfile: HalfTimeProfile,
+        live: LiveFootballTelemetry,
+        homeHandicapLine: Double,
+        betclicOddHome: Double? = null,
+        betclicOddAway: Double? = null
+    ): HandicapLineEvaluation {
+        val raw = analysis.rawMatch
+        var probHomeCovers = 0.0
+        var probAwayCovers = 0.0
+
+        if (!live.isLive) {
+            val matrix = analysis.scoreMatrix12x12
+            for (h in matrix.indices) {
+                val row = matrix[h]
+                for (a in row.indices) {
+                    val p = row[a]
+                    val adjustedDiff = (h - a) + homeHandicapLine
+                    when {
+                        adjustedDiff > 1e-6 -> probHomeCovers += p
+                        adjustedDiff < -1e-6 -> probAwayCovers += p
+                        else -> {
+                            // Whole-number Asian handicap push -> split symmetrically for 2-way fair pricing
+                            probHomeCovers += p * 0.5
+                            probAwayCovers += p * 0.5
+                        }
+                    }
+                }
+            }
+        } else {
+            val (remH, remA) = computeTeamRemainingLambdas(analysis, halfProfile, live)
+            val vecH = poissonVec(remH, 8)
+            val vecA = poissonVec(remA, 8)
+            for (dh in 0..8) {
+                for (da in 0..8) {
+                    val p = vecH[dh] * vecA[da]
+                    val finalDiff = (live.homeGoals + dh) - (live.awayGoals + da)
+                    val adjusted = finalDiff + homeHandicapLine
+                    when {
+                        adjusted > 1e-6 -> probHomeCovers += p
+                        adjusted < -1e-6 -> probAwayCovers += p
+                        else -> {
+                            probHomeCovers += p * 0.5
+                            probAwayCovers += p * 0.5
+                        }
+                    }
+                }
+            }
+        }
+
+        val norm = (probHomeCovers + probAwayCovers).coerceAtLeast(1e-6)
+        val pH = (probHomeCovers / norm).coerceIn(0.02, 0.98)
+        val pA = (probAwayCovers / norm).coerceIn(0.02, 0.98)
+        val fairH = fairBetclicOdd(pH)
+        val fairA = fairBetclicOdd(pA)
+
+        val hSign = if (homeHandicapLine > 0) "+${fmt1(homeHandicapLine)}" else fmt1(homeHandicapLine)
+        val awayLine = -homeHandicapLine
+        val aSign = if (awayLine > 0) "+${fmt1(awayLine)}" else fmt1(awayLine)
+        val sideALabel = "${raw.equipaCasa.take(14)} $hSign"
+        val sideBLabel = "${raw.equipaFora.take(14)} $aSign"
+
+        val pickHome = pH >= pA
+        val bestLabel = if (pickHome) sideALabel else sideBLabel
+        val bestProb = if (pickHome) pH else pA
+        val bestFair = if (pickHome) fairH else fairA
+        val providedOdd = if (pickHome) betclicOddHome else betclicOddAway
+        val edge = if (providedOdd != null && providedOdd > 1.01) bestProb - (1.0 / providedOdd) else null
+
+        val isTrap = (bestProb < 0.58 && (edge == null || edge < 0.035)) || (edge != null && edge < -0.045 && bestProb < 0.72)
+        val ctx = if (live.isLive) {
+            "Live ${live.homeGoals}-${live.awayGoals} (${live.periodLabel})"
+        } else {
+            "Matriz Dixon-Coles 12×12 (xG ${fmt2(analysis.adjustedLambdaHome)}-${fmt2(analysis.adjustedLambdaAway)})"
+        }
+
+        val title = if (isTrap) {
+            "HANDICAP EQUILIBRADO — ARMADILHA DA CASA"
+        } else {
+            "APROVADO: HC $bestLabel (${pct(bestProb)})"
+        }
+        val detail = if (isTrap) {
+            "$ctx. Probabilidades muito juntas (${pct(pH)} vs ${pct(pA)}). Sobe +1 golo de proteção no handicap ou usa o Plano B."
+        } else {
+            "$ctx. $bestLabel vence ${pct(bestProb)} das simulações • Odd justa Betclic: ≥@${fmt2(bestFair)}."
+        }
+
+        return HandicapLineEvaluation(
+            line = homeHandicapLine,
+            sideALabel = sideALabel,
+            sideBLabel = sideBLabel,
+            probSideA = pH,
+            probSideB = pA,
+            fairOddA = fairH,
+            fairOddB = fairA,
+            isTrap = isTrap,
+            verdictTitle = title,
+            verdictDetail = detail,
+            bestSideLabel = bestLabel,
+            bestSideProb = bestProb,
+            bestSideFairOdd = bestFair,
+            edgeAtOdd = edge
+        )
+    }
+
+    /**
+     * "Plano B Betclic Futebol": Ranked playable Betclic alternatives (Double Chance, Safe Handicap ±1.5,
+     * Team Goals +0.5, and Open Half Goals) so the user always has high-probability entries even when
+     * Betclic locks or shifts the main total goals line.
+     */
+    fun buildBetclicFootballAlternatives(
+        analysis: MatchQuantAnalysis,
+        halfProfile: HalfTimeProfile,
+        live: LiveFootballTelemetry
+    ): List<BetclicLiveAlternative> {
+        val raw = analysis.rawMatch
+        val list = mutableListOf<BetclicLiveAlternative>()
+
+        // 1. Live or Pre Double Chance (1X / X2)
+        val p1X = if (live.isLive) live.liveProb1X else (analysis.prob1 + analysis.probX)
+        val pX2 = if (live.isLive) live.liveProbX2 else (analysis.prob2 + analysis.probX)
+        val prefer1X = p1X >= pX2
+        val dcProb = max(p1X, pX2).coerceIn(0.05, 0.96)
+        list.add(
+            BetclicLiveAlternative(
+                marketTag = "Dupla Hipótese",
+                pickLabel = if (prefer1X) "1X (${raw.equipaCasa.take(14)})" else "X2 (${raw.equipaFora.take(14)})",
+                probability = dcProb,
+                fairOdd = fairBetclicOdd(dcProb),
+                reason = if (live.isLive) {
+                    "Proteção em direto ajustada ao marcador ${live.homeGoals}-${live.awayGoals} (${live.periodLabel})."
+                } else {
+                    "Mercado sempre aberto na Betclic com proteção contra o empate."
+                }
+            )
+        )
+
+        // 2. Safe Football Handicap (+1.5 on the stronger / protected side)
+        val hcLine = if (prefer1X) 1.5 else -1.5
+        val hcEval = evaluateFootballHandicap(analysis, halfProfile, live, hcLine)
+        list.add(
+            BetclicLiveAlternative(
+                marketTag = "Handicap Seguro",
+                pickLabel = hcEval.bestSideLabel,
+                probability = hcEval.bestSideProb,
+                fairOdd = hcEval.bestSideFairOdd,
+                reason = "Alternativa Betclic quando os mercados de golos têm odd esmagada."
+            )
+        )
+
+        // 3. Open Team Goals (+0.5 next goal for strongest attacking side)
+        val teamProfile = computeFootballTeamGoalsProfile(analysis, halfProfile, live)
+        list.add(
+            BetclicLiveAlternative(
+                marketTag = "Golos Equipa",
+                pickLabel = teamProfile.topRecommendationLabel,
+                probability = teamProfile.topRecommendationProb,
+                fairOdd = teamProfile.topRecommendationFairOdd,
+                reason = "Baseado no xG restante (${fmt2(teamProfile.home.remainingXg)} vs ${fmt2(teamProfile.away.remainingXg)})."
+            )
+        )
+
+        // 4. Open Half Goal window (1H or 2H)
+        if (live.isLive) {
+            val nextGoalProb = if (live.isFirstHalf && live.probAnotherGoal1H != null && live.probAnotherGoal1H >= 0.52) {
+                live.probAnotherGoal1H
+            } else {
+                live.probAnotherGoal2H
+            }
+            val nextGoalTag = if (live.isFirstHalf && live.probAnotherGoal1H != null && live.probAnotherGoal1H >= 0.52) {
+                "1.ª Parte Live"
+            } else {
+                "2.ª Parte / Final"
+            }
+            val nextLine = (live.homeGoals + live.awayGoals) + 0.5
+            list.add(
+                BetclicLiveAlternative(
+                    marketTag = nextGoalTag,
+                    pickLabel = "Mais ${fmt1(nextLine)} Golos (+1 Golo)",
+                    probability = nextGoalProb,
+                    fairOdd = fairBetclicOdd(nextGoalProb),
+                    reason = "Linha limpa acima do marcador atual (${live.homeGoals}-${live.awayGoals})."
+                )
+            )
+        } else {
+            val use2H = halfProfile.prob2HOver05 >= halfProfile.prob1HOver05
+            val pH = if (use2H) halfProfile.prob2HOver05 else halfProfile.prob1HOver05
+            list.add(
+                BetclicLiveAlternative(
+                    marketTag = if (use2H) "2.ª Parte" else "1.ª Parte",
+                    pickLabel = if (use2H) "2.ª Parte Mais 0.5 Golos" else "1.ª Parte Mais 0.5 Golos",
+                    probability = pH,
+                    fairOdd = fairBetclicOdd(pH),
+                    reason = halfProfile.tacticalHalfLabel
+                )
+            )
+        }
+
+        return list.sortedByDescending { it.probability }
+    }
+
+    /**
+     * Evaluates ANY Basketball Individual Team Total Points line (Home or Away Team Over/Under),
+     * live-adjusted using current points scored and team remaining projection.
+     */
+    fun evaluateBasketballTeamTotal(
+        analysis: BasketballMatchAnalysis,
+        live: LiveBasketballTelemetry,
+        breakdown: LiveBasketballPeriodBreakdown,
+        isHomeTeam: Boolean,
+        targetLine: Double,
+        betclicOddOver: Double? = null,
+        betclicOddUnder: Double? = null
+    ): BookieLineEvaluation {
+        val raw = analysis.rawMatch
+        val teamName = if (isHomeTeam) raw.equipaCasa.take(15) else raw.equipaFora.take(15)
+        val currentPts = if (!live.isLive) 0 else if (isHomeTeam) live.homePts else live.awayPts
+        val projectedPts = if (isHomeTeam) breakdown.finalProjectedHome else breakdown.finalProjectedAway
+        val baseTeamSigma = (if (live.isLive) live.liveRemainingStdDev else analysis.totalStdDev) * 0.72
+        val sigma = baseTeamSigma.coerceAtLeast(2.6)
+
+        val probOver = if (live.isLive && currentPts.toDouble() > targetLine) {
+            0.99
+        } else {
+            (1.0 - normalCdf((targetLine - projectedPts) / sigma)).coerceIn(0.02, 0.98)
+        }
+        val probUnder = (1.0 - probOver).coerceIn(0.02, 0.98)
+        val ctx = if (live.isLive) {
+            "$teamName • Atual: $currentPts pts | Proj. Live: ${fmt1(projectedPts)} pts (σ=${fmt1(sigma)})"
+        } else {
+            "$teamName • Projeção pré-jogo: ${fmt1(projectedPts)} pts (σ=${fmt1(sigma)})"
+        }
+        return buildBookieVerdict(
+            line = targetLine,
+            unitSuffix = "pts ($teamName)",
+            probOver = probOver,
+            probUnder = probUnder,
+            betclicOddOver = betclicOddOver,
+            betclicOddUnder = betclicOddUnder,
+            contextHint = ctx
+        )
+    }
+
+    fun livePlayedTennisGames(scoreText: String): Int {
+        return Regex("(\\d+)\\s*-\\s*(\\d+)").findAll(scoreText).sumOf { m ->
+            (m.groupValues[1].toIntOrNull() ?: 0) + (m.groupValues[2].toIntOrNull() ?: 0)
+        }
+    }
+
+    /**
+     * Evaluates ANY real-world Tennis Total Games line currently offered by Betclic,
+     * respecting live played games when in-play so settled lines are never mispriced.
      */
     fun evaluateTennisGamesLine(
         analysis: TennisMatchAnalysis,
         targetGamesLine: Double,
         betclicOddOver: Double? = null,
-        betclicOddUnder: Double? = null
+        betclicOddUnder: Double? = null,
+        live: LiveTennisTelemetry? = null
     ): BookieLineEvaluation {
-        val mean = analysis.expectedTotalGames
-        val sigma = if (analysis.rawMatch.bestOfSets >= 5) 5.8 else 3.9
-        val probOver = (1.0 - normalCdf((targetGamesLine - mean) / sigma)).coerceIn(0.02, 0.98)
+        val isLive = live?.isLive == true || analysis.rawMatch.isLive
+        val playedGames = if (isLive) livePlayedTennisGames(analysis.rawMatch.liveScoreText) else 0
+        val mean = analysis.expectedTotalGames.coerceAtLeast(playedGames.toDouble() + 2.0)
+        val baseSigma = if (analysis.rawMatch.bestOfSets >= 5) 5.8 else 3.9
+        val setsDone = (live?.setsP1 ?: 0) + (live?.setsP2 ?: 0)
+        val sigma = if (isLive) {
+            (baseSigma * sqrt(((analysis.rawMatch.bestOfSets - setsDone).coerceAtLeast(1)).toDouble() / analysis.rawMatch.bestOfSets.coerceAtLeast(3))).coerceAtLeast(1.8)
+        } else {
+            baseSigma
+        }
+        val probOver = if (isLive && playedGames.toDouble() > targetGamesLine) {
+            0.99
+        } else {
+            (1.0 - normalCdf((targetGamesLine - mean) / sigma)).coerceIn(0.02, 0.98)
+        }
         val probUnder = (1.0 - probOver).coerceIn(0.02, 0.98)
+        val ctx = if (isLive) {
+            "Jogos jogados: $playedGames • Proj. Live: ${fmt1(mean)} jogos (${analysis.rawMatch.superficie.label})"
+        } else {
+            "Total esperado: ${fmt1(mean)} jogos (${analysis.rawMatch.superficie.label})"
+        }
         return buildBookieVerdict(
             line = targetGamesLine,
             unitSuffix = "jogos",
@@ -1303,8 +1594,183 @@ object ProTipsterEngine {
             probUnder = probUnder,
             betclicOddOver = betclicOddOver,
             betclicOddUnder = betclicOddUnder,
-            contextHint = "Total esperado: ${fmt1(mean)} jogos (${analysis.rawMatch.superficie.label})"
+            contextHint = ctx
         )
+    }
+
+    /**
+     * Evaluates Tennis Game Handicap (e.g. -3.5 / +3.5 jogos) OR Set Handicap (-1.5 / +1.5 sets)
+     * using exact live-conditioned set score probabilities and expected game margin.
+     */
+    fun evaluateTennisHandicap(
+        analysis: TennisMatchAnalysis,
+        live: LiveTennisTelemetry,
+        isSetHandicap: Boolean,
+        p1HandicapLine: Double,
+        betclicOddP1: Double? = null,
+        betclicOddP2: Double? = null
+    ): HandicapLineEvaluation {
+        val raw = analysis.rawMatch
+        val p1Short = TennisQuantEngine.shortSurname(raw.jogador1)
+        val p2Short = TennisQuantEngine.shortSurname(raw.jogador2)
+
+        val p1Covers: Double
+        val p2Covers: Double
+        val ctx: String
+
+        if (isSetHandicap) {
+            var acc1 = 0.0
+            var acc2 = 0.0
+            for (sc in analysis.setScoreDistribution) {
+                val parts = sc.scoreLabel.split("-")
+                val s1 = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                val s2 = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                val adj = (s1 - s2) + p1HandicapLine
+                if (adj > 0.0) acc1 += sc.probability else acc2 += sc.probability
+            }
+            val sum = (acc1 + acc2).coerceAtLeast(1e-6)
+            p1Covers = (acc1 / sum).coerceIn(0.02, 0.98)
+            p2Covers = (acc2 / sum).coerceIn(0.02, 0.98)
+            ctx = if (live.isLive) {
+                "Sets Live ${live.setsP1}-${live.setsP2} • Markov Sets Exatos"
+            } else {
+                "Handicap de Sets (${raw.superficie.label}, à melhor de ${raw.bestOfSets})"
+            }
+        } else {
+            val expMargin = analysis.expectedP1GameMargin
+            val baseSigma = if (raw.bestOfSets >= 5) 5.2 else 3.8
+            val setsDone = live.setsP1 + live.setsP2
+            val sigma = if (live.isLive) {
+                (baseSigma * sqrt(((raw.bestOfSets - setsDone).coerceAtLeast(1)).toDouble() / raw.bestOfSets.coerceAtLeast(3))).coerceAtLeast(1.8)
+            } else {
+                baseSigma
+            }
+            p1Covers = normalCdf((expMargin + p1HandicapLine) / sigma).coerceIn(0.02, 0.98)
+            p2Covers = (1.0 - p1Covers).coerceIn(0.02, 0.98)
+            ctx = if (live.isLive) {
+                "Live Sets ${live.setsP1}-${live.setsP2} • Margem proj. $p1Short: ${if (expMargin >= 0) "+" else ""}${fmt1(expMargin)} jogos"
+            } else {
+                "Margem projetada $p1Short: ${if (expMargin >= 0) "+" else ""}${fmt1(expMargin)} jogos (σ=${fmt1(sigma)})"
+            }
+        }
+
+        val fair1 = fairBetclicOdd(p1Covers)
+        val fair2 = fairBetclicOdd(p2Covers)
+        val s1Sign = if (p1HandicapLine > 0) "+${fmt1(p1HandicapLine)}" else fmt1(p1HandicapLine)
+        val p2Line = -p1HandicapLine
+        val s2Sign = if (p2Line > 0) "+${fmt1(p2Line)}" else fmt1(p2Line)
+        val suffix = if (isSetHandicap) " sets" else " jogos"
+        val label1 = "$p1Short $s1Sign$suffix"
+        val label2 = "$p2Short $s2Sign$suffix"
+
+        val pick1 = p1Covers >= p2Covers
+        val bestLabel = if (pick1) label1 else label2
+        val bestProb = if (pick1) p1Covers else p2Covers
+        val bestFair = if (pick1) fair1 else fair2
+        val providedOdd = if (pick1) betclicOddP1 else betclicOddP2
+        val edge = if (providedOdd != null && providedOdd > 1.01) bestProb - (1.0 / providedOdd) else null
+
+        val isTrap = (bestProb < 0.58 && (edge == null || edge < 0.035)) || (edge != null && edge < -0.045 && bestProb < 0.72)
+        val title = if (isTrap) {
+            "HANDICAP JUSTO — EVITAR ARMADILHA"
+        } else {
+            "APROVADO: $bestLabel (${pct(bestProb)})"
+        }
+        val detail = if (isTrap) {
+            "$ctx. Probabilidades muito equilibradas (${pct(p1Covers)} vs ${pct(p2Covers)}). Procura +1.5 jogos de margem ou usa o Plano B."
+        } else {
+            "$ctx. $bestLabel com ${pct(bestProb)} real • Odd justa Betclic: ≥@${fmt2(bestFair)}."
+        }
+
+        return HandicapLineEvaluation(
+            line = p1HandicapLine,
+            sideALabel = label1,
+            sideBLabel = label2,
+            probSideA = p1Covers,
+            probSideB = p2Covers,
+            fairOddA = fair1,
+            fairOddB = fair2,
+            isTrap = isTrap,
+            verdictTitle = title,
+            verdictDetail = detail,
+            bestSideLabel = bestLabel,
+            bestSideProb = bestProb,
+            bestSideFairOdd = bestFair,
+            edgeAtOdd = edge
+        )
+    }
+
+    /**
+     * "Plano B Betclic Ténis": Ranked open alternatives (Vencedor, Ganha ≥1 Set, HC Jogos Seguro, Total Jogos).
+     */
+    fun buildBetclicTennisAlternatives(
+        analysis: TennisMatchAnalysis,
+        live: LiveTennisTelemetry
+    ): List<BetclicLiveAlternative> {
+        val raw = analysis.rawMatch
+        val p1Short = TennisQuantEngine.shortSurname(raw.jogador1)
+        val p2Short = TennisQuantEngine.shortSurname(raw.jogador2)
+        val list = mutableListOf<BetclicLiveAlternative>()
+
+        val p1Win = if (live.isLive) live.liveProbP1Win else analysis.probP1Win
+        val p2Win = if (live.isLive) live.liveProbP2Win else analysis.probP2Win
+        val favP1 = p1Win >= p2Win
+        val favName = if (favP1) p1Short else p2Short
+        val favProb = max(p1Win, p2Win)
+
+        list.add(
+            BetclicLiveAlternative(
+                marketTag = "Vencedor (ML)",
+                pickLabel = "Venc. $favName",
+                probability = favProb,
+                fairOdd = fairBetclicOdd(favProb),
+                reason = if (live.isLive) "Markov em direto (${live.setsP1}-${live.setsP2}, ${live.currentSetLabel})." else "Vantagem de serviço em ${raw.superficie.label}."
+            )
+        )
+
+        // Safe Set Handicap (+1.5 sets on stronger side if neither has won a set yet or still open)
+        val setHcLine = if (favP1) 1.5 else -1.5
+        val setHc = evaluateTennisHandicap(analysis, live, isSetHandicap = true, p1HandicapLine = setHcLine)
+        if (setHc.bestSideProb in 0.56..0.95) {
+            list.add(
+                BetclicLiveAlternative(
+                    marketTag = "Handicap Sets",
+                    pickLabel = setHc.bestSideLabel,
+                    probability = setHc.bestSideProb,
+                    fairOdd = setHc.bestSideFairOdd,
+                    reason = "Cobre vitória ou conquista de pelo menos 1 set."
+                )
+            )
+        }
+
+        // Safe Game Handicap
+        val safeGameHcLine = TennisQuantEngine.roundHalf(-analysis.expectedP1GameMargin + if (favP1) 2.5 else -2.5)
+        val gameHc = evaluateTennisHandicap(analysis, live, isSetHandicap = false, p1HandicapLine = safeGameHcLine)
+        list.add(
+            BetclicLiveAlternative(
+                marketTag = "Handicap Jogos",
+                pickLabel = gameHc.bestSideLabel,
+                probability = gameHc.bestSideProb,
+                fairOdd = gameHc.bestSideFairOdd,
+                reason = "Alternativa sempre aberta na Betclic quando ML tem odd baixa."
+            )
+        )
+
+        // Safe Total Games above played games
+        val played = if (live.isLive) livePlayedTennisGames(raw.liveScoreText) else 0
+        val safeOverLine = TennisQuantEngine.roundHalf(max(played + 2.5, analysis.expectedTotalGames - 2.5))
+        val overEval = evaluateTennisGamesLine(analysis, safeOverLine, live = live)
+        list.add(
+            BetclicLiveAlternative(
+                marketTag = "Total Jogos",
+                pickLabel = overEval.bestSideLabel,
+                probability = overEval.bestSideProb,
+                fairOdd = overEval.bestSideFairOdd,
+                reason = "Linha ajustada ao total projetado (${fmt1(analysis.expectedTotalGames)} jogos)."
+            )
+        )
+
+        return list.sortedByDescending { it.probability }
     }
 
     private fun buildBookieVerdict(

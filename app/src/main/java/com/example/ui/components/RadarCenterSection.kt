@@ -353,7 +353,7 @@ fun MultiSportRadarStrip(
                 Text(
                     text = when (activeFilter) {
                         RadarStripFilter.LIVE ->
-                            "Sem sinais quentes ao vivo neste segundo — o Radar continua a vigiar a cada 15–20s. Vê os sinais Pré-Live Top!"
+                            "Sem sinais quentes ao vivo neste segundo — o Radar continua a vigiar a cada 12–15s nos 7 desportos Betclic. Vê os sinais Pré-Live Top!"
                         RadarStripFilter.WATCHED ->
                             "Ainda não marcaste nenhum jogo. Toca no sino (🔔) em qualquer jogo abaixo para receberes notificação imediata."
                         RadarStripFilter.PRE_LIVE ->
@@ -402,13 +402,13 @@ private fun RadarSignalCard(
 
     Surface(
         modifier = Modifier
-            .width(276.dp)
+            .width(292.dp)
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onClick)
             .testTag("radar_signal_${signal.matchId}"),
         shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.6f))
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.65f))
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -439,7 +439,7 @@ private fun RadarSignalCard(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "${signal.signalType.badge} • ${signal.liveScoreOrTime}",
+                        text = "${if (signal.isLive) "BETCLIC LIVE" else "BETCLIC PRÉ"} • ${signal.liveScoreOrTime}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -470,29 +470,26 @@ private fun RadarSignalCard(
                 shape = RoundedCornerShape(6.dp),
                 color = accent.copy(alpha = 0.14f)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
                         text = signal.betclicActionLabel,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${QuantFormatters.percent(signal.probability)} • ≥@${QuantFormatters.odd(signal.fairOdd)}",
+                        text = "Prob. Real ${QuantFormatters.percent(signal.probability)} • Odd Justa ≥@${QuantFormatters.odd(signal.fairOdd)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
-                        color = accent,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false
                     )

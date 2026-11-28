@@ -128,88 +128,6 @@ object TennisQuantEngine {
         val p = (rawSetP * 0.62 + mktSetP * 0.38).coerceIn(0.05, 0.95)
         val q = 1.0 - p
 
-        val setScores: List<SetScoreProbability> = if (bestOf == 3) {
-            listOf(
-                SetScoreProbability("2-0", p * p, isPlayer1Win = true),
-                SetScoreProbability("2-1", 2.0 * p * p * q, isPlayer1Win = true),
-                SetScoreProbability("1-2", 2.0 * q * q * p, isPlayer1Win = false),
-                SetScoreProbability("0-2", q * q, isPlayer1Win = false)
-            )
-        } else {
-            listOf(
-                SetScoreProbability("3-0", p.pow(3), isPlayer1Win = true),
-                SetScoreProbability("3-1", 3.0 * p.pow(3) * q, isPlayer1Win = true),
-                SetScoreProbability("3-2", 6.0 * p.pow(3) * q * q, isPlayer1Win = true),
-                SetScoreProbability("2-3", 6.0 * q.pow(3) * p * p, isPlayer1Win = false),
-                SetScoreProbability("1-3", 3.0 * q.pow(3) * p, isPlayer1Win = false),
-                SetScoreProbability("0-3", q.pow(3), isPlayer1Win = false)
-            )
-        }
-
-        val probP1Win = setScores.filter { it.isPlayer1Win }.sumOf { it.probability }.coerceIn(0.03, 0.97)
-        val probP2Win = (1.0 - probP1Win).coerceIn(0.03, 0.97)
-        val probP1Straight = setScores.first().probability.coerceIn(0.02, 0.94)
-        val probP2Straight = setScores.last().probability.coerceIn(0.02, 0.94)
-        val probP1WinASet = (1.0 - probP2Straight).coerceIn(0.08, 0.98)
-        val probP2WinASet = (1.0 - probP1Straight).coerceIn(0.08, 0.98)
-
-        val probOverSets = if (bestOf == 3) {
-            (setScores[1].probability + setScores[2].probability).coerceIn(0.05, 0.85)
-        } else {
-            (1.0 - setScores.first().probability - setScores.last().probability).coerceIn(0.10, 0.92)
-        }
-
-        val noTbSingle = (1.0 - setSummary.probTiebreak).coerceIn(0.05, 0.99)
-        val probTiebreakMatch = if (bestOf == 3) {
-            val p2Sets = setScores[0].probability + setScores[3].probability
-            val p3Sets = setScores[1].probability + setScores[2].probability
-            (1.0 - (p2Sets * noTbSingle.pow(2) + p3Sets * noTbSingle.pow(3))).coerceIn(0.04, 0.88)
-        } else {
-            val p3 = setScores[0].probability + setScores[5].probability
-            val p4 = setScores[1].probability + setScores[4].probability
-            val p5 = setScores[2].probability + setScores[3].probability
-            (1.0 - (p3 * noTbSingle.pow(3) + p4 * noTbSingle.pow(4) + p5 * noTbSingle.pow(5))).coerceIn(0.08, 0.94)
-        }
-
-        val p1WinSetDist = normalizeConditional(setSummary.outcomes.filter { it.p1Won })
-        val p2WinSetDist = normalizeConditional(setSummary.outcomes.filter { !it.p1Won })
-        val matchGameDist = computeExactMatchGameDistribution(bestOf, setScores, p1WinSetDist, p2WinSetDist)
-
-        var expectedTotalGames = 0.0
-        var expectedSqGames = 0.0
-        var expectedP1Margin = 0.0
-        var probGamesOver = 0.0
-        var probP1GameHc = 0.0
-
-        for ((key, prob) in matchGameDist) {
-            val totalG = key.first.toDouble()
-            val diffP1 = key.second.toDouble()
-            expectedTotalGames += totalG * prob
-            expectedSqGames += totalG * totalG * prob
-            expectedP1Margin += diffP1 * prob
-            if (totalG > raw.totalGamesLine) probGamesOver += prob
-            if (diffP1 + raw.p1GameHandicapLine > 0.0) probP1GameHc += prob
-        }
-
-        val gamesSd = sqrt(max(4.0, expectedSqGames - expectedTotalGames * expectedTotalGames))
-        val safeOverGamesLine = roundHalf((expectedTotalGames - 0.85 * gamesSd).coerceAtLeast(if (bestOf == 5) 26.5 else 15.5))
-        var probSafeOverGames = 0.0
-        for ((key, prob) in matchGameDist) {
-            if (key.first.toDouble() > safeOverGamesLine) probSafeOverGames += prob
-        }
-        val safeProbGamesOver = probGamesOver.coerceIn(0.03, 0.97)
-        val safeProbGamesUnder = (1.0 - safeProbGamesOver).coerceIn(0.03, 0.97)
-        val safeProbP1Hc = probP1GameHc.coerceIn(0.03, 0.97)
-        val safeProbP2Hc = (1.0 - safeProbP1Hc).coerceIn(0.03, 0.97)
-        val clampedSafeOverGames = probSafeOverGames.coerceIn(0.65, 0.95)
-
-        val sentiment = computeTennisSentiment(
-            raw = raw,
-            markovP1Set = rawSetP,
-            mktP1Win = mktP1Win,
-            blendedP1Win = probP1Win
-        )
-
         val matchLabel = "${raw.jogador1} vs ${raw.jogador2}"
         val p1Short = shortSurname(raw.jogador1)
         val p2Short = shortSurname(raw.jogador2)
@@ -221,31 +139,251 @@ object TennisQuantEngine {
         val overSetsLabel = if (bestOf == 5) "Mais 3.5 Sets" else "Mais 2.5 Sets"
         val overSetsNum = if (bestOf == 5) 3.5 else 2.5
 
-        val markets = listOf(
-            evaluateMarket(raw, matchLabel, TennisMarketType.P1_ML, "Vencedor $p1Short", 0.0, raw.oddP1Ml, probP1Win, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.P2_ML, "Vencedor $p2Short", 0.0, raw.oddP2Ml, probP2Win, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.P1_WIN_A_SET, "$p1Short vence ≥1 Set", 0.5, fairBetclicOdd(probP1WinASet), probP1WinASet, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.P2_WIN_A_SET, "$p2Short vence ≥1 Set", 0.5, fairBetclicOdd(probP2WinASet), probP2WinASet, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.P1_SET1, "1.º Set • $p1Short", 0.0, raw.oddP1Set1, p, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.P2_SET1, "1.º Set • $p2Short", 0.0, raw.oddP2Set1, q, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.P1_STRAIGHT_SETS, "Sets Exatos $straightLabel1", 0.0, raw.oddP1StraightSets, probP1Straight, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.P2_STRAIGHT_SETS, "Sets Exatos $straightLabel2", 0.0, fairBetclicOdd(probP2Straight), probP2Straight, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.GAMES_SAFE_OVER, "Mais ${formatHalf(safeOverGamesLine)} jg (Seguro)", safeOverGamesLine, fairBetclicOdd(clampedSafeOverGames), clampedSafeOverGames, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.GAMES_OVER, "Mais ${formatHalf(raw.totalGamesLine)} jogos", raw.totalGamesLine, raw.oddGamesOver, safeProbGamesOver, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.GAMES_UNDER, "Menos ${formatHalf(raw.totalGamesLine)} jogos", raw.totalGamesLine, raw.oddGamesUnder, safeProbGamesUnder, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.OVER_SETS, overSetsLabel, overSetsNum, raw.oddOverSets, probOverSets, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.TIEBREAK_YES, "Tie-Break: Sim", 0.5, raw.oddTiebreakYes, probTiebreakMatch, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.P1_GAME_HANDICAP, "HC $p1Short $hc1Sign", raw.p1GameHandicapLine, raw.oddP1GameHc, safeProbP1Hc, sentiment.score),
-            evaluateMarket(raw, matchLabel, TennisMarketType.P2_GAME_HANDICAP, "HC $p2Short $hc2Sign", hc2Line, raw.oddP2GameHc, safeProbP2Hc, sentiment.score)
+        if (!raw.isLive) {
+            val setScores: List<SetScoreProbability> = if (bestOf == 3) {
+                listOf(
+                    SetScoreProbability("2-0", p * p, isPlayer1Win = true),
+                    SetScoreProbability("2-1", 2.0 * p * p * q, isPlayer1Win = true),
+                    SetScoreProbability("1-2", 2.0 * q * q * p, isPlayer1Win = false),
+                    SetScoreProbability("0-2", q * q, isPlayer1Win = false)
+                )
+            } else {
+                listOf(
+                    SetScoreProbability("3-0", p.pow(3), isPlayer1Win = true),
+                    SetScoreProbability("3-1", 3.0 * p.pow(3) * q, isPlayer1Win = true),
+                    SetScoreProbability("3-2", 6.0 * p.pow(3) * q * q, isPlayer1Win = true),
+                    SetScoreProbability("2-3", 6.0 * q.pow(3) * p * p, isPlayer1Win = false),
+                    SetScoreProbability("1-3", 3.0 * q.pow(3) * p, isPlayer1Win = false),
+                    SetScoreProbability("0-3", q.pow(3), isPlayer1Win = false)
+                )
+            }
+
+            val probP1Win = setScores.filter { it.isPlayer1Win }.sumOf { it.probability }.coerceIn(0.03, 0.97)
+            val probP2Win = (1.0 - probP1Win).coerceIn(0.03, 0.97)
+            val probP1Straight = setScores.first().probability.coerceIn(0.02, 0.94)
+            val probP2Straight = setScores.last().probability.coerceIn(0.02, 0.94)
+            val probP1WinASet = (1.0 - probP2Straight).coerceIn(0.08, 0.98)
+            val probP2WinASet = (1.0 - probP1Straight).coerceIn(0.08, 0.98)
+
+            val probOverSets = if (bestOf == 3) {
+                (setScores[1].probability + setScores[2].probability).coerceIn(0.05, 0.85)
+            } else {
+                (1.0 - setScores.first().probability - setScores.last().probability).coerceIn(0.10, 0.92)
+            }
+
+            val noTbSingle = (1.0 - setSummary.probTiebreak).coerceIn(0.05, 0.99)
+            val probTiebreakMatch = if (bestOf == 3) {
+                val p2Sets = setScores[0].probability + setScores[3].probability
+                val p3Sets = setScores[1].probability + setScores[2].probability
+                (1.0 - (p2Sets * noTbSingle.pow(2) + p3Sets * noTbSingle.pow(3))).coerceIn(0.04, 0.88)
+            } else {
+                val p3 = setScores[0].probability + setScores[5].probability
+                val p4 = setScores[1].probability + setScores[4].probability
+                val p5 = setScores[2].probability + setScores[3].probability
+                (1.0 - (p3 * noTbSingle.pow(3) + p4 * noTbSingle.pow(4) + p5 * noTbSingle.pow(5))).coerceIn(0.08, 0.94)
+            }
+
+            val p1WinSetDist = normalizeConditional(setSummary.outcomes.filter { it.p1Won })
+            val p2WinSetDist = normalizeConditional(setSummary.outcomes.filter { !it.p1Won })
+            val matchGameDist = computeExactMatchGameDistribution(bestOf, setScores, p1WinSetDist, p2WinSetDist)
+
+            var expectedTotalGames = 0.0
+            var expectedSqGames = 0.0
+            var expectedP1Margin = 0.0
+            var probGamesOver = 0.0
+            var probP1GameHc = 0.0
+
+            for ((key, prob) in matchGameDist) {
+                val totalG = key.first.toDouble()
+                val diffP1 = key.second.toDouble()
+                expectedTotalGames += totalG * prob
+                expectedSqGames += totalG * totalG * prob
+                expectedP1Margin += diffP1 * prob
+                if (totalG > raw.totalGamesLine) probGamesOver += prob
+                if (diffP1 + raw.p1GameHandicapLine > 0.0) probP1GameHc += prob
+            }
+
+            val gamesSd = sqrt(max(4.0, expectedSqGames - expectedTotalGames * expectedTotalGames))
+            val safeOverGamesLine = roundHalf((expectedTotalGames - 0.85 * gamesSd).coerceAtLeast(if (bestOf == 5) 26.5 else 15.5))
+            var probSafeOverGames = 0.0
+            for ((key, prob) in matchGameDist) {
+                if (key.first.toDouble() > safeOverGamesLine) probSafeOverGames += prob
+            }
+            val safeProbGamesOver = probGamesOver.coerceIn(0.03, 0.97)
+            val safeProbGamesUnder = (1.0 - safeProbGamesOver).coerceIn(0.03, 0.97)
+            val safeProbP1Hc = probP1GameHc.coerceIn(0.03, 0.97)
+            val safeProbP2Hc = (1.0 - safeProbP1Hc).coerceIn(0.03, 0.97)
+            val clampedSafeOverGames = probSafeOverGames.coerceIn(0.65, 0.95)
+
+            val sentiment = computeTennisSentiment(
+                raw = raw,
+                markovP1Set = rawSetP,
+                mktP1Win = mktP1Win,
+                blendedP1Win = probP1Win
+            )
+
+            val markets = listOf(
+                evaluateMarket(raw, matchLabel, TennisMarketType.P1_ML, "Vencedor $p1Short", 0.0, raw.oddP1Ml, probP1Win, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.P2_ML, "Vencedor $p2Short", 0.0, raw.oddP2Ml, probP2Win, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.P1_WIN_A_SET, "$p1Short vence ≥1 Set", 0.5, fairBetclicOdd(probP1WinASet), probP1WinASet, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.P2_WIN_A_SET, "$p2Short vence ≥1 Set", 0.5, fairBetclicOdd(probP2WinASet), probP2WinASet, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.P1_SET1, "1.º Set • $p1Short", 0.0, raw.oddP1Set1, p, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.P2_SET1, "1.º Set • $p2Short", 0.0, raw.oddP2Set1, q, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.P1_STRAIGHT_SETS, "Sets Exatos $straightLabel1", 0.0, raw.oddP1StraightSets, probP1Straight, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.P2_STRAIGHT_SETS, "Sets Exatos $straightLabel2", 0.0, fairBetclicOdd(probP2Straight), probP2Straight, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.GAMES_SAFE_OVER, "Mais ${formatHalf(safeOverGamesLine)} jg (Seguro)", safeOverGamesLine, fairBetclicOdd(clampedSafeOverGames), clampedSafeOverGames, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.GAMES_OVER, "Mais ${formatHalf(raw.totalGamesLine)} jogos", raw.totalGamesLine, raw.oddGamesOver, safeProbGamesOver, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.GAMES_UNDER, "Menos ${formatHalf(raw.totalGamesLine)} jogos", raw.totalGamesLine, raw.oddGamesUnder, safeProbGamesUnder, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.OVER_SETS, overSetsLabel, overSetsNum, raw.oddOverSets, probOverSets, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.TIEBREAK_YES, "Tie-Break: Sim", 0.5, raw.oddTiebreakYes, probTiebreakMatch, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.P1_GAME_HANDICAP, "HC $p1Short $hc1Sign", raw.p1GameHandicapLine, raw.oddP1GameHc, safeProbP1Hc, sentiment.score),
+                evaluateMarket(raw, matchLabel, TennisMarketType.P2_GAME_HANDICAP, "HC $p2Short $hc2Sign", hc2Line, raw.oddP2GameHc, safeProbP2Hc, sentiment.score)
+            )
+
+            val bestMostProbable = markets
+                .filter {
+                    it.market != TennisMarketType.P1_GAME_HANDICAP &&
+                        it.market != TennisMarketType.P2_GAME_HANDICAP &&
+                        it.odd >= 1.14
+                }
+                .maxByOrNull { it.trueProbability * 0.85 + (it.sentimentScore / 100.0) * 0.25 }
+
+            return TennisMatchAnalysis(
+                rawMatch = raw,
+                probP1Win = probP1Win,
+                probP2Win = probP2Win,
+                probP1Set = p,
+                probP2Set = q,
+                expectedTotalGames = round1(expectedTotalGames),
+                expectedP1GameMargin = round1(expectedP1Margin),
+                expectedGamesPerSet = round1(setSummary.expectedGames),
+                probTiebreakInMatch = probTiebreakMatch,
+                probOverSets = probOverSets,
+                sentiment = sentiment,
+                setScoreDistribution = setScores,
+                markets = markets,
+                bestValueMarket = bestMostProbable
+            )
+        }
+
+        // LIVE CONDITIONING: compute exact conditional Markov set-score distribution from current sets & games
+        val liveState = parseLiveTennisState(raw.liveScoreText)
+        val setsToWin = (bestOf / 2) + 1
+        val curSetP1 = (p + (liveState.curSetG1 - liveState.curSetG2) * 0.08).coerceIn(0.06, 0.94)
+        val liveSetScores = computeConditionalSetScores(
+            sets1 = liveState.sets1,
+            sets2 = liveState.sets2,
+            setsToWin = setsToWin,
+            pCurrentSet = curSetP1,
+            pFutureSet = p
         )
 
-        val bestMostProbable = markets
+        val probP1Win = liveSetScores.filter { it.isPlayer1Win }.sumOf { it.probability }.coerceIn(0.02, 0.98)
+        val probP2Win = (1.0 - probP1Win).coerceIn(0.02, 0.98)
+        val probP1Straight = liveSetScores.firstOrNull { it.scoreLabel == "$setsToWin-0" }?.probability?.coerceIn(0.02, 0.96) ?: 0.0
+        val probP2Straight = liveSetScores.firstOrNull { it.scoreLabel == "0-$setsToWin" }?.probability?.coerceIn(0.02, 0.96) ?: 0.0
+        val probP1WinASet = if (liveState.sets1 >= 1) 1.0 else (1.0 - probP2Straight).coerceIn(0.05, 0.97)
+        val probP2WinASet = if (liveState.sets2 >= 1) 1.0 else (1.0 - probP1Straight).coerceIn(0.05, 0.97)
+
+        val minSetsForOver = if (bestOf == 5) 4 else 3
+        val overSetsAlreadySettled = (liveState.sets1 >= 1 && liveState.sets2 >= 1) || (liveState.sets1 + liveState.sets2 >= minSetsForOver)
+        val probOverSets = if (overSetsAlreadySettled) {
+            1.0
+        } else {
+            liveSetScores
+                .filter { sc ->
+                    val parts = sc.scoreLabel.split("-")
+                    ((parts.getOrNull(0)?.toIntOrNull() ?: 0) + (parts.getOrNull(1)?.toIntOrNull() ?: 0)) >= minSetsForOver
+                }
+                .sumOf { it.probability }
+                .coerceIn(0.03, 0.95)
+        }
+
+        // Remaining expected total games conditioned on games already played
+        val expectedFinalSets = liveSetScores.sumOf { sc ->
+            val parts = sc.scoreLabel.split("-")
+            val totS = (parts.getOrNull(0)?.toIntOrNull() ?: 0) + (parts.getOrNull(1)?.toIntOrNull() ?: 0)
+            totS * sc.probability
+        }.coerceAtLeast((liveState.sets1 + liveState.sets2 + 1).toDouble())
+        val completedSets = liveState.sets1 + liveState.sets2
+        val remFullSetsAfterCurrent = (expectedFinalSets - completedSets - 1.0).coerceAtLeast(0.0)
+        val remGamesInCurrentSet = max(2.0, setSummary.expectedGames - (liveState.curSetG1 + liveState.curSetG2))
+        val remExpectedGames = remGamesInCurrentSet + remFullSetsAfterCurrent * setSummary.expectedGames
+        val liveExpectedTotalGames = round1(liveState.totalGamesPlayed + remExpectedGames)
+        val liveGamesSd = sqrt(max(3.5, remExpectedGames * 1.15))
+
+        val liveSafeOverGamesLine = roundHalf(max(liveState.totalGamesPlayed + 2.5, liveExpectedTotalGames - 0.80 * liveGamesSd))
+        val probSafeOverGames = (1.0 - BasketballQuantEngine.normalCdf((liveSafeOverGamesLine - liveExpectedTotalGames) / liveGamesSd)).coerceIn(0.55, 0.95)
+
+        val liveMainGamesLine = if (raw.totalGamesLine > liveState.totalGamesPlayed + 0.5) {
+            raw.totalGamesLine
+        } else {
+            roundHalf(max(liveState.totalGamesPlayed + 3.5, liveExpectedTotalGames))
+        }
+        val probLiveGamesOver = (1.0 - BasketballQuantEngine.normalCdf((liveMainGamesLine - liveExpectedTotalGames) / liveGamesSd)).coerceIn(0.04, 0.96)
+        val probLiveGamesUnder = (1.0 - probLiveGamesOver).coerceIn(0.04, 0.96)
+
+        val noTbSingle = (1.0 - setSummary.probTiebreak).coerceIn(0.05, 0.99)
+        val remSetsForTb = (expectedFinalSets - completedSets).coerceAtLeast(0.5)
+        val probTiebreakMatch = if (liveState.hadTiebreak) 1.0 else (1.0 - noTbSingle.pow(remSetsForTb)).coerceIn(0.04, 0.90)
+
+        val liveExpMargin = round1(liveState.gamesDiffP1 + (probP1Win - 0.5) * 4.5)
+        val probLiveP1Hc = BasketballQuantEngine.normalCdf((liveExpMargin + raw.p1GameHandicapLine) / max(2.8, liveGamesSd * 0.85)).coerceIn(0.04, 0.96)
+        val probLiveP2Hc = (1.0 - probLiveP1Hc).coerceIn(0.04, 0.96)
+
+        val baseSentiment = computeTennisSentiment(
+            raw = raw,
+            markovP1Set = curSetP1,
+            mktP1Win = probP1Win,
+            blendedP1Win = probP1Win
+        )
+        val favLiveName = if (probP1Win >= probP2Win) p1Short else p2Short
+        val liveSentiment = baseSentiment.copy(
+            favoredSide = favLiveName,
+            summary = "Live Sets ${liveState.sets1}-${liveState.sets2} (${liveState.totalGamesPlayed} jogos) • Markov aponta $favLiveName (${(max(probP1Win, probP2Win) * 100).toInt()}%)."
+        )
+
+        val liveMarkets = mutableListOf(
+            evaluateMarket(raw, matchLabel, TennisMarketType.P1_ML, "Vencedor $p1Short", 0.0, fairBetclicOdd(probP1Win), probP1Win, liveSentiment.score),
+            evaluateMarket(raw, matchLabel, TennisMarketType.P2_ML, "Vencedor $p2Short", 0.0, fairBetclicOdd(probP2Win), probP2Win, liveSentiment.score),
+            evaluateMarket(raw, matchLabel, TennisMarketType.GAMES_SAFE_OVER, "Live Mais ${formatHalf(liveSafeOverGamesLine)} jg (Seguro)", liveSafeOverGamesLine, fairBetclicOdd(probSafeOverGames), probSafeOverGames, liveSentiment.score),
+            evaluateMarket(raw, matchLabel, TennisMarketType.GAMES_OVER, "Live Mais ${formatHalf(liveMainGamesLine)} jogos", liveMainGamesLine, fairBetclicOdd(probLiveGamesOver), probLiveGamesOver, liveSentiment.score),
+            evaluateMarket(raw, matchLabel, TennisMarketType.GAMES_UNDER, "Live Menos ${formatHalf(liveMainGamesLine)} jogos", liveMainGamesLine, fairBetclicOdd(probLiveGamesUnder), probLiveGamesUnder, liveSentiment.score),
+            evaluateMarket(raw, matchLabel, TennisMarketType.P1_GAME_HANDICAP, "HC $p1Short $hc1Sign", raw.p1GameHandicapLine, fairBetclicOdd(probLiveP1Hc), probLiveP1Hc, liveSentiment.score),
+            evaluateMarket(raw, matchLabel, TennisMarketType.P2_GAME_HANDICAP, "HC $p2Short $hc2Sign", hc2Line, fairBetclicOdd(probLiveP2Hc), probLiveP2Hc, liveSentiment.score)
+        )
+
+        if (liveState.sets1 == 0) {
+            liveMarkets.add(evaluateMarket(raw, matchLabel, TennisMarketType.P1_WIN_A_SET, "$p1Short vence ≥1 Set", 0.5, fairBetclicOdd(probP1WinASet), probP1WinASet, liveSentiment.score))
+            if (probP2Straight > 0.02) {
+                liveMarkets.add(evaluateMarket(raw, matchLabel, TennisMarketType.P2_STRAIGHT_SETS, "Sets Exatos $straightLabel2", 0.0, fairBetclicOdd(probP2Straight), probP2Straight, liveSentiment.score))
+            }
+        }
+        if (liveState.sets2 == 0) {
+            liveMarkets.add(evaluateMarket(raw, matchLabel, TennisMarketType.P2_WIN_A_SET, "$p2Short vence ≥1 Set", 0.5, fairBetclicOdd(probP2WinASet), probP2WinASet, liveSentiment.score))
+            if (probP1Straight > 0.02) {
+                liveMarkets.add(evaluateMarket(raw, matchLabel, TennisMarketType.P1_STRAIGHT_SETS, "Sets Exatos $straightLabel1", 0.0, fairBetclicOdd(probP1Straight), probP1Straight, liveSentiment.score))
+            }
+        }
+        if (completedSets == 0) {
+            liveMarkets.add(evaluateMarket(raw, matchLabel, TennisMarketType.P1_SET1, "1.º Set • $p1Short", 0.0, fairBetclicOdd(curSetP1), curSetP1, liveSentiment.score))
+            liveMarkets.add(evaluateMarket(raw, matchLabel, TennisMarketType.P2_SET1, "1.º Set • $p2Short", 0.0, fairBetclicOdd(1.0 - curSetP1), 1.0 - curSetP1, liveSentiment.score))
+        }
+        if (!overSetsAlreadySettled) {
+            liveMarkets.add(evaluateMarket(raw, matchLabel, TennisMarketType.OVER_SETS, overSetsLabel, overSetsNum, fairBetclicOdd(probOverSets), probOverSets, liveSentiment.score))
+        }
+        if (!liveState.hadTiebreak) {
+            liveMarkets.add(evaluateMarket(raw, matchLabel, TennisMarketType.TIEBREAK_YES, "Tie-Break: Sim", 0.5, fairBetclicOdd(probTiebreakMatch), probTiebreakMatch, liveSentiment.score))
+        }
+
+        val bestMostProbable = liveMarkets
             .filter {
                 it.market != TennisMarketType.P1_GAME_HANDICAP &&
                     it.market != TennisMarketType.P2_GAME_HANDICAP &&
-                    it.odd >= 1.14
+                    it.odd >= 1.12
             }
             .maxByOrNull { it.trueProbability * 0.85 + (it.sentimentScore / 100.0) * 0.25 }
+            ?: liveMarkets.maxByOrNull { it.trueProbability }
 
         return TennisMatchAnalysis(
             rawMatch = raw,
@@ -253,16 +391,84 @@ object TennisQuantEngine {
             probP2Win = probP2Win,
             probP1Set = p,
             probP2Set = q,
-            expectedTotalGames = round1(expectedTotalGames),
-            expectedP1GameMargin = round1(expectedP1Margin),
+            expectedTotalGames = liveExpectedTotalGames,
+            expectedP1GameMargin = liveExpMargin,
             expectedGamesPerSet = round1(setSummary.expectedGames),
             probTiebreakInMatch = probTiebreakMatch,
             probOverSets = probOverSets,
-            sentiment = sentiment,
-            setScoreDistribution = setScores,
-            markets = markets,
+            sentiment = liveSentiment,
+            setScoreDistribution = liveSetScores,
+            markets = liveMarkets,
             bestValueMarket = bestMostProbable
         )
+    }
+
+    private data class LiveTennisState(
+        val sets1: Int,
+        val sets2: Int,
+        val curSetG1: Int,
+        val curSetG2: Int,
+        val totalGamesPlayed: Int,
+        val gamesDiffP1: Int,
+        val hadTiebreak: Boolean
+    )
+
+    private fun parseLiveTennisState(scoreText: String): LiveTennisState {
+        val matches = Regex("(\\d+)\\s*-\\s*(\\d+)").findAll(scoreText).toList()
+        if (matches.isEmpty()) return LiveTennisState(0, 0, 0, 0, 0, 0, false)
+        var sets1 = 0
+        var sets2 = 0
+        var totalGames = 0
+        var diffP1 = 0
+        var curG1 = 0
+        var curG2 = 0
+        var hadTb = false
+        val lastIdx = matches.lastIndex
+        matches.forEachIndexed { idx, m ->
+            val g1 = m.groupValues[1].toIntOrNull() ?: 0
+            val g2 = m.groupValues[2].toIntOrNull() ?: 0
+            totalGames += g1 + g2
+            diffP1 += g1 - g2
+            if ((g1 == 7 && g2 == 6) || (g1 == 6 && g2 == 7)) hadTb = true
+            val isCompletedSet = idx < lastIdx || ((g1 >= 6 || g2 >= 6) && abs(g1 - g2) >= 2) || g1 == 7 || g2 == 7
+            if (isCompletedSet) {
+                if (g1 > g2) sets1++ else if (g2 > g1) sets2++
+            } else {
+                curG1 = g1
+                curG2 = g2
+            }
+        }
+        return LiveTennisState(sets1, sets2, curG1, curG2, totalGames, diffP1, hadTb)
+    }
+
+    private fun computeConditionalSetScores(
+        sets1: Int,
+        sets2: Int,
+        setsToWin: Int,
+        pCurrentSet: Double,
+        pFutureSet: Double
+    ): List<SetScoreProbability> {
+        val start1 = sets1.coerceIn(0, setsToWin)
+        val start2 = sets2.coerceIn(0, setsToWin)
+        if (start1 >= setsToWin || start2 >= setsToWin) {
+            return listOf(SetScoreProbability("$start1-$start2", 1.0, isPlayer1Win = start1 > start2))
+        }
+        val totals = LinkedHashMap<Pair<Int, Int>, Double>()
+        fun dfs(s1: Int, s2: Int, prob: Double, isFirstStep: Boolean) {
+            if (s1 == setsToWin || s2 == setsToWin) {
+                val key = s1 to s2
+                totals[key] = (totals[key] ?: 0.0) + prob
+                return
+            }
+            val pStep = if (isFirstStep) pCurrentSet else pFutureSet
+            dfs(s1 + 1, s2, prob * pStep, false)
+            dfs(s1, s2 + 1, prob * (1.0 - pStep), false)
+        }
+        dfs(start1, start2, 1.0, true)
+        val sum = totals.values.sum().coerceAtLeast(1e-9)
+        return totals.entries
+            .map { (k, v) -> SetScoreProbability("${k.first}-${k.second}", v / sum, isPlayer1Win = k.first > k.second) }
+            .sortedByDescending { it.probability }
     }
 
     private fun invertMatchProbToSetProb(targetMatchP: Double, bestOf: Int): Double {
@@ -512,25 +718,31 @@ object TennisQuantEngine {
     }
 
     private fun selectMostProbableSlip1Legs(analyses: List<TennisMatchAnalysis>): List<TennisMarketEvaluation> {
+        val poolMatches = analyses.filter { it.sentiment.level != SentimentLevel.CAUTION }
+            .let { if (it.size >= 2) it else analyses }
         val allowed = setOf(
             TennisMarketType.P1_ML,
             TennisMarketType.P2_ML,
             TennisMarketType.P1_WIN_A_SET,
             TennisMarketType.P2_WIN_A_SET
         )
-        val candidates = analyses.mapNotNull { m ->
-            val pool = m.markets.filter { it.market in allowed && it.trueProbability >= 0.66 && it.odd >= 1.12 }
+        val candidates = poolMatches.mapNotNull { m ->
+            val pool = m.markets.filter { it.market in allowed && it.trueProbability >= 0.66 && it.odd >= 1.15 }
+                .ifEmpty { m.markets.filter { it.market in allowed && it.odd >= 1.12 } }
                 .ifEmpty { m.markets.filter { it.market in allowed } }
             pool.maxByOrNull { eval ->
                 val mlBonus = if (eval.market == TennisMarketType.P1_ML || eval.market == TennisMarketType.P2_ML) 0.04 else 0.0
-                (eval.trueProbability * 1.40) + (m.sentiment.score / 100.0) * 0.35 + mlBonus
+                (eval.trueProbability * 1.38) + (m.sentiment.score / 100.0) * 0.35 + (eval.edge * 0.90) + mlBonus
             }
-        }.sortedByDescending { it.trueProbability * 1.3 + (it.sentimentScore / 100.0) * 0.35 }
+        }.sortedByDescending { it.trueProbability * 1.3 + (it.sentimentScore / 100.0) * 0.35 + it.edge * 0.7 }
 
         return candidates.take(min(3, max(2, candidates.size)))
     }
 
     private fun selectConsensusSlip2Legs(analyses: List<TennisMatchAnalysis>): List<TennisMarketEvaluation> {
+        val slip1Ids = selectMostProbableSlip1Legs(analyses).map { it.matchId }.toSet()
+        val poolMatches = analyses.filter { it.sentiment.level != SentimentLevel.CAUTION }
+            .let { if (it.size >= 2) it else analyses }
         val allowed = setOf(
             TennisMarketType.P1_ML,
             TennisMarketType.P2_ML,
@@ -540,13 +752,17 @@ object TennisQuantEngine {
             TennisMarketType.P1_WIN_A_SET,
             TennisMarketType.P2_WIN_A_SET
         )
-        val candidates = analyses.mapNotNull { m ->
-            val pool = m.markets.filter { it.market in allowed && it.trueProbability >= 0.60 && it.odd in 1.18..2.15 }
+        val candidates = poolMatches.mapNotNull { m ->
+            val pool = m.markets.filter { it.market in allowed && it.trueProbability >= 0.60 && it.odd in 1.20..2.20 }
                 .ifEmpty { m.markets.filter { it.market in allowed } }
             pool.maxByOrNull { eval ->
-                (eval.trueProbability * 1.25) + (m.sentiment.score / 100.0) * 0.30 + (eval.edge * 0.90)
+                val freshBonus = if (m.rawMatch.id !in slip1Ids) 0.07 else 0.0
+                (eval.trueProbability * 1.20) + (m.sentiment.score / 100.0) * 0.30 + (eval.edge * 1.15) + freshBonus
             }
-        }.sortedByDescending { it.trueProbability * 1.15 + (it.sentimentScore / 100.0) * 0.30 }
+        }.sortedByDescending {
+            val freshBonus = if (it.matchId !in slip1Ids) 0.08 else 0.0
+            it.trueProbability * 1.15 + (it.sentimentScore / 100.0) * 0.30 + it.edge + freshBonus
+        }
 
         return candidates.take(min(3, max(2, candidates.size)))
     }

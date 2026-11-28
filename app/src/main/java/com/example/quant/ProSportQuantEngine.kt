@@ -272,7 +272,7 @@ object ProSportQuantEngine {
         } else {
             "${shortName(raw.equipaFora)} (${(pAwayMl * 100).toInt()}%)"
         }
-        return ProSportMatchAnalysis(
+        val baseAnalysis = ProSportMatchAnalysis(
             rawMatch = raw,
             projectedHome = round2(projH),
             projectedAway = round2(projA),
@@ -291,6 +291,203 @@ object ProSportQuantEngine {
                 favoredSide = favoredSide,
                 summary = summary
             )
+        )
+        if (!raw.isLive) return baseAnalysis
+
+        return applyLiveConditioning(baseAnalysis)
+    }
+
+    private fun applyLiveConditioning(base: ProSportMatchAnalysis): ProSportMatchAnalysis {
+        val raw = base.rawMatch
+        val live = computeLiveTelemetry(base)
+        val curTotal = (live.homeScore + live.awayScore).toDouble()
+        val label = "${raw.equipaCasa} vs ${raw.equipaFora}"
+        val unitLabel = when (raw.sport) {
+            SportMode.HOCKEY -> "Golos"
+            SportMode.AMERICAN_FOOTBALL -> "pts"
+            SportMode.BASEBALL -> "Runs"
+            SportMode.MMA -> "Rounds"
+            else -> "pts"
+        }
+
+        // For NHL live regulation 1X/X2 & BTTS, compute exact remaining shifted Poisson distribution
+        var livePRegHome = live.liveHomeWinProb
+        var livePRegAway = live.liveAwayWinProb
+        var liveP1X = live.liveHomeWinProb
+        var livePX2 = live.liveAwayWinProb
+        var livePRegDraw = base.probRegDraw
+        var livePBtts = 0.0
+        if (raw.sport == SportMode.HOCKEY) {
+            val remH = (live.liveProjectedHome - live.homeScore).coerceAtLeast(0.08)
+            val remA = (live.liveProjectedAway - live.awayScore).coerceAtLeast(0.08)
+            var pH = 0.0
+            var pD = 0.0
+            var pA = 0.0
+            for (dh in 0..8) {
+                val ph = poissonPmf(dh, remH)
+                for (da in 0..8) {
+                    val prob = ph * poissonPmf(da, remA)
+                    val fh = live.homeScore + dh
+                    val fa = live.awayScore + da
+                    when {
+                        fh > fa -> pH += prob
+                        fh == fa -> pD += prob
+                        else -> pA += prob
+                    }
+                    if (fh >= 1 && fa >= 1) livePBtts += prob
+                }
+            }
+            val n = (pH + pD + pA).coerceAtLeast(1e-6)
+            pH /= n; pD /= n; pA /= n
+            livePRegHome = pH.coerceIn(0.03, 0.96)
+            livePRegDraw = pD.coerceIn(0.03, 0.96)
+            livePRegAway = pA.coerceIn(0.03, 0.96)
+            liveP1X = (pH + pD).coerceIn(0.04, 0.97)
+            livePX2 = (pA + pD).coerceIn(0.04, 0.97)
+            livePBtts = livePBtts.coerceIn(0.03, 0.97)
+        }
+
+        val hcEval = if (raw.sport != SportMode.MMA) {
+            evaluateCustomLine(base, live, ProSportCheckerScope.HANDICAP, raw.homeSpreadLine)
+        } else null
+
+        val liveMarkets = mutableListOf<ProSportMarketEvaluation>()
+        for (m in base.markets) {
+            when (m.market) {
+                ProSportMarketType.HOME_ML -> {
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, 0.0, estBookOdd(live.liveHomeWinProb), live.liveHomeWinProb))
+                }
+                ProSportMarketType.AWAY_ML -> {
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, 0.0, estBookOdd(live.liveAwayWinProb), live.liveAwayWinProb))
+                }
+                ProSportMarketType.REG_HOME -> {
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, 0.0, estBookOdd(livePRegHome), livePRegHome))
+                }
+                ProSportMarketType.REG_DRAW -> {
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, 0.0, estBookOdd(livePRegDraw), livePRegDraw))
+                }
+                ProSportMarketType.REG_AWAY -> {
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, 0.0, estBookOdd(livePRegAway), livePRegAway))
+                }
+                ProSportMarketType.REG_DC_1X -> {
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, 0.0, estBookOdd(liveP1X), liveP1X))
+                }
+                ProSportMarketType.REG_DC_X2 -> {
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, 0.0, estBookOdd(livePX2), livePX2))
+                }
+                ProSportMarketType.BTTS_YES -> {
+                    // Exclude if both teams have already scored
+                    if (live.homeScore == 0 || live.awayScore == 0) {
+                        liveMarkets.add(eval(raw, label, m.market, m.lineLabel, 0.0, estBookOdd(livePBtts), livePBtts))
+                    }
+                }
+                ProSportMarketType.FIRST_PERIOD_OVER -> {
+                    val stillOpen = when (raw.sport) {
+                        SportMode.HOCKEY -> live.periodNumber <= 1 && !live.isMidpointBreak && curTotal < 1.0
+                        SportMode.AMERICAN_FOOTBALL -> live.periodNumber <= 2 && !live.isMidpointBreak && curTotal <= m.numericLine
+                        SportMode.BASEBALL -> live.periodNumber <= 5 && curTotal <= m.numericLine
+                        else -> false
+                    }
+                    if (stillOpen) {
+                        val remP = evaluateCustomLine(base, live, ProSportCheckerScope.TOTAL, max(curTotal + 0.5, m.numericLine)).probOver
+                        liveMarkets.add(eval(raw, label, m.market, m.lineLabel, m.numericLine, estBookOdd(remP), remP))
+                    }
+                }
+                ProSportMarketType.HOME_TEAM_OVER -> {
+                    if (live.homeScore.toDouble() <= m.numericLine) {
+                        val pOver = evaluateCustomLine(base, live, ProSportCheckerScope.HOME_TEAM, m.numericLine).probOver
+                        liveMarkets.add(eval(raw, label, m.market, m.lineLabel, m.numericLine, estBookOdd(pOver), pOver))
+                    }
+                }
+                ProSportMarketType.AWAY_TEAM_OVER -> {
+                    if (live.awayScore.toDouble() <= m.numericLine) {
+                        val pOver = evaluateCustomLine(base, live, ProSportCheckerScope.AWAY_TEAM, m.numericLine).probOver
+                        liveMarkets.add(eval(raw, label, m.market, m.lineLabel, m.numericLine, estBookOdd(pOver), pOver))
+                    }
+                }
+                ProSportMarketType.SAFE_OVER -> {
+                    if (raw.sport == SportMode.MMA) {
+                        if (live.periodNumber < 2) {
+                            liveMarkets.add(m)
+                        }
+                    } else {
+                        val safeLine = roundHalf(max(curTotal + 0.5, live.liveSafeOverLine))
+                        val pOver = evaluateCustomLine(base, live, ProSportCheckerScope.TOTAL, safeLine).probOver
+                        liveMarkets.add(eval(raw, label, m.market, "Live Mais ${fmt1(safeLine)} $unitLabel (Seguro)", safeLine, estBookOdd(pOver), pOver))
+                    }
+                }
+                ProSportMarketType.SAFE_UNDER -> {
+                    if (raw.sport != SportMode.MMA) {
+                        val safeUnderLine = roundHalf(max(curTotal + 1.5, live.liveProjectedTotal + live.remainingStdDev * 0.95))
+                        val pUnder = evaluateCustomLine(base, live, ProSportCheckerScope.TOTAL, safeUnderLine).probUnder
+                        liveMarkets.add(eval(raw, label, m.market, "Live Menos ${fmt1(safeUnderLine)} $unitLabel (Seguro)", safeUnderLine, estBookOdd(pUnder), pUnder))
+                    }
+                }
+                ProSportMarketType.TOTAL_OVER -> {
+                    if (raw.sport == SportMode.MMA) {
+                        if (live.periodNumber.toDouble() <= m.numericLine) {
+                            liveMarkets.add(m)
+                        }
+                    } else {
+                        val targetLine = if (m.numericLine > curTotal) m.numericLine else roundHalf(max(curTotal + 0.5, live.liveProjectedTotal))
+                        val pOver = evaluateCustomLine(base, live, ProSportCheckerScope.TOTAL, targetLine).probOver
+                        liveMarkets.add(eval(raw, label, m.market, "Live Mais ${fmt1(targetLine)} $unitLabel", targetLine, estBookOdd(pOver), pOver))
+                    }
+                }
+                ProSportMarketType.TOTAL_UNDER -> {
+                    if (raw.sport == SportMode.MMA) {
+                        if (live.periodNumber.toDouble() <= m.numericLine) {
+                            liveMarkets.add(m)
+                        }
+                    } else {
+                        val targetLine = if (m.numericLine > curTotal) m.numericLine else roundHalf(max(curTotal + 0.5, live.liveProjectedTotal))
+                        val pUnder = evaluateCustomLine(base, live, ProSportCheckerScope.TOTAL, targetLine).probUnder
+                        liveMarkets.add(eval(raw, label, m.market, "Live Menos ${fmt1(targetLine)} $unitLabel", targetLine, estBookOdd(pUnder), pUnder))
+                    }
+                }
+                ProSportMarketType.HOME_SPREAD -> {
+                    val pH = hcEval?.probOver ?: m.trueProbability
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, m.numericLine, estBookOdd(pH), pH))
+                }
+                ProSportMarketType.AWAY_SPREAD -> {
+                    val pA = hcEval?.probUnder ?: m.trueProbability
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, m.numericLine, estBookOdd(pA), pA))
+                }
+                ProSportMarketType.GOES_DISTANCE,
+                ProSportMarketType.INSIDE_DISTANCE -> {
+                    val totalRounds = raw.regulationPeriods.coerceIn(3, 5)
+                    val progress = ((live.periodNumber - 1).coerceAtLeast(0).toDouble() / totalRounds).coerceIn(0.0, 0.85)
+                    val liveDecision = (m.trueProbability + if (m.market == ProSportMarketType.GOES_DISTANCE) progress * 0.25 else -progress * 0.25)
+                        .coerceIn(0.08, 0.92)
+                    liveMarkets.add(eval(raw, label, m.market, m.lineLabel, m.numericLine, estBookOdd(liveDecision), liveDecision))
+                }
+            }
+        }
+
+        val liveBestValue = liveMarkets.filter { it.odd >= 1.25 }.maxByOrNull { it.edge }
+            ?: liveMarkets.maxByOrNull { it.edge }
+        val liveBestSafe = liveMarkets.filter { it.trueProbability >= 0.62 && it.odd >= 1.12 }.maxByOrNull { it.trueProbability }
+            ?: liveMarkets.filter { it.odd >= 1.10 }.maxByOrNull { it.trueProbability }
+            ?: liveMarkets.maxByOrNull { it.trueProbability }
+
+        val liveFavSide = if (live.liveHomeWinProb >= live.liveAwayWinProb) {
+            "${shortName(raw.equipaCasa)} (${(live.liveHomeWinProb * 100).toInt()}%)"
+        } else {
+            "${shortName(raw.equipaFora)} (${(live.liveAwayWinProb * 100).toInt()}%)"
+        }
+        val liveSentiment = base.sentiment.copy(
+            favoredSide = liveFavSide,
+            summary = "${live.liveHeadline} • ${liveBestSafe?.lineLabel ?: liveFavSide}."
+        )
+
+        return base.copy(
+            probHomeMl = live.liveHomeWinProb,
+            probAwayMl = live.liveAwayWinProb,
+            probRegDraw = livePRegDraw,
+            markets = liveMarkets,
+            bestValueMarket = liveBestValue,
+            bestSafeMarket = liveBestSafe,
+            sentiment = liveSentiment
         )
     }
 
@@ -736,23 +933,33 @@ object ProSportQuantEngine {
         val allocation = QuantEngine.computeStakeAllocation(stakeMode, totalBudget)
         val analyses = fetchResult.matches.map { analyzeMatch(it) }
 
+        val healthyPool = analyses.filter { it.sentiment.level != SentimentLevel.CAUTION }
+            .let { if (it.size >= 2) it else analyses }
+
         val slip1Legs = pickUniqueMatchLegs(
-            analyses = analyses,
+            analyses = healthyPool,
             maxLegs = 3,
             selector = { m ->
                 m.markets
-                    .filter { it.trueProbability >= 0.64 && it.odd in 1.15..1.85 }
-                    .maxByOrNull { it.trueProbability + it.edge * 1.5 }
+                    .filter { it.trueProbability >= 0.64 && it.odd in 1.16..1.85 }
+                    .maxByOrNull { it.trueProbability + it.edge * 1.6 }
                     ?: m.bestSafeMarket
             }
         )
+        val slip1Ids = slip1Legs.map { it.matchId }.toSet()
+        val slip2Pool = if (healthyPool.size >= 4) {
+            val fresh = healthyPool.filter { it.rawMatch.id !in slip1Ids }
+            if (fresh.size >= 2) fresh else healthyPool
+        } else {
+            healthyPool
+        }
         val slip2Legs = pickUniqueMatchLegs(
-            analyses = analyses,
+            analyses = slip2Pool,
             maxLegs = 3,
             selector = { m ->
                 m.markets
                     .filter { it.odd in 1.45..2.45 }
-                    .maxByOrNull { it.edge + it.trueProbability * 0.25 }
+                    .maxByOrNull { it.edge * 1.35 + it.trueProbability * 0.28 }
                     ?: m.bestValueMarket
             }
         )

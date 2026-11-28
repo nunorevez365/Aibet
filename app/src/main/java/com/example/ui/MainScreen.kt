@@ -26,18 +26,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -165,15 +168,15 @@ fun MainScreen(
     }
 
     // Agile real-time Radar loop:
-    // - 15s across ALL tabs whenever the user has watched (marked) matches
-    // - 20s on Todos (tab 1) and Matriz Quant (tab 2)
+    // - 12s across ALL tabs whenever the user has watched (marked) matches
+    // - 15s on Todos (tab 1) and Matriz Quant (tab 2)
     val hasWatched = uiState.watchedMatchKeys.isNotEmpty()
     LaunchedEffect(uiState.liveAutoRefreshEnabled, selectedTab, hasWatched) {
         if (uiState.liveAutoRefreshEnabled && (hasWatched || selectedTab == 1 || selectedTab == 2)) {
             if ((selectedTab == 1 || selectedTab == 2) && uiState.allTodaySlate.lastUpdatedLabel.isNotBlank()) {
                 viewModel.pulseLiveNow(silent = true)
             }
-            val intervalMs = if (hasWatched) 15_000L else 20_000L
+            val intervalMs = if (hasWatched) 12_000L else 15_000L
             while (true) {
                 delay(intervalMs)
                 viewModel.pulseLiveNow(silent = true)
@@ -240,8 +243,10 @@ fun MainScreen(
                                 label = {
                                     Text(
                                         text = stringResource(tab.titleRes),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 },
@@ -315,7 +320,22 @@ fun MainScreen(
                             .fillMaxSize()
                             .widthIn(max = 840.dp)
                     ) {
+                        val liveTotalCount = remember(uiState.allTodaySlate) {
+                            uiState.allTodaySlate.footballMatches.count { it.rawMatch.isLive } +
+                                uiState.allTodaySlate.basketballMatches.count { it.rawMatch.isLive } +
+                                uiState.allTodaySlate.tennisMatches.count { it.rawMatch.isLive } +
+                                uiState.allTodaySlate.proSportMatches.count { it.rawMatch.isLive }
+                        }
                         AppVersionTopBar(
+                            liveCount = liveTotalCount,
+                            isPulsing = uiState.isLivePulsing,
+                            onLiveQuickAction = {
+                                viewModel.pulseLiveNow(silent = false)
+                                if (selectedTab != 1) {
+                                    selectedTab = 1
+                                    viewModel.loadAllTodayMatches(forceRefresh = false)
+                                }
+                            },
                             onVersionClick = { showVersionDialog = true }
                         )
 
@@ -454,6 +474,9 @@ fun MainScreen(
 
 @Composable
 private fun AppVersionTopBar(
+    liveCount: Int,
+    isPulsing: Boolean,
+    onLiveQuickAction: () -> Unit,
     onVersionClick: () -> Unit
 ) {
     val badgeCd = stringResource(R.string.cd_app_version_badge)
@@ -461,52 +484,133 @@ private fun AppVersionTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Surface(
-                onClick = onVersionClick,
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics { contentDescription = badgeCd }
-                    .testTag("app_version_badge")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.NewReleases,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp)
-                    )
                     Text(
-                        text = stringResource(
-                            R.string.app_version_badge_format,
-                            BuildConfig.VERSION_NAME,
-                            BuildConfig.VERSION_CODE
-                        ),
+                        text = "BQ",
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = MonoFontFamily,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                     )
+                }
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Quick LIVE Pulse & 1-tap refresh pill
+                val hasLive = liveCount > 0
+                Surface(
+                    onClick = onLiveQuickAction,
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (hasLive) {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasLive) MaterialTheme.colorScheme.error.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("topbar_live_pulse_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (isPulsing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 2.dp,
+                                color = if (hasLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            )
+                        } else if (hasLive) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(MaterialTheme.colorScheme.error, CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = "Atualizar Live",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = if (hasLive) "LIVE $liveCount" else "LIVE",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onVersionClick,
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = badgeCd }
+                        .testTag("app_version_badge")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.NewReleases,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.app_version_badge_format,
+                                BuildConfig.VERSION_NAME,
+                                BuildConfig.VERSION_CODE
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }

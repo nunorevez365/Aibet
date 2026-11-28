@@ -406,4 +406,311 @@ class QuantEngineTest {
         assertEquals("Jannik Sinner", restored.matches[0].jogador1)
         assertEquals(com.example.quant.TennisSurface.INDOOR, restored.matches[0].superficie)
     }
+
+    @Test
+    fun liveConditioning_excludesSettledMarketsAndImpossibleScoresAcrossAllSports() {
+        // 1. Live Football at 1-2 (39'): exact bug from screenshot (Central Coast Mariners vs Auckland FC)
+        val liveFootball = RawMatchData(
+            id = "aus_live_1",
+            dataHoraWet = "LIVE 1-2 (39')",
+            competicao = "Austrália • A-League",
+            equipaCasa = "Central Coast Mariners FC",
+            equipaFora = "Auckland FC",
+            xgCasaEstimado = 1.45,
+            xgForaEstimado = 1.55,
+            lesoesChave = "Ao vivo",
+            eloCasaEstimado = 1540.0,
+            eloForaEstimado = 1610.0,
+            odd1 = 2.95,
+            oddX = 3.30,
+            odd2 = 2.25,
+            oddOver25 = 1.72,
+            oddUnder35 = 1.42,
+            oddBtts = 1.65,
+            isLive = true,
+            liveScoreText = "1-2 (39')"
+        )
+        val fbAnalysis = QuantEngine.analyzeMatch(liveFootball)
+        assertTrue(
+            "Live 1-2 must never contain 1.5 or 2.5 goal lines",
+            fbAnalysis.markets.none { it.effectiveDisplayName.contains("1.5") || it.effectiveDisplayName.contains("2.5") }
+        )
+        assertTrue(
+            "Live 1-2 must exclude already-settled BTTS markets",
+            fbAnalysis.markets.none {
+                it.market == com.example.quant.MarketType.BTTS || it.market == com.example.quant.MarketType.BTTS_NO
+            }
+        )
+        assertTrue(
+            "Live 1-2 must offer dynamic Mais de 3.5 Golos",
+            fbAnalysis.markets.any { it.effectiveDisplayName.contains("3.5") }
+        )
+        assertTrue(
+            "Every live exact scoreline must be reachable (>= 1-2)",
+            fbAnalysis.topScorelines.isNotEmpty() && fbAnalysis.topScorelines.all { it.homeGoals >= 1 && it.awayGoals >= 2 }
+        )
+        assertTrue(
+            "Live sentiment must not recommend settled Mais 1.5",
+            !fbAnalysis.sentiment.summary.contains("Mais 1.5")
+        )
+
+        // 2. Live Basketball at 68-62 Q3 (130 pts scored)
+        val liveBasket = com.example.quant.RawBasketballMatchData(
+            id = "nba_live_1",
+            dataHoraWet = "LIVE 68-62 Q3",
+            competicao = "NBA",
+            equipaCasa = "Boston Celtics",
+            equipaFora = "Miami Heat",
+            expectedPtsHome = 114.0,
+            expectedPtsAway = 108.0,
+            paceNotes = "Ao vivo",
+            homeWinRate = 0.70,
+            awayWinRate = 0.55,
+            isNbaFormat = true,
+            totalLine = 220.5,
+            homeSpreadLine = -5.5,
+            q1TotalLine = 55.5,
+            htTotalLine = 110.5,
+            homeTeamTotalLine = 112.5,
+            altSafeTotalLine = 212.5,
+            oddHomeMl = 1.45,
+            oddAwayMl = 2.80,
+            oddHomeSpread = 1.90,
+            oddAwaySpread = 1.90,
+            oddTotalOver = 1.90,
+            oddTotalUnder = 1.90,
+            oddQ1Over = 1.88,
+            oddQ1Under = 1.88,
+            oddHtOver = 1.88,
+            oddHomeTeamOver = 1.88,
+            oddAltSafeOver = 1.40,
+            isLive = true,
+            liveScoreText = "68-62 (6:00 - 3rd)"
+        )
+        val bkAnalysis = com.example.quant.BasketballQuantEngine.analyzeMatch(liveBasket)
+        assertTrue(
+            "Q3 live basketball must exclude settled Q1 and HT markets",
+            bkAnalysis.markets.none {
+                it.market == com.example.quant.BasketballMarketType.Q1_OVER ||
+                    it.market == com.example.quant.BasketballMarketType.Q1_UNDER ||
+                    it.market == com.example.quant.BasketballMarketType.Q1_OVER_SAFE_SD ||
+                    it.market == com.example.quant.BasketballMarketType.HT_OVER ||
+                    it.market == com.example.quant.BasketballMarketType.HT_OVER_SAFE_SD
+            }
+        )
+        assertTrue(
+            "All live safe over tiers must be strictly above 130 pts",
+            bkAnalysis.safeOverTiers.all { it.linePoints > 130.0 }
+        )
+
+        // 3. Live Tennis at 6-4 3-2 (P1 won Set 1, 15 games played)
+        val liveTennis = com.example.quant.RawTennisMatchData(
+            id = "atp_live_1",
+            dataHoraWet = "LIVE 6-4 3-2",
+            torneio = "ATP Masters",
+            ronda = "Quartos",
+            circuito = "ATP",
+            superficie = com.example.quant.TennisSurface.HARD,
+            bestOfSets = 3,
+            jogador1 = "Carlos Alcaraz",
+            jogador2 = "Taylor Fritz",
+            ranking1 = 2,
+            ranking2 = 5,
+            serveHoldProb1 = 0.85,
+            serveHoldProb2 = 0.82,
+            surfaceNotes = "Ao vivo",
+            totalGamesLine = 14.5,
+            p1GameHandicapLine = -2.5,
+            oddP1Ml = 1.55,
+            oddP2Ml = 2.45,
+            oddP1Set1 = 1.62,
+            oddP2Set1 = 2.25,
+            oddGamesOver = 1.88,
+            oddGamesUnder = 1.88,
+            oddP1GameHc = 1.88,
+            oddP2GameHc = 1.88,
+            oddP1StraightSets = 2.30,
+            oddOverSets = 2.25,
+            oddTiebreakYes = 1.90,
+            isLive = true,
+            liveScoreText = "6-4 3-2"
+        )
+        val tnAnalysis = com.example.quant.TennisQuantEngine.analyzeMatch(liveTennis)
+        assertTrue(
+            "Live Tennis after Set 1 must exclude Set 1, P1 win a set, and P2 straight sets",
+            tnAnalysis.markets.none {
+                it.market == com.example.quant.TennisMarketType.P1_SET1 ||
+                    it.market == com.example.quant.TennisMarketType.P2_SET1 ||
+                    it.market == com.example.quant.TennisMarketType.P1_WIN_A_SET ||
+                    it.market == com.example.quant.TennisMarketType.P2_STRAIGHT_SETS
+            }
+        )
+        assertTrue(
+            "Live Tennis after P1 wins Set 1 must exclude impossible 0-2 set score",
+            tnAnalysis.setScoreDistribution.none { it.scoreLabel == "0-2" }
+        )
+        val tnSafeOver = tnAnalysis.markets.first { it.market == com.example.quant.TennisMarketType.GAMES_SAFE_OVER }
+        assertTrue("Live safe over games line must exceed 15 played games", tnSafeOver.numericLine > 15.0)
+
+        // 4. Live NHL at 3-2 in 2nd Period (5 goals, both scored)
+        val liveNhl = com.example.quant.RawProSportMatchData(
+            id = "nhl_live_1",
+            sport = com.example.quant.SportMode.HOCKEY,
+            dataHoraWet = "LIVE 3-2 2nd",
+            competicao = "NHL",
+            equipaCasa = "Toronto Maple Leafs",
+            equipaFora = "Boston Bruins",
+            expectedHome = 3.2,
+            expectedAway = 2.9,
+            notes = "Ao vivo",
+            homeWinRate = 0.60,
+            awayWinRate = 0.56,
+            totalLine = 5.5,
+            homeSpreadLine = -1.5,
+            oddHomeMl = 1.82,
+            oddAwayMl = 2.02,
+            oddHomeSpread = 2.45,
+            oddAwaySpread = 1.58,
+            oddTotalOver = 1.85,
+            oddTotalUnder = 1.95,
+            isLive = true,
+            liveScoreText = "3-2 (10:00 - 2nd)",
+            regulationPeriods = 3,
+            periodMinutes = 20
+        )
+        val nhlAnalysis = com.example.quant.ProSportQuantEngine.analyzeMatch(liveNhl)
+        assertTrue(
+            "Live NHL 3-2 in 2nd period must exclude BTTS and 1st-period markets",
+            nhlAnalysis.markets.none {
+                it.market == com.example.quant.ProSportMarketType.BTTS_YES ||
+                    it.market == com.example.quant.ProSportMarketType.FIRST_PERIOD_OVER
+            }
+        )
+        val nhlSafeOver = nhlAnalysis.markets.first { it.market == com.example.quant.ProSportMarketType.SAFE_OVER }
+        assertTrue("Live NHL safe over line must be strictly above 5 goals", nhlSafeOver.numericLine > 5.0)
+    }
+
+    @Test
+    fun v210_betclicHandicapsTeamTotalsAndAntiTrapFormalization_workAccurately() {
+        // 1. Football Handicap (Pre-match & Live 2-0 lead) + Plano B alternatives
+        val fbPre = RawMatchData(
+            id = "fb_hc_1", dataHoraWet = "2026-11-28 20:00 WET", competicao = "Liga Portugal Betclic",
+            equipaCasa = "Sporting CP", equipaFora = "Estoril Praia",
+            xgCasaEstimado = 2.35, xgForaEstimado = 0.75, lesoesChave = "Sem baixas",
+            eloCasaEstimado = 1810.0, eloForaEstimado = 1540.0,
+            odd1 = 1.35, oddX = 4.90, odd2 = 8.20, oddOver25 = 1.62, oddUnder35 = 1.50, oddBtts = 1.95
+        )
+        val fbPreAnalysis = QuantEngine.analyzeMatch(fbPre)
+        val fbPreHalf = com.example.quant.ProTipsterEngine.computeFootballHalfTimeProfile(fbPreAnalysis)
+        val fbPreLive = com.example.quant.ProTipsterEngine.computeLiveFootballTelemetry(fbPreAnalysis, fbPreHalf)
+        val preHc = com.example.quant.ProTipsterEngine.evaluateFootballHandicap(
+            analysis = fbPreAnalysis,
+            halfProfile = fbPreHalf,
+            live = fbPreLive,
+            homeHandicapLine = -0.5,
+            betclicOddHome = 1.40,
+            betclicOddAway = 3.10
+        )
+        assertEquals(1.0, preHc.probSideA + preHc.probSideB, 0.02)
+        assertTrue("Strong favorite must have >65% on -0.5 HC", preHc.probSideA > 0.65)
+        val fbAlts = com.example.quant.ProTipsterEngine.buildBetclicFootballAlternatives(fbPreAnalysis, fbPreHalf, fbPreLive)
+        assertTrue("Plano B Football must provide at least 3 alternatives", fbAlts.size >= 3)
+
+        val fbLive20 = fbPre.copy(id = "fb_hc_live", isLive = true, liveScoreText = "2-0 (62')")
+        val fbLiveAnalysis = QuantEngine.analyzeMatch(fbLive20)
+        val fbLiveHalf = com.example.quant.ProTipsterEngine.computeFootballHalfTimeProfile(fbLiveAnalysis)
+        val fbLiveTel = com.example.quant.ProTipsterEngine.computeLiveFootballTelemetry(fbLiveAnalysis, fbLiveHalf)
+        val liveHc = com.example.quant.ProTipsterEngine.evaluateFootballHandicap(
+            analysis = fbLiveAnalysis,
+            halfProfile = fbLiveHalf,
+            live = fbLiveTel,
+            homeHandicapLine = -0.5
+        )
+        assertTrue("2-0 live lead at 62' must strongly favor Home -0.5 (>88%)", liveHc.probSideA > 0.88)
+
+        // 2. Basketball Team Total (Casa & Fora) with live floor
+        val bkLive = com.example.quant.RawBasketballMatchData(
+            id = "bk_tt_1", dataHoraWet = "LIVE 64-52 Q3", competicao = "NBA",
+            equipaCasa = "Boston Celtics", equipaFora = "Miami Heat",
+            expectedPtsHome = 116.0, expectedPtsAway = 104.0, paceNotes = "Ao vivo",
+            homeWinRate = 0.72, awayWinRate = 0.52, isNbaFormat = true,
+            totalLine = 220.5, homeSpreadLine = -6.5, q1TotalLine = 55.5, htTotalLine = 110.5,
+            homeTeamTotalLine = 114.5, altSafeTotalLine = 212.5,
+            oddHomeMl = 1.42, oddAwayMl = 2.90, oddHomeSpread = 1.90, oddAwaySpread = 1.90,
+            oddTotalOver = 1.90, oddTotalUnder = 1.90, oddQ1Over = 1.88, oddQ1Under = 1.88,
+            oddHtOver = 1.88, oddHomeTeamOver = 1.88, oddAltSafeOver = 1.40,
+            isLive = true, liveScoreText = "64-52 (6:00 - 3rd)"
+        )
+        val bkAnalysis = com.example.quant.BasketballQuantEngine.analyzeMatch(bkLive)
+        val bkTel = com.example.quant.ProTipsterEngine.computeLiveBasketballTelemetry(bkAnalysis)
+        val bkBreak = com.example.quant.ProTipsterEngine.computeLiveBasketballPeriodBreakdown(bkAnalysis, bkTel)
+        val settledTeamEval = com.example.quant.ProTipsterEngine.evaluateBasketballTeamTotal(
+            analysis = bkAnalysis, live = bkTel, breakdown = bkBreak, isHomeTeam = true, targetLine = 60.5
+        )
+        assertEquals(0.99, settledTeamEval.probOver, 1e-6)
+        val liveTeamEval = com.example.quant.ProTipsterEngine.evaluateBasketballTeamTotal(
+            analysis = bkAnalysis, live = bkTel, breakdown = bkBreak, isHomeTeam = true, targetLine = 114.5
+        )
+        assertEquals(1.0, liveTeamEval.probOver + liveTeamEval.probUnder, 0.02)
+
+        // 3. Tennis Game & Set Handicaps + Live Played Games Floor + Plano B
+        val tnLive = com.example.quant.RawTennisMatchData(
+            id = "tn_hc_1", dataHoraWet = "LIVE 6-4 3-2", torneio = "ATP Masters",
+            ronda = "Quartos", circuito = "ATP", superficie = com.example.quant.TennisSurface.HARD,
+            bestOfSets = 3, jogador1 = "Jannik Sinner", jogador2 = "Taylor Fritz",
+            ranking1 = 1, ranking2 = 5, serveHoldProb1 = 0.87, serveHoldProb2 = 0.80,
+            surfaceNotes = "Ao vivo", totalGamesLine = 22.5, p1GameHandicapLine = -3.5,
+            oddP1Ml = 1.32, oddP2Ml = 3.40, oddP1Set1 = 1.42, oddP2Set1 = 2.85,
+            oddGamesOver = 1.88, oddGamesUnder = 1.88, oddP1GameHc = 1.88, oddP2GameHc = 1.88,
+            oddP1StraightSets = 1.80, oddOverSets = 2.40, oddTiebreakYes = 2.00,
+            isLive = true, liveScoreText = "6-4 3-2"
+        )
+        val tnAnalysis = com.example.quant.TennisQuantEngine.analyzeMatch(tnLive)
+        val tnTel = com.example.quant.ProTipsterEngine.computeLiveTennisTelemetry(tnAnalysis)
+        assertEquals(15, com.example.quant.ProTipsterEngine.livePlayedTennisGames(tnLive.liveScoreText))
+        val tnGamesSettled = com.example.quant.ProTipsterEngine.evaluateTennisGamesLine(tnAnalysis, 14.5, live = tnTel)
+        assertEquals(0.99, tnGamesSettled.probOver, 1e-6)
+        val tnSetHc = com.example.quant.ProTipsterEngine.evaluateTennisHandicap(
+            analysis = tnAnalysis, live = tnTel, isSetHandicap = true, p1HandicapLine = -1.5
+        )
+        assertEquals(1.0, tnSetHc.probSideA + tnSetHc.probSideB, 0.02)
+        val tnGameHc = com.example.quant.ProTipsterEngine.evaluateTennisHandicap(
+            analysis = tnAnalysis, live = tnTel, isSetHandicap = false, p1HandicapLine = -2.5
+        )
+        assertTrue("Stronger server ahead 6-4 3-2 should favor P1 -2.5 games", tnGameHc.probSideA > 0.55)
+        val tnAlts = com.example.quant.ProTipsterEngine.buildBetclicTennisAlternatives(tnAnalysis, tnTel)
+        assertTrue("Plano B Tennis must return at least 3 alternatives", tnAlts.size >= 3)
+
+        // 4. Anti-trap ticket formalization: late live 84' match must be excluded from Boletim 1 when healthy matches exist
+        val lateLiveTrap = RawMatchData(
+            id = "late_trap", dataHoraWet = "LIVE 2-0 (84')", competicao = "Liga Teste",
+            equipaCasa = "Equipa A", equipaFora = "Equipa B",
+            xgCasaEstimado = 2.1, xgForaEstimado = 0.9, lesoesChave = "Ao vivo",
+            eloCasaEstimado = 1750.0, eloForaEstimado = 1580.0,
+            odd1 = 1.45, oddX = 4.20, odd2 = 6.50, oddOver25 = 1.72, oddUnder35 = 1.42, oddBtts = 1.85,
+            isLive = true, liveScoreText = "2-0 (84')"
+        )
+        val healthySlate = listOf(
+            lateLiveTrap,
+            RawMatchData("h1", "2026-11-28 18:00 WET", "Liga Portugal", "Sporting CP", "Casa Pia", 2.25, 0.70, "Sem baixas", 1800.0, 1520.0, 1.38, 4.60, 7.80, 1.68, 1.46, 1.95),
+            RawMatchData("h2", "2026-11-28 20:00 WET", "Liga Portugal", "SL Benfica", "Rio Ave", 2.10, 0.85, "Sem baixas", 1790.0, 1550.0, 1.44, 4.40, 7.00, 1.70, 1.45, 1.90),
+            RawMatchData("h3", "2026-11-28 20:30 WET", "Liga Portugal", "FC Porto", "Farense", 2.15, 0.80, "Sem baixas", 1785.0, 1510.0, 1.40, 4.50, 7.40, 1.66, 1.48, 1.92),
+            RawMatchData("h4", "2026-11-28 17:00 WET", "Premier League", "Arsenal", "Brentford", 2.05, 0.90, "Sem baixas", 1840.0, 1640.0, 1.48, 4.30, 6.40, 1.72, 1.44, 1.82)
+        )
+        val antiTrapBundle = QuantEngine.buildAnalysisBundle(
+            fetchResult = GroundedFetchResult(
+                cycleInfo = QuantEngine.detectCurrentPortugalCycle(),
+                matches = healthySlate,
+                sources = emptyList(),
+                searchQueries = emptyList(),
+                modelSummaryNote = "Teste anti-armadilha"
+            ),
+            stakeMode = StakeMode.FREEBET,
+            totalBudget = 10.0
+        )
+        assertTrue(
+            "Late live 84' match must be excluded from Boletim 1 when healthy matches exist",
+            antiTrapBundle.slip1.selections.none { it.matchId == "late_trap" }
+        )
+    }
 }

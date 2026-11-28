@@ -862,7 +862,7 @@ class BetViewModel(
     fun pulseLiveNow(silent: Boolean = false) {
         val current = _uiState.value
         if (current.isLivePulsing || current.allTodaySlate.isLoading) return
-        if (silent && (System.currentTimeMillis() - lastPulseCompletedMs) < 12_000L) return
+        if (silent && (System.currentTimeMillis() - lastPulseCompletedMs) < 8_000L) return
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLivePulsing = true) }

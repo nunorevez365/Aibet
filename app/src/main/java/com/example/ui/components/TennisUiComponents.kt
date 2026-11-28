@@ -303,41 +303,22 @@ fun TennisSlipCard(
                 )
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Prob. Real: ${QuantFormatters.percent(slip.combinedTrueProb)}  •  Edge: ${QuantFormatters.signedPercentDirect(slip.edgePercent)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedButton(
-                    onClick = onSave,
-                    enabled = !isSaved,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("save_tennis_slip_${slip.type.code.lowercase()}"),
-                    border = BorderStroke(1.dp, if (isSaved) MaterialTheme.colorScheme.outline else accentColor)
-                ) {
-                    Icon(
-                        imageVector = if (isSaved) Icons.Filled.CheckCircle else Icons.Filled.BookmarkBorder,
-                        contentDescription = null,
-                        tint = if (isSaved) MaterialTheme.colorScheme.primary else accentColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isSaved) stringResource(R.string.label_saved) else stringResource(R.string.label_save_slip),
-                        color = if (isSaved) MaterialTheme.colorScheme.primary else accentColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            BetclicTicketFooterActions(
+                title = "Ténis • ${slip.title}",
+                combinedOdd = slip.combinedOdd,
+                combinedTrueProb = slip.combinedTrueProb,
+                edgePercent = slip.edgePercent,
+                stake = slip.stake,
+                legSummaries = slip.selections.map {
+                    "${it.matchLabel} → ${it.lineLabel} (@${QuantFormatters.odd(it.odd)})"
+                },
+                accentColor = accentColor,
+                isSaved = isSaved,
+                saveEnabled = slip.selections.isNotEmpty(),
+                saveTestTag = "save_tennis_slip_${slip.type.code.lowercase()}",
+                copyTestTag = "copy_tennis_slip_${slip.type.code.lowercase()}",
+                onSave = onSave
+            )
         }
     }
 }

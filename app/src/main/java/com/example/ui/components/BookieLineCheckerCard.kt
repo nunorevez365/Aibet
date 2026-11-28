@@ -59,6 +59,7 @@ import com.example.quant.BookieLineEvaluation
 import com.example.quant.BookieLineVerdict
 import com.example.quant.FootballLineScope
 import com.example.quant.HalfTimeProfile
+import com.example.quant.HandicapLineEvaluation
 import com.example.quant.LiveBasketballPeriodBreakdown
 import com.example.quant.LiveBasketballTelemetry
 import com.example.quant.LiveFootballTelemetry
@@ -74,8 +75,20 @@ import java.util.Locale
 
 private enum class BasketballCheckerTab(val label: String) {
     TOTAL_POINTS("Total Pontos"),
-    FULL_HANDICAP("Handicap Final"),
-    SECOND_HALF("2.ª Parte")
+    FULL_HANDICAP("Handicap"),
+    SECOND_HALF("2.ª Parte"),
+    TEAM_TOTALS("Pts Equipa")
+}
+
+private enum class FootballCheckerMode(val label: String) {
+    GOALS("Golos & Partes"),
+    HANDICAP("Handicap ±")
+}
+
+private enum class TennisCheckerTab(val label: String) {
+    TOTAL_GAMES("Total Jogos"),
+    GAME_HANDICAP("HC Jogos"),
+    SET_HANDICAP("HC Sets")
 }
 
 /**
@@ -110,6 +123,14 @@ fun BasketballBookieLineCheckerCard(
         BasketballQuantEngine.roundHalf(-(breakdown.live2HProjectedHome - breakdown.live2HProjectedAway))
     }
     var selected2HSpread by remember(analysis.rawMatch.id, live.isLive) { mutableDoubleStateOf(default2HSpread) }
+
+    var teamTotalIsHome by remember(analysis.rawMatch.id) { mutableStateOf(true) }
+    val defaultTeamLine = remember(analysis.rawMatch.id, teamTotalIsHome, live.isLive, breakdown.finalProjectedHome, breakdown.finalProjectedAway) {
+        val rawProj = if (teamTotalIsHome) breakdown.finalProjectedHome else breakdown.finalProjectedAway
+        val floorLive = if (!live.isLive) 10.5 else (if (teamTotalIsHome) live.homePts else live.awayPts) + 0.5
+        BasketballQuantEngine.roundHalf(kotlin.math.max(rawProj, floorLive))
+    }
+    var selectedTeamLine by remember(analysis.rawMatch.id, teamTotalIsHome, live.isLive) { mutableDoubleStateOf(defaultTeamLine) }
 
     var oddInput by remember(analysis.rawMatch.id, selectedTab) { mutableStateOf("") }
     val parsedOdd = oddInput.replace(',', '.').toDoubleOrNull()?.takeIf { it > 1.01 }
@@ -151,6 +172,17 @@ fun BasketballBookieLineCheckerCard(
             betclicOddAway = parsedOdd
         )
     }
+    val teamTotalEval = remember(analysis, live, breakdown, teamTotalIsHome, selectedTeamLine, parsedOdd) {
+        ProTipsterEngine.evaluateBasketballTeamTotal(
+            analysis = analysis,
+            live = live,
+            breakdown = breakdown,
+            isHomeTeam = teamTotalIsHome,
+            targetLine = selectedTeamLine,
+            betclicOddOver = parsedOdd,
+            betclicOddUnder = parsedOdd
+        )
+    }
     val alternatives = remember(analysis, live, breakdown) {
         ProTipsterEngine.buildBetclicBasketballAlternatives(analysis, live, breakdown)
     }
@@ -169,29 +201,28 @@ fun BasketballBookieLineCheckerCard(
         ) {
             BookieCheckerHeader(
                 title = "Testar Mercados Reais da Betclic",
-                subtitle = "A Betclic bloqueou os Totais? Testa aqui Total Pontos, Handicap Final ou 2.ª Parte (Resultado & Handicap) com proteção Anti-Armadilha."
+                subtitle = "A Betclic mexeu nas linhas? Testa Total, Handicap, 2.ª Parte ou Pontos por Equipa com proteção Anti-Armadilha."
             )
 
-            // 3 Market Tabs (Total Pontos | Handicap Final | 2.ª Parte)
-            Row(
+            // 4 Scrollable Market Tabs — zero clipped text on any phone width
+            LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                BasketballCheckerTab.entries.forEach { tab ->
+                items(BasketballCheckerTab.entries) { tab ->
                     FilterChip(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
                         modifier = Modifier
-                            .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("basket_checker_tab_${tab.name.lowercase(Locale.ROOT)}"),
                         label = {
                             Text(
                                 text = tab.label,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -529,6 +560,121 @@ fun BasketballBookieLineCheckerCard(
                         eval = secondHalfHcEval,
                         homeTeam = analysis.rawMatch.equipaCasa,
                         awayTeam = analysis.rawMatch.equipaFora
+                    )
+                }
+
+                BasketballCheckerTab.TEAM_TOTALS -> {
+                    val minTeamFloor = if (!live.isLive) 15.5 else ((if (teamTotalIsHome) live.homePts else live.awayPts) + 0.5)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = teamTotalIsHome,
+                            onClick = { teamTotalIsHome = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("basket_team_total_home"),
+                            label = {
+                                Text(
+                                    text = "Casa: ${analysis.rawMatch.equipaCasa.take(12)}",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                        FilterChip(
+                            selected = !teamTotalIsHome,
+                            onClick = { teamTotalIsHome = false },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("basket_team_total_away"),
+                            label = {
+                                Text(
+                                    text = "Fora: ${analysis.rawMatch.equipaFora.take(12)}",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.tertiary
+                            )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StepLineButton(
+                            label = "-2",
+                            onClick = { selectedTeamLine = BasketballQuantEngine.roundHalf((selectedTeamLine - 2.0).coerceAtLeast(minTeamFloor)) },
+                            testTag = "basket_team_minus2"
+                        )
+                        StepLineButton(
+                            label = "-1",
+                            onClick = { selectedTeamLine = BasketballQuantEngine.roundHalf((selectedTeamLine - 1.0).coerceAtLeast(minTeamFloor)) },
+                            testTag = "basket_team_minus1"
+                        )
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = "Linha Equipa",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "%.1f pts", selectedTeamLine),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        StepLineButton(
+                            label = "+1",
+                            onClick = { selectedTeamLine = BasketballQuantEngine.roundHalf((selectedTeamLine + 1.0).coerceAtMost(185.5)) },
+                            testTag = "basket_team_plus1"
+                        )
+                        StepLineButton(
+                            label = "+2",
+                            onClick = { selectedTeamLine = BasketballQuantEngine.roundHalf((selectedTeamLine + 2.0).coerceAtMost(185.5)) },
+                            testTag = "basket_team_plus2"
+                        )
+                    }
+
+                    BookieOddOptionalInput(
+                        value = oddInput,
+                        onValueChange = { oddInput = it },
+                        testTag = "basket_team_odd_input"
+                    )
+
+                    BookieEvaluationResultPanel(
+                        eval = teamTotalEval,
+                        overLabel = "MAIS ${String.format(Locale.US, "%.1f", teamTotalEval.line)}",
+                        underLabel = "MENOS ${String.format(Locale.US, "%.1f", teamTotalEval.line)}"
                     )
                 }
             }
@@ -891,7 +1037,10 @@ private fun BetclicPlanoBAlternativesSection(
 }
 
 /**
- * Interactive "Testar Linha Real da Betclic (Anti-Armadilha)" for Football (Full Match, 1H, 2H).
+ * Interactive "Testar Mercados Reais da Betclic" for Football:
+ * - Mode 1: Golos & Partes (Jogo Todo, 1.ª Parte, 2.ª Parte, Golos Casa, Golos Fora) — live-filtered so settled lines NEVER show!
+ * - Mode 2: Handicap Futebol (±0.5, ±1.5, ±2.5) powered by exact Dixon-Coles / live Poisson matrix.
+ * - Ranked "Plano B Betclic Futebol" alternatives.
  */
 @Composable
 fun FootballBookieLineCheckerCard(
@@ -900,27 +1049,55 @@ fun FootballBookieLineCheckerCard(
     live: LiveFootballTelemetry,
     modifier: Modifier = Modifier
 ) {
+    var checkerMode by remember(analysis.rawMatch.id) { mutableStateOf(FootballCheckerMode.GOALS) }
     val defaultScope = remember(analysis.rawMatch.id, live.isLive, live.isFirstHalf) {
         if (live.isLive && live.isFirstHalf) FootballLineScope.FIRST_HALF else FootballLineScope.FULL_MATCH
     }
     var selectedScope by remember(analysis.rawMatch.id) { mutableStateOf(defaultScope) }
-    val availableLines = when (selectedScope) {
-        FootballLineScope.FULL_MATCH -> listOf(0.5, 1.5, 2.5, 3.5, 4.5, 5.5)
-        FootballLineScope.FIRST_HALF, FootballLineScope.SECOND_HALF -> listOf(0.5, 1.5, 2.5)
-        FootballLineScope.HOME_TEAM, FootballLineScope.AWAY_TEAM -> listOf(0.5, 1.5, 2.5, 3.5, 4.5)
+
+    val availableLines = remember(selectedScope, live.isLive, live.homeGoals, live.awayGoals, live.isFirstHalf) {
+        val currentForScope = when {
+            !live.isLive -> 0
+            selectedScope == FootballLineScope.FULL_MATCH -> live.homeGoals + live.awayGoals
+            selectedScope == FootballLineScope.FIRST_HALF -> live.homeGoals + live.awayGoals
+            selectedScope == FootballLineScope.SECOND_HALF -> 0
+            selectedScope == FootballLineScope.HOME_TEAM -> live.homeGoals
+            else -> live.awayGoals
+        }
+        val base = when (selectedScope) {
+            FootballLineScope.FULL_MATCH -> listOf(0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5)
+            FootballLineScope.FIRST_HALF, FootballLineScope.SECOND_HALF -> listOf(0.5, 1.5, 2.5, 3.5, 4.5)
+            FootballLineScope.HOME_TEAM, FootballLineScope.AWAY_TEAM -> listOf(0.5, 1.5, 2.5, 3.5, 4.5, 5.5)
+        }
+        val openOnly = if (live.isLive) base.filter { it > currentForScope.toDouble() } else base
+        openOnly.ifEmpty { listOf(currentForScope + 0.5, currentForScope + 1.5, currentForScope + 2.5) }
     }
-    var selectedLine by remember(analysis.rawMatch.id, selectedScope, live.homeGoals, live.awayGoals) {
-        mutableDoubleStateOf(
-            when (selectedScope) {
-                FootballLineScope.FULL_MATCH -> if (live.isLive) (live.homeGoals + live.awayGoals) + 0.5 else 2.5
-                FootballLineScope.FIRST_HALF -> if (live.isLive && live.isFirstHalf) (live.homeGoals + live.awayGoals) + 0.5 else 0.5
-                FootballLineScope.SECOND_HALF -> 0.5
-                FootballLineScope.HOME_TEAM -> if (live.isLive) live.homeGoals + 0.5 else 1.5
-                FootballLineScope.AWAY_TEAM -> if (live.isLive) live.awayGoals + 0.5 else 0.5
-            }.coerceIn(availableLines.first(), availableLines.last())
-        )
+
+    var selectedLine by remember(analysis.rawMatch.id, selectedScope, availableLines) {
+        val desired = when (selectedScope) {
+            FootballLineScope.FULL_MATCH -> if (live.isLive) (live.homeGoals + live.awayGoals) + 0.5 else 2.5
+            FootballLineScope.FIRST_HALF -> if (live.isLive && live.isFirstHalf) (live.homeGoals + live.awayGoals) + 0.5 else 0.5
+            FootballLineScope.SECOND_HALF -> 0.5
+            FootballLineScope.HOME_TEAM -> if (live.isLive) live.homeGoals + 0.5 else 1.5
+            FootballLineScope.AWAY_TEAM -> if (live.isLive) live.awayGoals + 0.5 else 0.5
+        }
+        mutableDoubleStateOf(availableLines.firstOrNull { it >= desired } ?: availableLines.first())
     }
-    var oddInput by remember(analysis.rawMatch.id, selectedScope) { mutableStateOf("") }
+
+    val footballHcPresets = remember { listOf(-2.5, -1.5, -0.5, 0.5, 1.5, 2.5) }
+    val defaultFootballHc = remember(analysis.rawMatch.id, live.isLive, live.homeGoals, live.awayGoals) {
+        val pHome = if (live.isLive) live.liveProb1 else analysis.prob1
+        val pAway = if (live.isLive) live.liveProb2 else analysis.prob2
+        when {
+            pHome >= 0.62 -> -0.5
+            pAway >= 0.62 -> 0.5
+            pHome >= pAway -> -0.5
+            else -> 0.5
+        }
+    }
+    var selectedFootballHc by remember(analysis.rawMatch.id) { mutableDoubleStateOf(defaultFootballHc) }
+
+    var oddInput by remember(analysis.rawMatch.id, checkerMode, selectedScope) { mutableStateOf("") }
     val parsedOdd = oddInput.replace(',', '.').toDoubleOrNull()?.takeIf { it > 1.01 }
 
     val eval = remember(analysis, halfProfile, live, selectedLine, selectedScope, parsedOdd) {
@@ -933,6 +1110,19 @@ fun FootballBookieLineCheckerCard(
             betclicOddOver = parsedOdd,
             betclicOddUnder = parsedOdd
         )
+    }
+    val hcEval = remember(analysis, halfProfile, live, selectedFootballHc, parsedOdd) {
+        ProTipsterEngine.evaluateFootballHandicap(
+            analysis = analysis,
+            halfProfile = halfProfile,
+            live = live,
+            homeHandicapLine = selectedFootballHc,
+            betclicOddHome = parsedOdd,
+            betclicOddAway = parsedOdd
+        )
+    }
+    val alternatives = remember(analysis, halfProfile, live) {
+        ProTipsterEngine.buildBetclicFootballAlternatives(analysis, halfProfile, live)
     }
 
     val homeShort = analysis.rawMatch.equipaCasa.take(10)
@@ -951,27 +1141,28 @@ fun FootballBookieLineCheckerCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             BookieCheckerHeader(
-                title = "Testar Linha Real da Betclic (Golos)",
-                subtitle = "Escolhe Jogo Todo, Parte ou Golos por Equipa (Casa/Fora) e testa a linha exata aberta na Betclic agora."
+                title = "Verificador Betclic (Golos, Partes & Handicap)",
+                subtitle = "Testa a linha exata ou handicap aberto na Betclic — já filtrado acima do marcador live, com Plano B automático."
             )
 
-            // Scope chips (Jogo Todo / 1.ª Parte / 2.ª Parte / Golos Casa / Golos Fora)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(FootballLineScope.entries) { scope ->
-                    val chipText = when (scope) {
-                        FootballLineScope.HOME_TEAM -> "Casa ($homeShort)"
-                        FootballLineScope.AWAY_TEAM -> "Fora ($awayShort)"
-                        else -> scope.label
-                    }
+            // Mode Toggle: Golos & Partes | Handicap ±
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FootballCheckerMode.entries.forEach { mode ->
                     FilterChip(
-                        selected = selectedScope == scope,
-                        onClick = { selectedScope = scope },
+                        selected = checkerMode == mode,
+                        onClick = { checkerMode = mode },
                         modifier = Modifier
+                            .weight(1f)
                             .heightIn(min = 48.dp)
-                            .testTag("football_scope_${scope.name.lowercase(Locale.ROOT)}"),
+                            .testTag("football_checker_mode_${mode.name.lowercase(Locale.ROOT)}"),
                         label = {
                             Text(
-                                text = chipText,
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -985,49 +1176,139 @@ fun FootballBookieLineCheckerCard(
                 }
             }
 
-            // Goal line chips
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(availableLines) { line ->
-                    FilterChip(
-                        selected = selectedLine == line,
-                        onClick = { selectedLine = line },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("football_line_$line"),
-                        label = {
-                            Text(
-                                text = "${String.format(Locale.US, "%.1f", line)} golos",
-                                fontFamily = MonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
+            if (checkerMode == FootballCheckerMode.GOALS) {
+                // Scope chips (Jogo Todo / 1.ª Parte / 2.ª Parte / Golos Casa / Golos Fora)
+                val visibleScopes = remember(live.isLive, live.isFirstHalf) {
+                    if (live.isLive && !live.isFirstHalf) {
+                        FootballLineScope.entries.filter { it != FootballLineScope.FIRST_HALF }
+                    } else {
+                        FootballLineScope.entries
+                    }
                 }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(visibleScopes) { scope ->
+                        val chipText = when (scope) {
+                            FootballLineScope.HOME_TEAM -> "Casa ($homeShort)"
+                            FootballLineScope.AWAY_TEAM -> "Fora ($awayShort)"
+                            else -> scope.label
+                        }
+                        FilterChip(
+                            selected = selectedScope == scope,
+                            onClick = { selectedScope = scope },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("football_scope_${scope.name.lowercase(Locale.ROOT)}"),
+                            label = {
+                                Text(
+                                    text = chipText,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.secondary
+                            )
+                        )
+                    }
+                }
+
+                // Live-filtered Goal line chips (only strictly open lines!)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(availableLines) { line ->
+                        FilterChip(
+                            selected = selectedLine == line,
+                            onClick = { selectedLine = line },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("football_line_$line"),
+                            label = {
+                                Text(
+                                    text = "${String.format(Locale.US, "%.1f", line)} golos",
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                }
+
+                BookieOddOptionalInput(
+                    value = oddInput,
+                    onValueChange = { oddInput = it },
+                    testTag = "football_checker_odd_input"
+                )
+
+                BookieEvaluationResultPanel(
+                    eval = eval,
+                    overLabel = "ACIMA ${String.format(Locale.US, "%.1f", eval.line)}",
+                    underLabel = "ABAIXO ${String.format(Locale.US, "%.1f", eval.line)}"
+                )
+            } else {
+                // Football Handicap Mode (±0.5, ±1.5, ±2.5)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(footballHcPresets) { hc ->
+                        val sign = if (hc > 0) "+${String.format(Locale.US, "%.1f", hc)}" else String.format(Locale.US, "%.1f", hc)
+                        FilterChip(
+                            selected = selectedFootballHc == hc,
+                            onClick = { selectedFootballHc = hc },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("football_hc_$hc"),
+                            label = {
+                                Text(
+                                    text = "Casa $sign",
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                }
+
+                BookieOddOptionalInput(
+                    value = oddInput,
+                    onValueChange = { oddInput = it },
+                    testTag = "football_hc_odd_input"
+                )
+
+                GenericHandicapResultPanel(eval = hcEval)
             }
 
-            BookieOddOptionalInput(
-                value = oddInput,
-                onValueChange = { oddInput = it },
-                testTag = "football_checker_odd_input"
-            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            BookieEvaluationResultPanel(
-                eval = eval,
-                overLabel = "ACIMA ${String.format(Locale.US, "%.1f", eval.line)}",
-                underLabel = "ABAIXO ${String.format(Locale.US, "%.1f", eval.line)}"
+            BetclicPlanoBAlternativesSection(
+                alternatives = alternatives,
+                onSelectAlternative = { alt ->
+                    checkerMode = if (alt.marketTag.contains("Handicap", ignoreCase = true)) {
+                        FootballCheckerMode.HANDICAP
+                    } else {
+                        FootballCheckerMode.GOALS
+                    }
+                }
             )
         }
     }
 }
 
 /**
- * Interactive "Testar Linha Real da Betclic (Anti-Armadilha)" for Tennis Total Games + Fair Winner Odds.
+ * Interactive "Verificador Betclic (Ténis)":
+ * - Total Jogos (with live played-games floor so settled lines are never shown)
+ * - Handicap de Jogos (±1.5..±6.5)
+ * - Handicap de Sets (-1.5 / +1.5)
+ * - Ranked "Plano B Betclic Ténis" alternatives.
  */
 @Composable
 fun TennisBookieLineCheckerCard(
@@ -1035,20 +1316,63 @@ fun TennisBookieLineCheckerCard(
     live: LiveTennisTelemetry,
     modifier: Modifier = Modifier
 ) {
-    val defaultLine = remember(analysis.rawMatch.id) {
-        BasketballQuantEngine.roundHalf(analysis.rawMatch.totalGamesLine)
+    var selectedTab by remember(analysis.rawMatch.id) { mutableStateOf(TennisCheckerTab.TOTAL_GAMES) }
+    val playedLiveGames = remember(analysis.rawMatch.id, analysis.rawMatch.liveScoreText, live.isLive) {
+        if (live.isLive) ProTipsterEngine.livePlayedTennisGames(analysis.rawMatch.liveScoreText) else 0
     }
-    var selectedLine by remember(analysis.rawMatch.id) { mutableDoubleStateOf(defaultLine) }
-    var oddInput by remember(analysis.rawMatch.id) { mutableStateOf("") }
+    val minOpenGames = remember(playedLiveGames, live.isLive) {
+        if (live.isLive) (playedLiveGames + 0.5).coerceAtLeast(12.5) else 14.5
+    }
+    val defaultLine = remember(analysis.rawMatch.id, minOpenGames, analysis.expectedTotalGames) {
+        BasketballQuantEngine.roundHalf(
+            kotlin.math.max(minOpenGames, if (live.isLive) analysis.expectedTotalGames else analysis.rawMatch.totalGamesLine)
+        )
+    }
+    var selectedLine by remember(analysis.rawMatch.id, minOpenGames) { mutableDoubleStateOf(defaultLine) }
+    var selectedGameHc by remember(analysis.rawMatch.id) {
+        mutableDoubleStateOf(BasketballQuantEngine.roundHalf(analysis.rawMatch.p1GameHandicapLine))
+    }
+    val setHcOptions = remember(analysis.rawMatch.bestOfSets) {
+        if (analysis.rawMatch.bestOfSets >= 5) listOf(-2.5, -1.5, 1.5, 2.5) else listOf(-1.5, 1.5)
+    }
+    var selectedSetHc by remember(analysis.rawMatch.id) {
+        mutableDoubleStateOf(if (analysis.probP1Win >= analysis.probP2Win) -1.5 else 1.5)
+    }
+
+    var oddInput by remember(analysis.rawMatch.id, selectedTab) { mutableStateOf("") }
     val parsedOdd = oddInput.replace(',', '.').toDoubleOrNull()?.takeIf { it > 1.01 }
 
-    val eval = remember(analysis, selectedLine, parsedOdd) {
+    val gamesEval = remember(analysis, live, selectedLine, parsedOdd) {
         ProTipsterEngine.evaluateTennisGamesLine(
             analysis = analysis,
             targetGamesLine = selectedLine,
             betclicOddOver = parsedOdd,
-            betclicOddUnder = parsedOdd
+            betclicOddUnder = parsedOdd,
+            live = live
         )
+    }
+    val gameHcEval = remember(analysis, live, selectedGameHc, parsedOdd) {
+        ProTipsterEngine.evaluateTennisHandicap(
+            analysis = analysis,
+            live = live,
+            isSetHandicap = false,
+            p1HandicapLine = selectedGameHc,
+            betclicOddP1 = parsedOdd,
+            betclicOddP2 = parsedOdd
+        )
+    }
+    val setHcEval = remember(analysis, live, selectedSetHc, parsedOdd) {
+        ProTipsterEngine.evaluateTennisHandicap(
+            analysis = analysis,
+            live = live,
+            isSetHandicap = true,
+            p1HandicapLine = selectedSetHc,
+            betclicOddP1 = parsedOdd,
+            betclicOddP2 = parsedOdd
+        )
+    }
+    val alternatives = remember(analysis, live) {
+        ProTipsterEngine.buildBetclicTennisAlternatives(analysis, live)
     }
 
     val p1Short = TennisQuantEngine.shortSurname(analysis.rawMatch.jogador1)
@@ -1069,8 +1393,8 @@ fun TennisBookieLineCheckerCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             BookieCheckerHeader(
-                title = "Testar Linha Real da Betclic (Ténis)",
-                subtitle = "Confirma se a linha de Total de Jogos ou a odd do vencedor na Betclic tem valor real ou foi cortada pela casa."
+                title = "Verificador Betclic (Jogos, HC Jogos & Sets)",
+                subtitle = "Testa Total de Jogos, Handicap de Jogos ou Handicap de Sets abertos na Betclic + Plano B automático."
             )
 
             // Minimum Fair Odds for Winner (Anti-Juice Filter)
@@ -1080,85 +1404,326 @@ fun TennisBookieLineCheckerCard(
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Odd Mínima Justa (Vencedor)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "$p1Short ≥ @${QuantFormatters.odd(minOddP1)}  |  $p2Short ≥ @${QuantFormatters.odd(minOddP2)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = MonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    Text(
+                        text = "Odd Mínima Justa (Vencedor ML)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "$p1Short ≥ @${QuantFormatters.odd(minOddP1)}  |  $p2Short ≥ @${QuantFormatters.odd(minOddP2)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StepLineButton(
-                    label = "-1",
-                    onClick = { selectedLine = BasketballQuantEngine.roundHalf((selectedLine - 1.0).coerceAtLeast(14.5)) },
-                    testTag = "tennis_checker_minus1"
-                )
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+            // 3 Scrollable Tabs (Total Jogos | HC Jogos | HC Sets)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(TennisCheckerTab.entries) { tab ->
+                    FilterChip(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("tennis_checker_tab_${tab.name.lowercase(Locale.ROOT)}"),
+                        label = {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.secondary
+                        )
+                    )
+                }
+            }
+
+            when (selectedTab) {
+                TennisCheckerTab.TOTAL_GAMES -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Total de Jogos Betclic",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        StepLineButton(
+                            label = "-1",
+                            onClick = { selectedLine = BasketballQuantEngine.roundHalf((selectedLine - 1.0).coerceAtLeast(minOpenGames)) },
+                            testTag = "tennis_checker_minus1"
                         )
-                        Text(
-                            text = String.format(Locale.US, "%.1f jogos", selectedLine),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontFamily = MonoFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.secondary
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = if (live.isLive) "Jogos (atual: $playedLiveGames)" else "Total de Jogos Betclic",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "%.1f jogos", selectedLine),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                        StepLineButton(
+                            label = "+1",
+                            onClick = { selectedLine = BasketballQuantEngine.roundHalf((selectedLine + 1.0).coerceAtMost(56.5)) },
+                            testTag = "tennis_checker_plus1"
                         )
                     }
+
+                    BookieOddOptionalInput(
+                        value = oddInput,
+                        onValueChange = { oddInput = it },
+                        testTag = "tennis_checker_odd_input"
+                    )
+
+                    BookieEvaluationResultPanel(
+                        eval = gamesEval,
+                        overLabel = "MAIS ${String.format(Locale.US, "%.1f", gamesEval.line)}",
+                        underLabel = "MENOS ${String.format(Locale.US, "%.1f", gamesEval.line)}"
+                    )
                 }
-                StepLineButton(
-                    label = "+1",
-                    onClick = { selectedLine = BasketballQuantEngine.roundHalf((selectedLine + 1.0).coerceAtMost(50.5)) },
-                    testTag = "tennis_checker_plus1"
-                )
+
+                TennisCheckerTab.GAME_HANDICAP -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StepLineButton(
+                            label = "-1",
+                            onClick = { selectedGameHc = BasketballQuantEngine.roundHalf((selectedGameHc - 1.0).coerceAtLeast(-9.5)) },
+                            testTag = "tennis_hc_minus1"
+                        )
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = "Handicap $p1Short",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val hcSign = if (selectedGameHc > 0) "+${String.format(Locale.US, "%.1f", selectedGameHc)}" else String.format(Locale.US, "%.1f", selectedGameHc)
+                                Text(
+                                    text = "$hcSign jogos",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        StepLineButton(
+                            label = "+1",
+                            onClick = { selectedGameHc = BasketballQuantEngine.roundHalf((selectedGameHc + 1.0).coerceAtMost(9.5)) },
+                            testTag = "tennis_hc_plus1"
+                        )
+                    }
+
+                    BookieOddOptionalInput(
+                        value = oddInput,
+                        onValueChange = { oddInput = it },
+                        testTag = "tennis_hc_odd_input"
+                    )
+
+                    GenericHandicapResultPanel(eval = gameHcEval)
+                }
+
+                TennisCheckerTab.SET_HANDICAP -> {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(setHcOptions) { sHc ->
+                            val sign = if (sHc > 0) "+${String.format(Locale.US, "%.1f", sHc)}" else String.format(Locale.US, "%.1f", sHc)
+                            FilterChip(
+                                selected = selectedSetHc == sHc,
+                                onClick = { selectedSetHc = sHc },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("tennis_set_hc_$sHc"),
+                                label = {
+                                    Text(
+                                        text = "$p1Short $sign sets",
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+                    }
+
+                    BookieOddOptionalInput(
+                        value = oddInput,
+                        onValueChange = { oddInput = it },
+                        testTag = "tennis_set_hc_odd_input"
+                    )
+
+                    GenericHandicapResultPanel(eval = setHcEval)
+                }
             }
 
-            BookieOddOptionalInput(
-                value = oddInput,
-                onValueChange = { oddInput = it },
-                testTag = "tennis_checker_odd_input"
-            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            BookieEvaluationResultPanel(
-                eval = eval,
-                overLabel = "MAIS ${String.format(Locale.US, "%.1f", eval.line)}",
-                underLabel = "MENOS ${String.format(Locale.US, "%.1f", eval.line)}"
+            BetclicPlanoBAlternativesSection(
+                alternatives = alternatives,
+                onSelectAlternative = { alt ->
+                    selectedTab = when {
+                        alt.marketTag.contains("Sets", ignoreCase = true) -> TennisCheckerTab.SET_HANDICAP
+                        alt.marketTag.contains("Jogos", ignoreCase = true) && alt.marketTag.contains("Handicap", ignoreCase = true) -> TennisCheckerTab.GAME_HANDICAP
+                        else -> TennisCheckerTab.TOTAL_GAMES
+                    }
+                }
             )
+        }
+    }
+}
+
+@Composable
+private fun GenericHandicapResultPanel(
+    eval: HandicapLineEvaluation
+) {
+    val fracA = eval.probSideA.toFloat().coerceIn(0.05f, 0.95f)
+    val verdictAccent = if (eval.isTrap) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val verdictContainer = if (eval.isTrap) {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "${eval.sideALabel}: ${QuantFormatters.percent(eval.probSideA)} (≥@${QuantFormatters.odd(eval.fairOddA)})",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "${eval.sideBLabel}: ${QuantFormatters.percent(eval.probSideB)} (≥@${QuantFormatters.odd(eval.fairOddB)})",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(9.dp)
+                .clip(RoundedCornerShape(5.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(fracA)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f - fracA)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.secondary)
+            )
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small,
+            color = verdictContainer,
+            border = BorderStroke(1.2.dp, verdictAccent.copy(alpha = 0.7f))
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = if (eval.isTrap) Icons.Filled.Block else Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = verdictAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = eval.verdictTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = verdictAccent
+                    )
+                }
+                Text(
+                    text = eval.verdictDetail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (eval.edgeAtOdd != null) {
+                    val edgePct = eval.edgeAtOdd * 100.0
+                    val edgeText = if (edgePct >= 0.0) {
+                        "Valor Real nessa Odd Betclic: +${String.format(Locale.US, "%.1f%%", edgePct)} (A favor de ti!)"
+                    } else {
+                        "Margem da Casa nessa Odd: ${String.format(Locale.US, "%.1f%%", edgePct)} (Casa em vantagem)"
+                    }
+                    Text(
+                        text = edgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = if (edgePct >= 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                }
+            }
         }
     }
 }

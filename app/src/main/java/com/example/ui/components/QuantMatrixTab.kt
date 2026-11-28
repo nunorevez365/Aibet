@@ -837,7 +837,7 @@ private fun MarketValuationTableCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = eval.market.code,
+                            text = eval.effectiveCode,
                             style = MaterialTheme.typography.labelLarge,
                             color = if (isPositive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,

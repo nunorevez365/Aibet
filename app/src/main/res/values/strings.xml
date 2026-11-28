@@ -3,8 +3,8 @@
     <string name="app_subtitle">Motor Quantitativo • Betclic PT</string>
     <string name="tab_slips">Boletins</string>
     <string name="tab_hourly">Todos</string>
-    <string name="tab_matrix">Matriz Quant</string>
-    <string name="tab_history">Histórico/ROI</string>
+    <string name="tab_matrix">Matriz</string>
+    <string name="tab_history">ROI</string>
     <string name="cta_analyze_generate">Analisar &amp; Gerar Boletins</string>
     <string name="cta_analyzing">A executar pipeline quantitativo…</string>
     <string name="cta_retry">Tentar Novamente</string>
@@ -37,5 +37,5 @@
     <string name="app_version_badge_format">v%1$s (#%2$d)</string>
     <string name="app_version_dialog_title">BetQuant AI • Versão %1$s (Build %2$d)</string>
     <string name="app_version_dialog_close">Fechar</string>
-    <string name="app_version_changelog">• Correção crítica de arranque (v2.0.1): inicialização preguiçosa (lazy) do motor IA dos novos desportos e proteção completa no restauro de cache e base de dados.\n• 7 Desportos Betclic integrados: Futebol, Basquetebol, Ténis, Hóquei (NHL), Futebol Americano (NFL/NCAA), Basebol (MLB) e UFC/MMA.\n• Seleção de cartões corrigida por ID único em Todos, Radar e Boletins.\n• Versão sempre visível no topo da app.</string>
+    <string name="app_version_changelog">• Simulador Betclic Completo (v2.1.0): Handicaps em Futebol (Dixon-Coles 12x12 + Poisson Live), Pontos por Equipa em Basquetebol (Casa/Fora), Handicaps de Jogos e Sets em Ténis + Plano B automático quando a Betclic fecha ou ajusta linhas.\n• Formalização Anti-Armadilha de Boletins: exclusão de jogos em alerta/reta final live, diversificação entre Boletim 1 e Boletim 2, barra de Odd Justa Mínima anti-margem e cópia em 1 toque para a Betclic.\n• Tempo Real &amp; Radar Betclic mais rápidos (12–15s) com indicador LIVE clicável no topo para os 7 desportos.\n• Interface limpa sem letras cortadas (separadores, nomes de ligas, badges sharp e banners de melhor entrada).</string>
 </resources>
