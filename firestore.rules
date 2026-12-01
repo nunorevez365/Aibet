@@ -1,0 +1,345 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Core Helpers
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'nuno.revez@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        hasUserDoc() &&
+        currentUserData().role == 'ADMIN' &&
+        currentUserData().status == 'ACTIVE'
+      );
+    }
+
+    function isActiveLicensedUser() {
+      return isAdmin() || (
+        hasUserDoc() &&
+        currentUserData().status == 'ACTIVE' &&
+        'licenseExpiresAt' in currentUserData() &&
+        currentUserData().licenseExpiresAt is timestamp &&
+        currentUserData().licenseExpiresAt > request.time
+      );
+    }
+
+    function isChatGloballyEnabled() {
+      return !exists(/databases/$(database)/documents/app_settings/global) ||
+        get(/databases/$(database)/documents/app_settings/global).data.chatEnabled == true;
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Helpers (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'status', 'licenseExpiresAt', 'lastRedeemedCode', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['USER', 'ADMIN'] &&
+        data.status in ['ACTIVE', 'BLOCKED'] &&
+        (!('licenseExpiresAt' in data) || data.licenseExpiresAt == null || data.licenseExpiresAt is timestamp) &&
+        (!('lastRedeemedCode' in data) || data.lastRedeemedCode == null || (data.lastRedeemedCode is string && data.lastRedeemedCode.size() >= 6 && data.lastRedeemedCode.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLicenseKey(data) {
+      return data.keys().hasAll(['code', 'durationDays', 'planLabel', 'redeemed', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'durationDays', 'planLabel', 'redeemed', 'redeemedByUid', 'redeemedByEmail', 'redeemedAt', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.code is string && data.code.size() >= 6 && data.code.size() <= 40 && isValidId(data.code) &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 730 &&
+        data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 40 &&
+        data.redeemed is bool &&
+        (!('redeemedByUid' in data) || data.redeemedByUid == null || (data.redeemedByUid is string && data.redeemedByUid.size() <= 128)) &&
+        (!('redeemedByEmail' in data) || data.redeemedByEmail == null || (data.redeemedByEmail is string && data.redeemedByEmail.size() <= 160)) &&
+        (!('redeemedAt' in data) || data.redeemedAt == null || (data.redeemedAt is timestamp && data.redeemedAt <= request.time)) &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVipTip(data) {
+      return data.keys().hasAll([
+          'visibility', 'sport', 'title', 'selectionsText', 'combinedOdd',
+          'confidenceLabel', 'note', 'status', 'sentToTelegram',
+          'authorUid', 'authorName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'visibility', 'sport', 'title', 'selectionsText', 'combinedOdd',
+          'confidenceLabel', 'note', 'status', 'sentToTelegram',
+          'authorUid', 'authorName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.visibility == 'VIP' &&
+        data.sport is string && data.sport.size() >= 1 && data.sport.size() <= 32 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.selectionsText is string && data.selectionsText.size() >= 1 && data.selectionsText.size() <= 2000 &&
+        data.combinedOdd is number && data.combinedOdd >= 1.0 && data.combinedOdd <= 10000.0 &&
+        data.confidenceLabel is string && data.confidenceLabel.size() >= 1 && data.confidenceLabel.size() <= 60 &&
+        data.note is string && data.note.size() <= 500 &&
+        data.status in ['OPEN', 'WON', 'LOST', 'VOID'] &&
+        data.sentToTelegram is bool &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['visibility', 'authorUid', 'authorName', 'authorRole', 'message', 'createdAt']) &&
+        data.keys().hasOnly(['visibility', 'authorUid', 'authorName', 'authorRole', 'message', 'createdAt']) &&
+        data.visibility == 'VIP' &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.authorRole in ['USER', 'ADMIN'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll(['globalAnnouncement', 'chatEnabled', 'telegramJoinUrl', 'supportContact', 'updatedAt']) &&
+        data.keys().hasOnly(['globalAnnouncement', 'chatEnabled', 'telegramJoinUrl', 'supportContact', 'updatedAt']) &&
+        data.globalAnnouncement is string && data.globalAnnouncement.size() <= 300 &&
+        data.chatEnabled is bool &&
+        data.telegramJoinUrl is string && data.telegramJoinUrl.size() <= 300 &&
+        data.supportContact is string && data.supportContact.size() <= 160 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTelegramSecret(data) {
+      return data.keys().hasAll(['botToken', 'channelId', 'updatedAt']) &&
+        data.keys().hasOnly(['botToken', 'channelId', 'updatedAt']) &&
+        data.botToken is string && data.botToken.size() <= 160 &&
+        data.channelId is string && data.channelId.size() <= 100 &&
+        data.updatedAt is timestamp;
+    }
+
+    // Atomic redemption helper: verifies the referenced license key was unredeemed
+    // before this write batch, is marked redeemed by this exact user in the same batch,
+    // and that the resulting licenseExpiresAt does not exceed base + key.durationDays.
+    function isValidAtomicLicenseRedemption(userId) {
+      return request.auth.uid == userId &&
+        existing().status == 'ACTIVE' &&
+        'lastRedeemedCode' in incoming() &&
+        incoming().lastRedeemedCode is string &&
+        isValidId(incoming().lastRedeemedCode) &&
+        incoming().licenseExpiresAt is timestamp &&
+        incoming().licenseExpiresAt > request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['licenseExpiresAt', 'lastRedeemedCode', 'updatedAt']) &&
+        isValidAtomicLicenseKeyPair(incoming().lastRedeemedCode);
+    }
+
+    function isValidAtomicLicenseKeyPair(code) {
+      let keyPath = /databases/$(database)/documents/license_keys/$(code);
+      let keyBefore = get(keyPath).data;
+      let keyAfter = getAfter(keyPath).data;
+      let baseTime = (
+        'licenseExpiresAt' in existing() &&
+        existing().licenseExpiresAt is timestamp &&
+        existing().licenseExpiresAt > request.time
+      ) ? existing().licenseExpiresAt : request.time;
+      let maxExpiry = baseTime + duration.value(keyBefore.durationDays * 86400 + 300, 's');
+      return exists(keyPath) &&
+        keyBefore.redeemed == false &&
+        keyAfter.redeemed == true &&
+        keyAfter.redeemedByUid == request.auth.uid &&
+        incoming().licenseExpiresAt <= maxExpiry;
+    }
+
+    // ---------------------------------------------------------
+    // 1. /users/{userId} — User Accounts & Licenses (PII isolated)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == userId &&
+        incoming().status == 'ACTIVE' &&
+        !('licenseExpiresAt' in incoming()) &&
+        !('lastRedeemedCode' in incoming()) &&
+        incoming().createdAt <= request.time &&
+        incoming().updatedAt <= request.time &&
+        (incoming().role == 'USER' || (incoming().role == 'ADMIN' && isBootstrapAdmin()));
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt <= request.time && (
+          // Action 1: Admin user/license management
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role', 'status', 'licenseExpiresAt', 'updatedAt'])) ||
+          // Action 2: Owner profile refresh (cannot alter role/status/license)
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])) ||
+          // Action 3: Owner atomic license key redemption
+          isValidAtomicLicenseRedemption(userId)
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // 2. /license_keys/{code} — Admin-generated License Keys
+    // ---------------------------------------------------------
+    match /license_keys/{code} {
+      // Signed-in user can look up a single key by exact code to redeem; only Admin can list all keys.
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(code) &&
+        isValidLicenseKey(incoming()) &&
+        incoming().code == code &&
+        incoming().redeemed == false &&
+        !('redeemedByUid' in incoming()) &&
+        !('redeemedByEmail' in incoming()) &&
+        !('redeemedAt' in incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt <= request.time &&
+        incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(code) &&
+        isValidLicenseKey(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().durationDays == existing().durationDays &&
+        incoming().planLabel == existing().planLabel &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt <= request.time && (
+          // Action 1: Admin override
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['redeemed', 'redeemedByUid', 'redeemedByEmail', 'redeemedAt', 'updatedAt'])) ||
+          // Action 2: Single-use atomic redemption by an active user (terminal state lock on existing().redeemed == false)
+          (
+            existing().redeemed == false &&
+            incoming().redeemed == true &&
+            incoming().redeemedByUid == request.auth.uid &&
+            incoming().redeemedAt is timestamp &&
+            incoming().redeemedAt <= request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['redeemed', 'redeemedByUid', 'redeemedByEmail', 'redeemedAt', 'updatedAt']) &&
+            hasUserDoc() &&
+            currentUserData().status == 'ACTIVE' &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastRedeemedCode == code
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(code);
+    }
+
+    // ---------------------------------------------------------
+    // 3. /vip_tips/{tipId} — Official VIP Tips
+    // ---------------------------------------------------------
+    match /vip_tips/{tipId} {
+      allow get: if isValidId(tipId) && isActiveLicensedUser() && existing().visibility == 'VIP';
+      allow list: if isActiveLicensedUser() && resource.data.visibility == 'VIP';
+
+      allow create: if isAdmin() &&
+        isValidId(tipId) &&
+        isValidVipTip(incoming()) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt <= request.time &&
+        incoming().updatedAt <= request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(tipId) &&
+        isValidVipTip(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt <= request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sentToTelegram', 'note', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(tipId);
+    }
+
+    // ---------------------------------------------------------
+    // 4. /chat_messages/{msgId} — Real-Time VIP Community Chat
+    // ---------------------------------------------------------
+    match /chat_messages/{msgId} {
+      allow get: if isValidId(msgId) && isActiveLicensedUser() && existing().visibility == 'VIP';
+      allow list: if isActiveLicensedUser() && resource.data.visibility == 'VIP';
+
+      allow create: if isSignedIn() &&
+        isValidId(msgId) &&
+        isValidChatMessage(incoming()) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt <= request.time && (
+          (isAdmin() && incoming().authorRole == 'ADMIN') ||
+          (isActiveLicensedUser() && incoming().authorRole == 'USER' && isChatGloballyEnabled())
+        );
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(msgId) && (isAdmin() || existing().authorUid == request.auth.uid);
+    }
+
+    // ---------------------------------------------------------
+    // 5. /app_settings/{docId} — Global App Controls
+    // ---------------------------------------------------------
+    match /app_settings/{docId} {
+      allow get: if isSignedIn() && docId == 'global';
+      allow list: if false;
+
+      allow create, update: if isAdmin() &&
+        docId == 'global' &&
+        isValidAppSettings(incoming()) &&
+        incoming().updatedAt <= request.time;
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 6. /admin_secrets/{docId} — Strictly Admin-Only Telegram Bot
+    // ---------------------------------------------------------
+    match /admin_secrets/{docId} {
+      allow get: if isAdmin() && docId == 'telegram';
+      allow list: if false;
+
+      allow create, update: if isAdmin() &&
+        docId == 'telegram' &&
+        isValidTelegramSecret(incoming()) &&
+        incoming().updatedAt <= request.time;
+
+      allow delete: if isAdmin() && docId == 'telegram';
+    }
+  }
+}

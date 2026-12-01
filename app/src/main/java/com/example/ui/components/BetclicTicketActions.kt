@@ -46,8 +46,18 @@ import com.example.ui.QuantFormatters
 import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.delay
 
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.runtime.compositionLocalOf
+import com.example.ui.LocalAppStrings
+
 /**
- * Anti-Juice Ticket Quality Strip + 1-Tap Copy for Betclic.pt + Save Slip actions.
+ * Optional callback provided only when the current user is logged in as ADMIN.
+ * Publishes any generated slip directly to VIP apps + Telegram Channel in 1 tap.
+ */
+val LocalAdminSlipPublisher = compositionLocalOf<((title: String, selections: String, combinedOdd: Double, confidence: String) -> Unit)?> { null }
+
+/**
+ * Anti-Juice Ticket Quality Strip + 1-Tap Copy for Betclic.pt + Save Slip + Admin VIP/Telegram actions.
  * Reusable across Football, Basketball, Tennis, and Pro Sports (NHL/NFL/MLB/UFC) slips.
  */
 @Composable
@@ -67,6 +77,8 @@ fun BetclicTicketFooterActions(
     modifier: Modifier = Modifier
 ) {
     val clipboard = LocalClipboardManager.current
+    val appStrings = LocalAppStrings.current
+    val adminPublisher = LocalAdminSlipPublisher.current
     var justCopied by remember(title, combinedOdd) { mutableStateOf(false) }
 
     LaunchedEffect(justCopied) {
@@ -191,7 +203,7 @@ fun BetclicTicketFooterActions(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (justCopied) "Copiado!" else "Copiar",
+                    text = if (justCopied) appStrings.copied else appStrings.copyCode,
                     style = MaterialTheme.typography.labelLarge,
                     color = if (justCopied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -227,6 +239,36 @@ fun BetclicTicketFooterActions(
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (adminPublisher != null && legSummaries.isNotEmpty()) {
+            OutlinedButton(
+                onClick = {
+                    val selectionsText = legSummaries.mapIndexed { idx, leg -> "${idx + 1}. $leg" }.joinToString("\n")
+                    adminPublisher(title, selectionsText, combinedOdd, "$qualityLabel (${QuantFormatters.percent(combinedTrueProb)})")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f),
+                    contentColor = MaterialTheme.colorScheme.secondary
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = appStrings.publishSlipToVipTelegram,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
             }
         }

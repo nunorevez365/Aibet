@@ -5,6 +5,7 @@
     <string name="tab_hourly">Todos</string>
     <string name="tab_matrix">Matriz</string>
     <string name="tab_history">ROI</string>
+    <string name="tab_vip">VIP</string>
     <string name="cta_analyze_generate">Analisar &amp; Gerar Boletins</string>
     <string name="cta_analyzing">A executar pipeline quantitativo…</string>
     <string name="cta_retry">Tentar Novamente</string>
@@ -37,5 +38,5 @@
     <string name="app_version_badge_format">v%1$s (#%2$d)</string>
     <string name="app_version_dialog_title">BetQuant AI • Versão %1$s (Build %2$d)</string>
     <string name="app_version_dialog_close">Fechar</string>
-    <string name="app_version_changelog">• IA Auto-Adaptativa + Verificação Automática de Boletins na ESPN (v2.2.0): os boletins pendentes passam a ser verificados automaticamente contra os resultados oficiais da ESPN (Ganho/Perdido + relatório jogo-a-jogo). Se a taxa de acerto cair, o motor ativa o Modo Defensivo Auto-Ajustado, penaliza mercados menos fiáveis e protege sempre uma margem mínima de odd de valor.\n• Sentimento Ativo + Radar de Odds de Valor (+EV): o Sentimento de Mercado passou a ajustar diretamente o xG/Poisson, Dixon-Coles dinâmico e a seleção de boletins, destacando automaticamente as melhores Odds de Valor (+EV) na lista Todos, Boletins e Matriz.\n• Resultados Certos (Top 6 + Cobertura Top-3) e 1.ª/2.ª Parte (1X2 + 1X/X2 + HT/FT): previsões detalhadas de quem ganha ou empata em cada parte com odds justas Betclic.\n• Dados Live Futebol &amp; Ténis + Hóquei/NFL/MLB/UFC Corrigidos: deteção Live simultânea em tempo real (D-1/Hoje/D+1), cobertura NCAA Hóquei/Basebol + carregamento automático da próxima jornada oficial quando o dia não tem jogos.\n• Navegação de Cards 100% Blindada: tocar em qualquer jogo em Todos, Radar ou Boletins abre sempre esse jogo exato na Matriz.</string>
+    <string name="app_version_changelog">• Sistema VIP, Login Google &amp; Licenças 100% Firebase Cloud (v2.4.0): sem necessidade de servidor externo! Login Google nativo, gestão de validade de licenças em tempo real, códigos vendáveis de uso único e bloqueio automático ao expirar.\n• Painel Admin Exclusivo: gere utilizadores (+7d/+30d/+90d/Revogar/Bloquear), gera códigos de licença em 1 toque, publica Tips Oficiais VIP em tempo real para todas as apps, envia avisos globais e controla o Chat VIP.\n• Ligação Direta ao Canal Telegram: configura o Bot Token e Canal ID dentro do Painel Admin (protegido na cloud só para Admin) e envia qualquer boletim ou tip VIP para o teu canal em 1 toque.\n• Bilingue Português &amp; Inglês (PT / EN): alterna o idioma no topo da aplicação.\n• Inclui IA Auto-Adaptativa, verificação automática ESPN, Radar Live, Resultados Certos Top-6 e 1.ª/2.ª Parte completas.</string>
 </resources>

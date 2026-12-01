@@ -31,12 +31,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
@@ -58,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,8 +85,12 @@ import com.example.R
 import com.example.quant.ProTipsterEngine
 import com.example.quant.SportMode
 import com.example.ui.components.BoletinsTab
+import com.example.ui.components.CommunityVipTab
+import com.example.ui.components.GlobalAnnouncementCard
 import com.example.ui.components.HistoryRoiTab
 import com.example.ui.components.HourlyScheduleTab
+import com.example.ui.components.LicenseLockOverlay
+import com.example.ui.components.LocalAdminSlipPublisher
 import com.example.ui.components.QuantMatrixTab
 import com.example.ui.components.RadarInstantAlertBanner
 import com.example.ui.theme.DeepSlateNavy
@@ -92,7 +99,7 @@ import com.example.ui.theme.ObsidianVoid
 import kotlinx.coroutines.delay
 
 private data class QuantNavTab(
-    val titleRes: Int,
+    val labelSelector: (AppStrings) -> String,
     val testTag: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
@@ -100,40 +107,53 @@ private data class QuantNavTab(
 
 private val QUANT_TABS = listOf(
     QuantNavTab(
-        titleRes = R.string.tab_slips,
+        labelSelector = { it.tabSlips },
         testTag = "nav_tab_boletins",
         selectedIcon = Icons.Filled.ReceiptLong,
         unselectedIcon = Icons.Outlined.ReceiptLong
     ),
     QuantNavTab(
-        titleRes = R.string.tab_hourly,
+        labelSelector = { it.tabAll },
         testTag = "nav_tab_hourly",
         selectedIcon = Icons.Filled.Schedule,
         unselectedIcon = Icons.Outlined.Schedule
     ),
     QuantNavTab(
-        titleRes = R.string.tab_matrix,
+        labelSelector = { it.tabMatrix },
         testTag = "nav_tab_matrix",
         selectedIcon = Icons.Filled.GridOn,
         unselectedIcon = Icons.Outlined.GridOn
     ),
     QuantNavTab(
-        titleRes = R.string.tab_history,
+        labelSelector = { it.tabRoi },
         testTag = "nav_tab_history",
         selectedIcon = Icons.Filled.Analytics,
         unselectedIcon = Icons.Outlined.Analytics
+    ),
+    QuantNavTab(
+        labelSelector = { it.tabVip },
+        testTag = "nav_tab_vip",
+        selectedIcon = Icons.Filled.Groups,
+        unselectedIcon = Icons.Outlined.Groups
     )
 )
 
 @Composable
 fun MainScreen(
     viewModel: BetViewModel,
+    communityViewModel: CommunityViewModel,
+    language: AppLanguage,
+    onToggleLanguage: () -> Unit,
+    onSignOut: () -> Unit,
     pendingAlertDeepLink: Pair<SportMode, String>? = null,
     onConsumeAlertDeepLink: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val savedSlips by viewModel.savedSlips.collectAsStateWithLifecycle()
     val roiSummary by viewModel.roiSummary.collectAsStateWithLifecycle()
+    val communityState by communityViewModel.uiState.collectAsStateWithLifecycle()
+    val appStrings = LocalAppStrings.current
+    val isEn = language == AppLanguage.EN
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showVersionDialog by rememberSaveable { mutableStateOf(false) }
@@ -158,6 +178,12 @@ fun MainScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        communityViewModel.messages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
     // Handle tapping an Android Radar notification: open that exact match directly in Matriz Quant
     LaunchedEffect(pendingAlertDeepLink) {
         val target = pendingAlertDeepLink ?: return@LaunchedEffect
@@ -167,12 +193,19 @@ fun MainScreen(
         onConsumeAlertDeepLink()
     }
 
-    // Agile real-time Radar loop:
-    // - 12s across ALL tabs whenever the user has watched (marked) matches
-    // - 15s on Todos (tab 1) and Matriz Quant (tab 2)
+    // Agile real-time Radar loop (only active when user holds an active license)
     val hasWatched = uiState.watchedMatchKeys.isNotEmpty()
-    LaunchedEffect(uiState.liveAutoRefreshEnabled, selectedTab, hasWatched) {
-        if (uiState.liveAutoRefreshEnabled && (hasWatched || selectedTab == 1 || selectedTab == 2)) {
+    LaunchedEffect(
+        uiState.liveAutoRefreshEnabled,
+        selectedTab,
+        hasWatched,
+        communityState.hasActiveLicense
+    ) {
+        if (
+            communityState.hasActiveLicense &&
+            uiState.liveAutoRefreshEnabled &&
+            (hasWatched || selectedTab == 1 || selectedTab == 2)
+        ) {
             if ((selectedTab == 1 || selectedTab == 2) && uiState.allTodaySlate.lastUpdatedLabel.isNotBlank()) {
                 viewModel.pulseLiveNow(silent = true)
             }
@@ -195,241 +228,345 @@ fun MainScreen(
         )
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(backgroundBrush)
+    val adminSlipPublisher: ((String, String, Double, String) -> Unit)? = remember(
+        communityState.isAdmin,
+        uiState.sportMode,
+        isEn
     ) {
-        val useNavigationRail = maxWidth >= 640.dp
-
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = androidx.compose.ui.graphics.Color.Transparent,
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = {
-                SnackbarHost(hostState = snackbarHostState) { data ->
-                    Snackbar(
-                        snackbarData = data,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        actionColor = MaterialTheme.colorScheme.primary
-                    )
-                }
-            },
-            bottomBar = {
-                if (!useNavigationRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                        tonalElevation = 4.dp,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        QUANT_TABS.forEachIndexed { index, tab ->
-                            val isSelected = selectedTab == index
-                            NavigationBarItem(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedTab = index
-                                    if (index == 1) {
-                                        viewModel.loadAllTodayMatches(forceRefresh = false)
-                                    }
-                                },
-                                modifier = Modifier.testTag(tab.testTag),
-                                icon = {
-                                    Icon(
-                                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.titleRes)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(tab.titleRes),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
-                    }
-                }
+        if (communityState.isAdmin) {
+            { title, selections, combinedOdd, confidence ->
+                communityViewModel.adminPublishTip(
+                    sport = uiState.sportMode.name,
+                    title = title,
+                    selectionsText = selections,
+                    combinedOdd = combinedOdd,
+                    confidenceLabel = confidence,
+                    note = "BetQuant AI Official",
+                    sendToTelegram = true,
+                    isEn = isEn
+                )
             }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (useNavigationRail) {
-                    NavigationRail(
-                        modifier = Modifier.fillMaxHeight(),
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
-                    ) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        QUANT_TABS.forEachIndexed { index, tab ->
-                            val isSelected = selectedTab == index
-                            NavigationRailItem(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedTab = index
-                                    if (index == 1) {
-                                        viewModel.loadAllTodayMatches(forceRefresh = false)
-                                    }
-                                },
-                                modifier = Modifier.testTag(tab.testTag),
-                                icon = {
-                                    Icon(
-                                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.titleRes)
+        } else null
+    }
+
+    val hideNavChrome = communityState.isProfileLoading || communityState.isLockedByLicense
+
+    CompositionLocalProvider(
+        LocalAdminSlipPublisher provides adminSlipPublisher
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(backgroundBrush)
+        ) {
+            val useNavigationRail = maxWidth >= 640.dp
+
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            actionColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                bottomBar = {
+                    if (!useNavigationRail && !hideNavChrome) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            tonalElevation = 4.dp,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            QUANT_TABS.forEachIndexed { index, tab ->
+                                val isSelected = selectedTab == index
+                                val tabLabel = tab.labelSelector(appStrings)
+                                NavigationBarItem(
+                                    selected = isSelected,
+                                    onClick = {
+                                        selectedTab = index
+                                        if (index == 1) {
+                                            viewModel.loadAllTodayMatches(forceRefresh = false)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag(tab.testTag),
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tabLabel
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tabLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(tab.titleRes),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            )
+                            }
                         }
                     }
                 }
-
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 840.dp)
+                    if (useNavigationRail && !hideNavChrome) {
+                        NavigationRail(
+                            modifier = Modifier.fillMaxHeight(),
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+                        ) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            QUANT_TABS.forEachIndexed { index, tab ->
+                                val isSelected = selectedTab == index
+                                val tabLabel = tab.labelSelector(appStrings)
+                                NavigationRailItem(
+                                    selected = isSelected,
+                                    onClick = {
+                                        selectedTab = index
+                                        if (index == 1) {
+                                            viewModel.loadAllTodayMatches(forceRefresh = false)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag(tab.testTag),
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tabLabel
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tabLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter
                     ) {
-                        val liveTotalCount = remember(uiState.allTodaySlate) {
-                            uiState.allTodaySlate.footballMatches.count { it.rawMatch.isLive } +
-                                uiState.allTodaySlate.basketballMatches.count { it.rawMatch.isLive } +
-                                uiState.allTodaySlate.tennisMatches.count { it.rawMatch.isLive } +
-                                uiState.allTodaySlate.proSportMatches.count { it.rawMatch.isLive }
-                        }
-                        AppVersionTopBar(
-                            liveCount = liveTotalCount,
-                            isPulsing = uiState.isLivePulsing,
-                            onLiveQuickAction = {
-                                viewModel.pulseLiveNow(silent = false)
-                                if (selectedTab != 1) {
-                                    selectedTab = 1
-                                    viewModel.loadAllTodayMatches(forceRefresh = false)
-                                }
-                            },
-                            onVersionClick = { showVersionDialog = true }
-                        )
-
-                        uiState.latestTriggeredAlert?.let { alertSignal ->
-                            RadarInstantAlertBanner(
-                                signal = alertSignal,
-                                onOpenSignal = {
-                                    viewModel.openMatchByIdFromHourly(alertSignal.sport, alertSignal.matchId)
-                                    viewModel.dismissLatestRadarAlert()
-                                    selectedTab = 2
-                                },
-                                onDismiss = viewModel::dismissLatestRadarAlert
-                            )
-                        }
-
-                        Crossfade(
-                            targetState = selectedTab,
-                            animationSpec = tween(220),
-                            label = "quant_tab_transition",
-                            modifier = Modifier.weight(1f)
-                        ) { tabIndex ->
-                            when (tabIndex) {
-                                0 -> BoletinsTab(
-                                    uiState = uiState,
-                                    onSelectSport = viewModel::setSportMode,
-                                    onSelectCyclePreset = viewModel::selectCyclePreset,
-                                    onToggleDate = viewModel::toggleDateSelection,
-                                    onAnalyzeClick = viewModel::analyzeAndGenerateSlips,
-                                    onRestoreCachedAnalysis = viewModel::restoreLastCachedAnalysis,
-                                    onStakeModeChange = viewModel::setStakeMode,
-                                    onBudgetInputChange = viewModel::onBudgetInputChanged,
-                                    onBudgetPresetClick = viewModel::selectBudgetPreset,
-                                    onToggleSlip3Variant = viewModel::setUseFullLeverageSlip3,
-                                    onSaveSlip = viewModel::saveSlipToHistory,
-                                    onSaveAllSlips = viewModel::saveAllActiveSlips,
-                                    onSaveBasketballSlip = viewModel::saveBasketballSlipToHistory,
-                                    onSaveAllBasketballSlips = viewModel::saveAllActiveBasketballSlips,
-                                    onSaveTennisSlip = viewModel::saveTennisSlipToHistory,
-                                    onSaveAllTennisSlips = viewModel::saveAllActiveTennisSlips,
-                                    onSaveProSportSlip = viewModel::saveProSportSlipToHistory,
-                                    onSaveAllProSportSlips = viewModel::saveAllActiveProSportSlips,
-                                    onOpenMatrixById = { sport, matchId ->
-                                        viewModel.openMatchByIdFromHourly(sport, matchId)
-                                        selectedTab = 2
-                                    },
-                                    onOpenAllToday = {
-                                        selectedTab = 1
-                                        viewModel.loadAllTodayMatches(forceRefresh = false)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 840.dp)
+                        ) {
+                            val liveTotalCount = remember(uiState.allTodaySlate) {
+                                uiState.allTodaySlate.footballMatches.count { it.rawMatch.isLive } +
+                                    uiState.allTodaySlate.basketballMatches.count { it.rawMatch.isLive } +
+                                    uiState.allTodaySlate.tennisMatches.count { it.rawMatch.isLive } +
+                                    uiState.allTodaySlate.proSportMatches.count { it.rawMatch.isLive }
+                            }
+                            AppVersionTopBar(
+                                language = language,
+                                onToggleLanguage = onToggleLanguage,
+                                liveCount = liveTotalCount,
+                                isPulsing = uiState.isLivePulsing,
+                                onLiveQuickAction = {
+                                    if (communityState.hasActiveLicense) {
+                                        viewModel.pulseLiveNow(silent = false)
+                                        if (selectedTab != 1) {
+                                            selectedTab = 1
+                                            viewModel.loadAllTodayMatches(forceRefresh = false)
+                                        }
                                     }
+                                },
+                                onVersionClick = { showVersionDialog = true }
+                            )
+
+                            if (communityState.settings.globalAnnouncement.isNotBlank() && !hideNavChrome) {
+                                GlobalAnnouncementCard(
+                                    text = communityState.settings.globalAnnouncement,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                                 )
-                                1 -> HourlyScheduleTab(
-                                    uiState = uiState,
-                                    onLoadAllToday = { viewModel.loadAllTodayMatches(forceRefresh = true) },
-                                    onAnalyzeSport = viewModel::analyzeSpecificSport,
-                                    onOpenMatchById = { sport, matchId ->
-                                        viewModel.openMatchByIdFromHourly(sport, matchId)
-                                        selectedTab = 2
-                                    },
-                                    onToggleLiveAutoRefresh = viewModel::toggleLiveAutoRefresh,
-                                    onPulseLiveNow = { viewModel.pulseLiveNow(silent = false) },
-                                    onToggleWatchMatch = handleToggleWatch
-                                )
-                                2 -> QuantMatrixTab(
-                                    uiState = uiState,
-                                    onSelectSport = viewModel::setSportMode,
-                                    onSelectMatch = viewModel::selectMatchIndex,
-                                    onSelectBasketballMatch = viewModel::selectBasketballMatchIndex,
-                                    onSelectTennisMatch = viewModel::selectTennisMatchIndex,
-                                    onSelectProSportMatch = viewModel::selectProSportMatch,
-                                    onToggleFullMatrix = viewModel::toggleFull12x12Matrix,
-                                    onUpdateMatchOdds = viewModel::updateMatchOdds,
-                                    onUpdateFootballLiveScore = viewModel::updateFootballManualLiveScore,
-                                    onClearFootballLiveScore = viewModel::clearFootballManualLiveScore,
-                                    onUpdateBasketballOdds = viewModel::updateBasketballLinesAndOdds,
-                                    onUpdateTennisOdds = viewModel::updateTennisLinesAndOdds,
-                                    onUpdateProSportOdds = viewModel::updateProSportLinesAndOdds,
-                                    onCalibrateMatchAi = viewModel::calibrateSingleMatchWithAi,
-                                    onToggleLiveAutoRefresh = viewModel::toggleLiveAutoRefresh,
-                                    onPulseLiveNow = { viewModel.pulseLiveNow(silent = false) },
-                                    onToggleWatchMatch = handleToggleWatch,
-                                    onNavigateToAnalyze = { selectedTab = 0 }
-                                )
-                                else -> HistoryRoiTab(
-                                    slips = savedSlips,
-                                    roiSummary = roiSummary,
-                                    adaptiveProfile = uiState.adaptiveProfile,
-                                    isAutoSettling = uiState.isAutoSettlingSlips,
-                                    lastAutoSettleMessage = uiState.lastAutoSettleMessage,
-                                    activeFilter = uiState.historyFilter,
-                                    onAutoSettleNow = { viewModel.autoSettlePendingSlips(userInitiated = true) },
-                                    onFilterChange = viewModel::setHistoryFilter,
-                                    onMarkOutcome = viewModel::markSlipOutcome,
-                                    onDeleteSlip = viewModel::deleteSavedSlip
-                                )
+                            }
+
+                            when {
+                                communityState.isProfileLoading -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                communityState.isLockedByLicense -> {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        LicenseLockOverlay(
+                                            state = communityState,
+                                            onSignOut = {
+                                                communityViewModel.detachListenersBeforeSignOut()
+                                                onSignOut()
+                                            },
+                                            onRedeemKey = { code -> communityViewModel.redeemLicenseKey(code, isEn) },
+                                            onRefresh = communityViewModel::bootstrapSession
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    uiState.latestTriggeredAlert?.let { alertSignal ->
+                                        RadarInstantAlertBanner(
+                                            signal = alertSignal,
+                                            onOpenSignal = {
+                                                viewModel.openMatchByIdFromHourly(alertSignal.sport, alertSignal.matchId)
+                                                viewModel.dismissLatestRadarAlert()
+                                                selectedTab = 2
+                                            },
+                                            onDismiss = viewModel::dismissLatestRadarAlert
+                                        )
+                                    }
+
+                                    Crossfade(
+                                        targetState = selectedTab,
+                                        animationSpec = tween(220),
+                                        label = "quant_tab_transition",
+                                        modifier = Modifier.weight(1f)
+                                    ) { tabIndex ->
+                                        when (tabIndex) {
+                                            0 -> BoletinsTab(
+                                                uiState = uiState,
+                                                onSelectSport = viewModel::setSportMode,
+                                                onSelectCyclePreset = viewModel::selectCyclePreset,
+                                                onToggleDate = viewModel::toggleDateSelection,
+                                                onAnalyzeClick = viewModel::analyzeAndGenerateSlips,
+                                                onRestoreCachedAnalysis = viewModel::restoreLastCachedAnalysis,
+                                                onStakeModeChange = viewModel::setStakeMode,
+                                                onBudgetInputChange = viewModel::onBudgetInputChanged,
+                                                onBudgetPresetClick = viewModel::selectBudgetPreset,
+                                                onToggleSlip3Variant = viewModel::setUseFullLeverageSlip3,
+                                                onSaveSlip = viewModel::saveSlipToHistory,
+                                                onSaveAllSlips = viewModel::saveAllActiveSlips,
+                                                onSaveBasketballSlip = viewModel::saveBasketballSlipToHistory,
+                                                onSaveAllBasketballSlips = viewModel::saveAllActiveBasketballSlips,
+                                                onSaveTennisSlip = viewModel::saveTennisSlipToHistory,
+                                                onSaveAllTennisSlips = viewModel::saveAllActiveTennisSlips,
+                                                onSaveProSportSlip = viewModel::saveProSportSlipToHistory,
+                                                onSaveAllProSportSlips = viewModel::saveAllActiveProSportSlips,
+                                                onOpenMatrixById = { sport, matchId ->
+                                                    viewModel.openMatchByIdFromHourly(sport, matchId)
+                                                    selectedTab = 2
+                                                },
+                                                onOpenAllToday = {
+                                                    selectedTab = 1
+                                                    viewModel.loadAllTodayMatches(forceRefresh = false)
+                                                }
+                                            )
+                                            1 -> HourlyScheduleTab(
+                                                uiState = uiState,
+                                                onLoadAllToday = { viewModel.loadAllTodayMatches(forceRefresh = true) },
+                                                onAnalyzeSport = viewModel::analyzeSpecificSport,
+                                                onOpenMatchById = { sport, matchId ->
+                                                    viewModel.openMatchByIdFromHourly(sport, matchId)
+                                                    selectedTab = 2
+                                                },
+                                                onToggleLiveAutoRefresh = viewModel::toggleLiveAutoRefresh,
+                                                onPulseLiveNow = { viewModel.pulseLiveNow(silent = false) },
+                                                onToggleWatchMatch = handleToggleWatch
+                                            )
+                                            2 -> QuantMatrixTab(
+                                                uiState = uiState,
+                                                onSelectSport = viewModel::setSportMode,
+                                                onSelectMatch = viewModel::selectMatchIndex,
+                                                onSelectBasketballMatch = viewModel::selectBasketballMatchIndex,
+                                                onSelectTennisMatch = viewModel::selectTennisMatchIndex,
+                                                onSelectProSportMatch = viewModel::selectProSportMatch,
+                                                onToggleFullMatrix = viewModel::toggleFull12x12Matrix,
+                                                onUpdateMatchOdds = viewModel::updateMatchOdds,
+                                                onUpdateFootballLiveScore = viewModel::updateFootballManualLiveScore,
+                                                onClearFootballLiveScore = viewModel::clearFootballManualLiveScore,
+                                                onUpdateBasketballOdds = viewModel::updateBasketballLinesAndOdds,
+                                                onUpdateTennisOdds = viewModel::updateTennisLinesAndOdds,
+                                                onUpdateProSportOdds = viewModel::updateProSportLinesAndOdds,
+                                                onCalibrateMatchAi = viewModel::calibrateSingleMatchWithAi,
+                                                onToggleLiveAutoRefresh = viewModel::toggleLiveAutoRefresh,
+                                                onPulseLiveNow = { viewModel.pulseLiveNow(silent = false) },
+                                                onToggleWatchMatch = handleToggleWatch,
+                                                onNavigateToAnalyze = { selectedTab = 0 }
+                                            )
+                                            3 -> HistoryRoiTab(
+                                                slips = savedSlips,
+                                                roiSummary = roiSummary,
+                                                adaptiveProfile = uiState.adaptiveProfile,
+                                                isAutoSettling = uiState.isAutoSettlingSlips,
+                                                lastAutoSettleMessage = uiState.lastAutoSettleMessage,
+                                                activeFilter = uiState.historyFilter,
+                                                onAutoSettleNow = { viewModel.autoSettlePendingSlips(userInitiated = true) },
+                                                onFilterChange = viewModel::setHistoryFilter,
+                                                onMarkOutcome = viewModel::markSlipOutcome,
+                                                onDeleteSlip = viewModel::deleteSavedSlip
+                                            )
+                                            else -> CommunityVipTab(
+                                                state = communityState,
+                                                onSignOut = {
+                                                    communityViewModel.detachListenersBeforeSignOut()
+                                                    onSignOut()
+                                                },
+                                                onRedeemKey = { code -> communityViewModel.redeemLicenseKey(code, isEn) },
+                                                onRefresh = communityViewModel::bootstrapSession,
+                                                onSendChat = { msg -> communityViewModel.sendChatMessage(msg, isEn) },
+                                                onAdminUpdateLicense = { uid, op, days ->
+                                                    communityViewModel.adminUpdateUserLicense(uid, op, days, isEn)
+                                                },
+                                                onAdminGenerateKey = { days, label ->
+                                                    communityViewModel.adminGenerateKey(days, label, isEn)
+                                                },
+                                                onAdminPublishTip = { sport, title, sel, odd, conf, note, tg ->
+                                                    communityViewModel.adminPublishTip(
+                                                        sport = sport,
+                                                        title = title,
+                                                        selectionsText = sel,
+                                                        combinedOdd = odd,
+                                                        confidenceLabel = conf,
+                                                        note = note,
+                                                        sendToTelegram = tg,
+                                                        isEn = isEn
+                                                    )
+                                                },
+                                                onAdminUpdateTipStatus = communityViewModel::adminUpdateTipStatus,
+                                                onAdminDeleteTip = communityViewModel::adminDeleteTip,
+                                                onAdminDeleteChat = communityViewModel::adminDeleteChat,
+                                                onAdminSaveSettings = { settings ->
+                                                    communityViewModel.adminSaveSettings(settings, isEn)
+                                                },
+                                                onAdminSaveTelegramSecret = { token, ch ->
+                                                    communityViewModel.adminSaveTelegramSecret(token, ch, isEn)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -480,6 +617,8 @@ fun MainScreen(
 
 @Composable
 private fun AppVersionTopBar(
+    language: AppLanguage,
+    onToggleLanguage: () -> Unit,
     liveCount: Int,
     isPulsing: Boolean,
     onLiveQuickAction: () -> Unit,
@@ -527,6 +666,32 @@ private fun AppVersionTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                // Quick PT / EN language switcher
+                Surface(
+                    onClick = onToggleLanguage,
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("topbar_language_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = language.badge,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
                 // Quick LIVE Pulse & 1-tap refresh pill
                 val hasLive = liveCount > 0
                 Surface(
