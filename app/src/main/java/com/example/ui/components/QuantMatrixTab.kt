@@ -463,9 +463,9 @@ private fun ManualBetclicLiveScoreCard(
                     )
                     Text(
                         text = if (highlightAmber) {
-                            "Sem placar ESPN • Sincronizar Betclic"
+                            "Sem placar Live • Sincronizar Manual"
                         } else {
-                            "Ajustar Placar Live Betclic"
+                            "Ajustar Placar Live"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -479,7 +479,7 @@ private fun ManualBetclicLiveScoreCard(
                     modifier = Modifier.testTag("manual_live_reset_auto")
                 ) {
                     Text(
-                        text = "Auto ESPN",
+                        text = "Auto Sync",
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         softWrap = false
@@ -489,9 +489,9 @@ private fun ManualBetclicLiveScoreCard(
 
             Text(
                 text = if (highlightAmber) {
-                    "Este jogo já começou mas a ESPN não tem ticker em direto. Introduz o resultado e minuto da Betclic para recalcular tudo ao segundo."
+                    "Este jogo já começou mas o marcador automático está indisponível. Introduz o resultado e minuto atuais para recalcular ao segundo."
                 } else {
-                    "Se a Betclic estiver à frente da ESPN (ex.: golo acabado de marcar), ajusta aqui o placar e minuto para recalcular linhas e handicaps."
+                    "Se o placar ao vivo estiver adiantado (ex.: golo acabado de marcar), ajusta aqui o resultado e minuto para recalcular as previsões."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -759,21 +759,21 @@ private fun MatchIntelCard(match: MatchQuantAnalysis) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 IntelStatBox(
-                    title = "λ Casa (Elo)",
+                    title = "Índice Casa",
                     value = QuantFormatters.xg(match.adjustedLambdaHome),
-                    sub = "xG base ${QuantFormatters.xg(raw.xgCasaEstimado)}",
+                    sub = "Ataque ${QuantFormatters.xg(raw.xgCasaEstimado)}",
                     modifier = Modifier.weight(1f)
                 )
                 IntelStatBox(
-                    title = "λ Fora (Elo)",
+                    title = "Índice Fora",
                     value = QuantFormatters.xg(match.adjustedLambdaAway),
-                    sub = "xG base ${QuantFormatters.xg(raw.xgForaEstimado)}",
+                    sub = "Ataque ${QuantFormatters.xg(raw.xgForaEstimado)}",
                     modifier = Modifier.weight(1f)
                 )
                 IntelStatBox(
-                    title = "Δ Elo (+65)",
+                    title = "Força Relativa",
                     value = String.format(java.util.Locale.US, "%+.0f", match.eloDiffWithHomeAdvantage),
-                    sub = "E(H) ${QuantFormatters.percent(match.eloExpectedHomeScore)}",
+                    sub = "Prob. Casa ${QuantFormatters.percent(match.eloExpectedHomeScore)}",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -886,12 +886,12 @@ private fun DixonColesHeatmapCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Matriz Poisson + Dixon-Coles",
+                        text = "Matriz de Resultados Prováveis",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Cálculo 12×12 • ρ = ${QuantEngine.DIXON_COLES_RHO} (Linhas: Casa, Colunas: Fora)",
+                        text = "Distribuição de Placares BetQuant AI (Linhas: Casa, Colunas: Fora)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -904,7 +904,7 @@ private fun DixonColesHeatmapCard(
                         .testTag("toggle_matrix_size_button")
                 ) {
                     Text(
-                        text = if (showFull12x12) "Foco 6×6" else "Ver Matriz Completa 12×12",
+                        text = if (showFull12x12) "Vista Compacta" else "Ver Matriz Completa",
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -1101,7 +1101,7 @@ private fun MarketValuationTableCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Odds de Valor (+EV) & 1/4 Kelly",
+                        text = "Odds de Valor (+EV) & Gestão",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1191,7 +1191,7 @@ private fun MarketValuationTableCard(
                 Text("Odd", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.75f))
                 Text("Real/Casa", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.30f))
                 Text("Edge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.95f))
-                Text("Kelly", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.85f))
+                Text("Stake", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.85f))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 

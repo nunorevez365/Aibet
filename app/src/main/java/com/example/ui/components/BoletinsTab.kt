@@ -263,7 +263,7 @@ fun BoletinsTab(
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = "Mais Pontos com Desvio Padrão (−1.5σ / −1.0σ) + Quartos + Sentimento",
+                                    text = "Projeção Inteligente de Pontos + Quartos + Tendência",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -396,7 +396,7 @@ fun BoletinsTab(
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = "Modelo Markov de Serviço + Sets Exatos + Total Jogos + Handicap",
+                                    text = "Análise IA de Serviço + Sets Exatos + Total Jogos + Handicap",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -534,12 +534,12 @@ fun BoletinsTab(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Boletins Quantitativos (3)",
+                                text = "Boletins BetQuant AI (3)",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "Poisson 12×12 + Dixon-Coles Dinâmico + Sentimento IA",
+                                text = "Motor BetQuant AI • Análise Avançada + Tendência de Mercado",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -674,7 +674,7 @@ fun BoletinsTab(
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = "Modelo Quantitativo Betclic + Ajuste por Períodos + Anti-Armadilha",
+                                    text = "Motor BetQuant AI • Análise por Períodos + Filtro de Risco",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -859,12 +859,12 @@ private fun QuantHeroBanner(
                 )
 
                 val targetCompText = when (sportMode) {
-                    SportMode.BASKETBALL -> "NBA, WNBA & NCAA • Pontos por Quarto (Q1–Q4), Handicap, Over/Under e Margem Segura Betclic"
-                    SportMode.TENNIS -> "ATP & WTA Tour • Modelo Markov de Serviço, Sets Exatos, Total de Jogos, Handicap e Tie-Break"
-                    SportMode.HOCKEY -> "NHL Hóquei no Gelo • Matriz Poisson 0–10, 3 Períodos Live, Tempo Reg. 1X/X2, Puck Line e Totais Betclic"
-                    SportMode.AMERICAN_FOOTBALL -> "NFL & NCAA • Quartos Q1–Q4 + Intervalo, Spread, Totais de Pontos e Verificador Anti-Armadilha Betclic"
-                    SportMode.BASEBALL -> "MLB Basebol • Runs 9 Innings, F5 1.ª Metade, Run Line ±1.5 e Totais Seguros Betclic"
-                    SportMode.MMA -> "UFC / MMA • Modelo Elo + Sobrevivência de Rounds, Vencedor ML, Decisão vs Antes do Limite Betclic"
+                    SportMode.BASKETBALL -> "NBA, WNBA & NCAA • Pontos por Quarto (Q1–Q4), Handicap, Over/Under e Margem Segura"
+                    SportMode.TENNIS -> "ATP & WTA Tour • Análise IA de Serviço, Sets Exatos, Total de Jogos, Handicap e Tie-Break"
+                    SportMode.HOCKEY -> "NHL Hóquei no Gelo • Projeção de Golos, 3 Períodos Live, Tempo Reg. 1X/X2, Puck Line e Totais"
+                    SportMode.AMERICAN_FOOTBALL -> "NFL & NCAA • Quartos Q1–Q4 + Intervalo, Spread, Totais de Pontos e Filtro de Risco"
+                    SportMode.BASEBALL -> "MLB Basebol • Runs 9 Innings, F5 1.ª Metade, Run Line ±1.5 e Totais Seguros"
+                    SportMode.MMA -> "UFC / MMA • Análise IA de Combates, Vencedor ML, Total de Rounds e Decisão vs Antes do Limite"
                     SportMode.FOOTBALL -> cycleInfo.cycle.targetCompetitions
                 }
                 Text(
@@ -1431,7 +1431,7 @@ private fun PipelineProgressCard(stepIndex: Int, stepLabel: String) {
                     tint = MaterialTheme.colorScheme.secondary
                 )
                 Text(
-                    text = "Pipeline Quantitativo Ativo",
+                    text = "Análise BetQuant AI Ativa",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1548,12 +1548,12 @@ private fun IdleMethodologyCard(sportMode: SportMode) {
         ) {
             Text(
                 text = when (sportMode) {
-                    SportMode.BASKETBALL -> "Motor Quantitativo de Basquetebol Pronto"
-                    SportMode.TENNIS -> "Motor Quantitativo de Ténis Pronto"
-                    SportMode.HOCKEY -> "Motor Quantitativo NHL Hóquei Pronto"
-                    SportMode.AMERICAN_FOOTBALL -> "Motor Quantitativo NFL / NCAA Pronto"
-                    SportMode.BASEBALL -> "Motor Quantitativo MLB Basebol Pronto"
-                    SportMode.MMA -> "Motor Quantitativo UFC / MMA Pronto"
+                    SportMode.BASKETBALL -> "BetQuant AI • Basquetebol Pronto"
+                    SportMode.TENNIS -> "BetQuant AI • Ténis Pronto"
+                    SportMode.HOCKEY -> "BetQuant AI • Hóquei NHL Pronto"
+                    SportMode.AMERICAN_FOOTBALL -> "BetQuant AI • NFL / NCAA Pronto"
+                    SportMode.BASEBALL -> "BetQuant AI • Basebol MLB Pronto"
+                    SportMode.MMA -> "BetQuant AI • UFC / MMA Pronto"
                     SportMode.FOOTBALL -> stringResource(R.string.empty_slips_title)
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -1561,12 +1561,12 @@ private fun IdleMethodologyCard(sportMode: SportMode) {
             )
             Text(
                 text = when (sportMode) {
-                    SportMode.BASKETBALL -> "Escolhe os dias e carrega em Analisar para projetar pontos por quarto (Q1–Q4), margens/handicaps e totais da Betclic."
-                    SportMode.TENNIS -> "Escolhe os dias e carrega em Analisar para modelar serviço (hold %), sets exatos, total de jogos, handicap e tie-breaks ATP/WTA."
-                    SportMode.HOCKEY -> "Escolhe os dias e carrega em Analisar para calcular golos NHL por período (1.º–3.º), Tempo Reg. 1X/X2, Puck Line e Totais Betclic."
-                    SportMode.AMERICAN_FOOTBALL -> "Escolhe os dias e carrega em Analisar para projetar pontos Q1–Q4, intervalo, Spread e Totais Seguros NFL/NCAA na Betclic."
-                    SportMode.BASEBALL -> "Escolhe os dias e carrega em Analisar para modelar runs por inning, F5 (1.ª metade), Run Line ±1.5 e Totais MLB na Betclic."
-                    SportMode.MMA -> "Escolhe os dias e carrega em Analisar para calcular probabilidades de vencedor UFC, Total de Rounds e Combate à Decisão na Betclic."
+                    SportMode.BASKETBALL -> "Escolhe os dias e carrega em Analisar para projetar pontos por quarto (Q1–Q4), handicaps e linhas seguras."
+                    SportMode.TENNIS -> "Escolhe os dias e carrega em Analisar para analisar serviço, sets exatos, total de jogos, handicap e tie-breaks ATP/WTA."
+                    SportMode.HOCKEY -> "Escolhe os dias e carrega em Analisar para projetar golos por período (1.º–3.º), Tempo Reg. 1X/X2, Puck Line e Totais."
+                    SportMode.AMERICAN_FOOTBALL -> "Escolhe os dias e carrega em Analisar para projetar pontos Q1–Q4, intervalo, Spread e Totais Seguros NFL/NCAA."
+                    SportMode.BASEBALL -> "Escolhe os dias e carrega em Analisar para analisar runs por inning, F5 (1.ª metade), Run Line ±1.5 e Totais MLB."
+                    SportMode.MMA -> "Escolhe os dias e carrega em Analisar para consultar previsões de vencedor UFC, Total de Rounds e Combate à Decisão."
                     SportMode.FOOTBALL -> stringResource(R.string.empty_slips_desc)
                 },
                 style = MaterialTheme.typography.bodyMedium,
@@ -1576,39 +1576,39 @@ private fun IdleMethodologyCard(sportMode: SportMode) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (sportMode) {
                     SportMode.BASKETBALL -> {
-                        PipelineBadgeLine("1", "Calendário oficial NBA/NCAA em tempo real nos dias escolhidos + médias PPG/OPPG e linhas")
-                        PipelineBadgeLine("2", "Projeção por quartos (Q1, Q2, Q3, Q4, 1ª Parte) + distribuição Normal de margens e totais")
-                        PipelineBadgeLine("3", "Mercados Betclic: Q1 Pontos, Handicap, Over/Under, Margem Segura, Kelly 1/4 e Monte Carlo 100.000×")
+                        PipelineBadgeLine("1", "Jogos oficiais NBA/NCAA em tempo real nos dias escolhidos + estatísticas e linhas atualizadas")
+                        PipelineBadgeLine("2", "Projeção inteligente por quartos (Q1–Q4 e 1.ª Parte) com foco em alta probabilidade")
+                        PipelineBadgeLine("3", "Recomendações de Pontos, Handicaps, Over/Under, Gestão de Banca e Cenários IA")
                     }
                     SportMode.TENNIS -> {
-                        PipelineBadgeLine("1", "Calendário oficial ATP & WTA em tempo real nos dias escolhidos + rankings oficiais e superfície")
-                        PipelineBadgeLine("2", "Modelo Markov exato de hold de serviço: probabilidades de sets (2-0/2-1), total de jogos e tie-break")
-                        PipelineBadgeLine("3", "11 mercados Betclic: ML, 1.º Set, Mais/Menos Jogos, Handicap Jogos, Sets Exatos, Kelly 1/4 e Monte Carlo 100.000×")
+                        PipelineBadgeLine("1", "Calendário ATP & WTA em tempo real nos dias escolhidos + rankings e tipo de piso")
+                        PipelineBadgeLine("2", "Análise BetQuant AI de serviço, sets exatos (2-0/2-1), total de jogos e tie-break")
+                        PipelineBadgeLine("3", "Seleção otimizada de mercados, Gestão de Banca e Simulação de Cenários IA")
                     }
                     SportMode.HOCKEY -> {
-                        PipelineBadgeLine("1", "Calendário oficial NHL em tempo real + classificações, golos marcados/sofridos e linhas reais")
-                        PipelineBadgeLine("2", "Matriz Poisson 0–10 golos + ajuste ao vivo pelos 3 períodos (20 min) e empate em tempo regulamentar")
-                        PipelineBadgeLine("3", "Mercados Betclic: ML c/ OT, 1X/X2 Tempo Reg., Puck Line ±1.5, Mais/Menos Seguro e Monte Carlo 100.000×")
+                        PipelineBadgeLine("1", "Calendário NHL em tempo real + classificações, médias de golos e linhas atualizadas")
+                        PipelineBadgeLine("2", "Projeção inteligente de golos + ajuste ao vivo pelos 3 períodos (20 min)")
+                        PipelineBadgeLine("3", "Recomendações ML c/ OT, 1X/X2 Tempo Reg., Puck Line ±1.5 e Totais Seguros")
                     }
                     SportMode.AMERICAN_FOOTBALL -> {
-                        PipelineBadgeLine("1", "Calendário oficial NFL & NCAA + registos reais, pontos marcados/sofridos e linhas de Spread/Total")
-                        PipelineBadgeLine("2", "Projeção por quartos Q1–Q4 + trava de precisão ao intervalo + verificador Anti-Armadilha Betclic")
-                        PipelineBadgeLine("3", "Mercados Betclic: Mais Seguro (−1σ), Spread/Handicap, 1.ª Parte, Equipa Total e Monte Carlo 100.000×")
+                        PipelineBadgeLine("1", "Calendário NFL & NCAA + registos atualizados, médias de pontos e linhas de mercado")
+                        PipelineBadgeLine("2", "Projeção por quartos Q1–Q4 + ajuste ao intervalo + filtro inteligente de risco")
+                        PipelineBadgeLine("3", "Recomendações de Totais Seguros, Spread/Handicap, 1.ª Parte e Simulação IA")
                     }
                     SportMode.BASEBALL -> {
-                        PipelineBadgeLine("1", "Calendário oficial MLB em tempo real + médias de runs e linhas oficiais")
-                        PipelineBadgeLine("2", "Distribuição de runs nos 9 innings + divisão F5 (1.ª metade) vs Bullpen (2.ª metade)")
-                        PipelineBadgeLine("3", "Mercados Betclic: ML, Run Line ±1.5, Mais/Menos Runs Seguro, Equipa Total e Monte Carlo 100.000×")
+                        PipelineBadgeLine("1", "Calendário MLB em tempo real + médias de runs e linhas oficiais")
+                        PipelineBadgeLine("2", "Análise de runs nos 9 innings + divisão F5 (1.ª metade) vs 2.ª metade")
+                        PipelineBadgeLine("3", "Recomendações ML, Run Line ±1.5, Mais/Menos Runs Seguro e Simulação IA")
                     }
                     SportMode.MMA -> {
-                        PipelineBadgeLine("1", "Cartaz oficial UFC (Main Card & Prelims) em tempo real + registos e probabilidades")
-                        PipelineBadgeLine("2", "Modelo logístico de vencedor + curva de sobrevivência por round (3 ou 5 rounds)")
-                        PipelineBadgeLine("3", "Mercados Betclic: Vencedor ML, Mais/Menos Rounds, Decisão vs Antes do Limite e Monte Carlo 100.000×")
+                        PipelineBadgeLine("1", "Cartaz oficial UFC (Main Card & Prelims) em tempo real + registos e odds")
+                        PipelineBadgeLine("2", "Análise BetQuant AI de vencedor e projeção de duração por round (3 ou 5 rounds)")
+                        PipelineBadgeLine("3", "Recomendações Vencedor ML, Mais/Menos Rounds, Decisão vs Antes do Limite")
                     }
                     SportMode.FOOTBALL -> {
-                        PipelineBadgeLine("1", "Calendário oficial em tempo real nos dias escolhidos + classificações, golos e odds Betclic")
-                        PipelineBadgeLine("2", "Motor local Kotlin: Matriz Poisson 12×12 + Dixon-Coles (ρ = -0.13) + Elo dinâmico")
-                        PipelineBadgeLine("3", "Valuation: Edge real, +EV (Real / Freebet SNR), Kelly 1/4 e Monte Carlo 100.000×")
+                        PipelineBadgeLine("1", "Jogos oficiais em tempo real nos dias escolhidos + classificações, forma e odds")
+                        PipelineBadgeLine("2", "Motor exclusivo BetQuant AI com projeção avançada de resultados e força relativa")
+                        PipelineBadgeLine("3", "Deteção de valor (+EV), Gestão de Banca (Real / Freebet) e Simulação de Cenários IA")
                     }
                 }
             }
@@ -2096,7 +2096,8 @@ private fun GroundingSourcesCard(
     sources: List<GroundingSource>,
     queries: List<String>
 ) {
-    val uriHandler = LocalUriHandler.current
+    val count = maxOf(sources.size, queries.size)
+    if (count == 0) return
 
     AnimatedVisibility(visible = true, enter = fadeIn()) {
         Card(
@@ -2105,69 +2106,30 @@ private fun GroundingSourcesCard(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                Icon(
+                    imageVector = Icons.Filled.Shield,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.label_sources_title),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                }
-
-                if (queries.isNotEmpty()) {
                     Text(
-                        text = "Pesquisas: ${queries.take(4).joinToString(" • ")}",
+                        text = "Feed oficial sincronizado em tempo real • Motor BetQuant AI",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(sources.take(10)) { source ->
-                        Surface(
-                            onClick = {
-                                runCatching { uriHandler.openUri(source.uri) }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = source.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Icon(
-                                    imageVector = Icons.Outlined.OpenInNew,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }

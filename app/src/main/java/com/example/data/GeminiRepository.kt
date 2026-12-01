@@ -70,7 +70,7 @@ class GeminiRepository(
         onStageUpdate: ((String) -> Unit)? = null
     ): GroundedFetchResult {
         // Stage 1: Real-time official fixtures & standings via ESPN (zero Gemini quota, server-clock calibrated!)
-        onStageUpdate?.invoke("Passo 2/4 • A consultar calendário oficial, classificações e odds reais (ESPN)…")
+        onStageUpdate?.invoke("Passo 2/4 • A consultar calendário oficial, classificações e odds em tempo real…")
         val espnPayload = espnDataSource.fetchConfirmedMatches(cycleInfo)
 
         if (espnPayload.matches.size < 2) {
@@ -82,8 +82,8 @@ class GeminiRepository(
 
         val calibratedCycle = espnPayload.effectiveCycleInfo
 
-        // Stage 2: Optional Gemini tactical enrichment (never blocks if Spark quota hits 429!)
-        onStageUpdate?.invoke("Passo 2/4 • A calibrar xG e contexto tático via Gemini AI (${espnPayload.matches.size} jogos reais)…")
+        // Stage 2: Optional tactical enrichment
+        onStageUpdate?.invoke("Passo 2/4 • A calibrar análise tática BetQuant AI (${espnPayload.matches.size} jogos)…")
         val enrichedResult = tryEnrichWithGemini(
             cycleInfo = calibratedCycle,
             baseMatches = espnPayload.matches,
@@ -127,9 +127,9 @@ class GeminiRepository(
         expandedTo7Days: Boolean
     ): GroundedFetchResult {
         val windowNote = if (expandedTo7Days) {
-            "Calendário oficial ESPN alargado para os próximos dias confirmados"
+            "Calendário oficial alargado para os próximos dias confirmados"
         } else {
-            "Calendário oficial ESPN confirmado no ${cycleInfo.cycle.code} (${cycleInfo.startDateIso} a ${cycleInfo.endDateIso})"
+            "Calendário oficial confirmado no ${cycleInfo.cycle.code} (${cycleInfo.startDateIso} a ${cycleInfo.endDateIso})"
         }
 
         val matchLines = baseMatches.joinToString("\n") { m ->
@@ -163,12 +163,12 @@ class GeminiRepository(
                     cycleInfo,
                     baseMatches,
                     sources,
-                    "$windowNote • Modo Direto ESPN ativo — dados oficiais de calendário e classificações carregados em tempo real."
+                    "$windowNote • Dados oficiais de calendário e classificações carregados em tempo real."
                 )
             }
             val jsonStr = response.text?.trim().orEmpty()
             if (jsonStr.isBlank()) {
-                return buildDirectEspnResult(cycleInfo, baseMatches, sources, "$windowNote • Motor estatístico direto ativo.")
+                return buildDirectEspnResult(cycleInfo, baseMatches, sources, "$windowNote • Motor BetQuant AI ativo.")
             }
 
             val root = JSONObject(jsonStr)
@@ -219,32 +219,22 @@ class GeminiRepository(
                 cycleInfo = cycleInfo,
                 matches = merged,
                 sources = sources,
-                searchQueries = listOf("ESPN Live Scoreboard", "ESPN Season Standings", "Gemini $MODEL_NAME"),
-                modelSummaryNote = if (summary.isNotBlank()) "$windowNote • $summary" else "$windowNote • Calibrado com Gemini AI."
+                searchQueries = listOf("BetQuant AI Live Feed", "Classificações Oficiais"),
+                modelSummaryNote = if (summary.isNotBlank()) "$windowNote • $summary" else "$windowNote • Calibrado com BetQuant AI."
             )
         } catch (e: TimeoutCancellationException) {
-            Log.w(TAG, "Gemini football enrichment timed out (${e.message}); proceeding with direct ESPN live telemetry")
+            Log.w(TAG, "Gemini football enrichment timed out (${e.message}); proceeding with direct live telemetry")
             buildDirectEspnResult(
                 cycleInfo,
                 baseMatches,
                 sources,
-                "$windowNote • Modo Direto ESPN ativo — dados oficiais de calendário e classificações carregados em tempo real."
+                "$windowNote • Dados oficiais de calendário e classificações carregados em tempo real."
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Seamless resilience: if Firebase Spark hits 429 quota or App Check 403 on an unregistered debug phone,
-            // continue immediately with 100% real ESPN live data + local QuantEngine math!
-            Log.w(TAG, "Gemini enrichment unavailable (${e.message}); proceeding with direct ESPN live telemetry")
-            val lower = e.message.orEmpty().lowercase()
-            val reason = when {
-                lower.contains("429") || lower.contains("quota") || lower.contains("resource_exhausted") || lower.contains("limit") ->
-                    "Quota Gemini em pausa — motor quantitativo a operar com dados oficiais ESPN em tempo real."
-                lower.contains("403") || lower.contains("app check") ->
-                    "Modo Direto ESPN ativo (App Check em debug local) — jogos, xG empírico e odds reais carregados."
-                else ->
-                    "Modo Direto ESPN ativo — dados oficiais de calendário e classificações carregados em tempo real."
-            }
+            Log.w(TAG, "Gemini enrichment unavailable (${e.message}); proceeding with direct live telemetry")
+            val reason = "Motor BetQuant AI a operar com dados oficiais em tempo real."
             buildDirectEspnResult(cycleInfo, baseMatches, sources, "$windowNote • $reason")
         }
     }
@@ -259,7 +249,7 @@ class GeminiRepository(
             cycleInfo = cycleInfo,
             matches = matches,
             sources = sources,
-            searchQueries = listOf("ESPN Live Scoreboard API", "ESPN Standings (GF/GA/PPG)"),
+            searchQueries = listOf("BetQuant AI Live Feed", "Estatísticas Oficiais"),
             modelSummaryNote = note
         )
     }

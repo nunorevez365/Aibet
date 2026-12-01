@@ -93,9 +93,9 @@ object BasketballQuantEngine {
             val oddSafeQ1 = fairBetclicOdd(probSafeQ1Over)
 
             val safeOverTiers = listOf(
-                SafeOverTier("Ultra-Seguro", "−1.5σ", ultraSafeLine, probUltraSafeOver, oddUltraSafe),
-                SafeOverTier("Seguro", "−1.0σ", safe1SdLine, probSafe1SdOver, oddSafe1Sd),
-                SafeOverTier("Equilibrado", "−0.65σ", safe065SdLine, probSafe065Over, oddSafe065)
+                SafeOverTier("Ultra-Seguro", "Máx. Seg.", ultraSafeLine, probUltraSafeOver, oddUltraSafe),
+                SafeOverTier("Seguro", "Seguro", safe1SdLine, probSafe1SdOver, oddSafe1Sd),
+                SafeOverTier("Equilibrado", "Equilib.", safe065SdLine, probSafe065Over, oddSafe065)
             )
 
             // Core ML / Spread / Main Total probabilities
@@ -129,11 +129,11 @@ object BasketballQuantEngine {
             )
 
             val markets = listOf(
-                evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_ULTRA_SAFE_SD, "Mais ${formatHalf(ultraSafeLine)} pts (−1.5σ)", ultraSafeLine, oddUltraSafe, probUltraSafeOver, sentiment.score),
-                evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_SAFE_1SD, "Mais ${formatHalf(safe1SdLine)} pts (−1.0σ)", safe1SdLine, oddSafe1Sd, probSafe1SdOver, sentiment.score),
-                evaluateMarket(raw, matchLabel, BasketballMarketType.ALT_TOTAL_SAFE, "Mais ${formatHalf(safe065SdLine)} pts (−0.65σ)", safe065SdLine, oddSafe065, probSafe065Over, sentiment.score),
-                evaluateMarket(raw, matchLabel, BasketballMarketType.HT_OVER_SAFE_SD, "1ªP Mais ${formatHalf(safeHtLine)} (−1.0σ)", safeHtLine, oddSafeHt, probSafeHtOver, sentiment.score),
-                evaluateMarket(raw, matchLabel, BasketballMarketType.Q1_OVER_SAFE_SD, "Q1 Mais ${formatHalf(safeQ1Line)} (−0.85σ)", safeQ1Line, oddSafeQ1, probSafeQ1Over, sentiment.score),
+                evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_ULTRA_SAFE_SD, "Mais ${formatHalf(ultraSafeLine)} pts (Ultra-Seguro)", ultraSafeLine, oddUltraSafe, probUltraSafeOver, sentiment.score),
+                evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_SAFE_1SD, "Mais ${formatHalf(safe1SdLine)} pts (Seguro)", safe1SdLine, oddSafe1Sd, probSafe1SdOver, sentiment.score),
+                evaluateMarket(raw, matchLabel, BasketballMarketType.ALT_TOTAL_SAFE, "Mais ${formatHalf(safe065SdLine)} pts (Equilibrado)", safe065SdLine, oddSafe065, probSafe065Over, sentiment.score),
+                evaluateMarket(raw, matchLabel, BasketballMarketType.HT_OVER_SAFE_SD, "1ªP Mais ${formatHalf(safeHtLine)} (Seguro)", safeHtLine, oddSafeHt, probSafeHtOver, sentiment.score),
+                evaluateMarket(raw, matchLabel, BasketballMarketType.Q1_OVER_SAFE_SD, "Q1 Mais ${formatHalf(safeQ1Line)} (Seguro)", safeQ1Line, oddSafeQ1, probSafeQ1Over, sentiment.score),
                 evaluateMarket(raw, matchLabel, BasketballMarketType.TOTAL_OVER, "Mais ${formatHalf(raw.totalLine)} pts", raw.totalLine, raw.oddTotalOver, probTotalOver, sentiment.score),
                 evaluateMarket(raw, matchLabel, BasketballMarketType.TOTAL_UNDER, "Menos ${formatHalf(raw.totalLine)} pts", raw.totalLine, raw.oddTotalUnder, probTotalUnder, sentiment.score),
                 evaluateMarket(raw, matchLabel, BasketballMarketType.HOME_ML, "ML Casa (${raw.equipaCasa.take(10)})", 0.0, raw.oddHomeMl, probHomeWin, sentiment.score),
@@ -205,9 +205,9 @@ object BasketballQuantEngine {
         val oddLiveSafe065 = fairBetclicOdd(probLiveSafe065)
 
         val safeOverTiers = listOf(
-            SafeOverTier("Ultra-Seguro Live", "−1.5σ", liveUltraLine, probLiveUltra, oddLiveUltra),
-            SafeOverTier("Seguro Live", "−1.0σ", liveSafe1SdLine, probLiveSafe1, oddLiveSafe1),
-            SafeOverTier("Equilibrado Live", "−0.65σ", liveSafe065Line, probLiveSafe065, oddLiveSafe065)
+            SafeOverTier("Ultra-Seguro Live", "Máx. Seg.", liveUltraLine, probLiveUltra, oddLiveUltra),
+            SafeOverTier("Seguro Live", "Seguro", liveSafe1SdLine, probLiveSafe1, oddLiveSafe1),
+            SafeOverTier("Equilibrado Live", "Equilib.", liveSafe065Line, probLiveSafe065, oddLiveSafe065)
         )
 
         val probHomeWin = normalCdf(liveProjMargin / remSigmaMargin).coerceIn(0.03, 0.97)
@@ -245,9 +245,9 @@ object BasketballQuantEngine {
         )
 
         val liveMarkets = mutableListOf(
-            evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_ULTRA_SAFE_SD, "Live Mais ${formatHalf(liveUltraLine)} pts (−1.5σ)", liveUltraLine, oddLiveUltra, probLiveUltra, liveSentiment.score),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_SAFE_1SD, "Live Mais ${formatHalf(liveSafe1SdLine)} pts (−1.0σ)", liveSafe1SdLine, oddLiveSafe1, probLiveSafe1, liveSentiment.score),
-            evaluateMarket(raw, matchLabel, BasketballMarketType.ALT_TOTAL_SAFE, "Live Mais ${formatHalf(liveSafe065Line)} pts (−0.65σ)", liveSafe065Line, oddLiveSafe065, probLiveSafe065, liveSentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_ULTRA_SAFE_SD, "Live Mais ${formatHalf(liveUltraLine)} pts (Ultra-Seguro)", liveUltraLine, oddLiveUltra, probLiveUltra, liveSentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.OVER_SAFE_1SD, "Live Mais ${formatHalf(liveSafe1SdLine)} pts (Seguro)", liveSafe1SdLine, oddLiveSafe1, probLiveSafe1, liveSentiment.score),
+            evaluateMarket(raw, matchLabel, BasketballMarketType.ALT_TOTAL_SAFE, "Live Mais ${formatHalf(liveSafe065Line)} pts (Equilibrado)", liveSafe065Line, oddLiveSafe065, probLiveSafe065, liveSentiment.score),
             evaluateMarket(raw, matchLabel, BasketballMarketType.TOTAL_OVER, "Live Mais ${formatHalf(liveMainTotalLine)} pts", liveMainTotalLine, fairBetclicOdd(probTotalOver), probTotalOver, liveSentiment.score),
             evaluateMarket(raw, matchLabel, BasketballMarketType.TOTAL_UNDER, "Live Menos ${formatHalf(liveMainTotalLine)} pts", liveMainTotalLine, fairBetclicOdd(probTotalUnder), probTotalUnder, liveSentiment.score),
             evaluateMarket(raw, matchLabel, BasketballMarketType.HOME_ML, "ML Casa (${raw.equipaCasa.take(10)})", 0.0, fairBetclicOdd(probHomeWin), probHomeWin, liveSentiment.score),
@@ -431,13 +431,13 @@ object BasketballQuantEngine {
         } else if (probHomeWin <= 0.38) {
             "Fora (${raw.equipaFora.take(12)})"
         } else {
-            "Mais Pontos c/ Margem −σ"
+            "Mais Pontos Seguro"
         }
 
         val defaultNote = if (paceEdge >= 0.0) {
-            "Ritmo ofensivo acima da linha de mercado (${formatHalf(raw.totalLine)} pts) — ideal para Mais Pontos com desvio padrão."
+            "Ritmo ofensivo acima da linha de mercado (${formatHalf(raw.totalLine)} pts) — favorável para Mais Pontos Seguro."
         } else {
-            "Linha de mercado equilibrada (${formatHalf(raw.totalLine)} pts) — usar margem −1.0σ ou −1.5σ para máxima segurança."
+            "Linha de mercado equilibrada (${formatHalf(raw.totalLine)} pts) — preferência por linhas de alta segurança."
         }
 
         return MarketSentimentInfo(
@@ -507,32 +507,32 @@ object BasketballQuantEngine {
         val slip1Legs = selectSafeOverSlip1Legs(analyses)
         val slip1 = createSlip(
             type = BetSlipType.VALUE_EV,
-            title = "Boletim 1 • Mais Pontos Seguro (−1.0σ)",
-            subtitle = "Linhas com 1 desvio padrão de margem abaixo da projeção (~84% por jogo)",
+            title = "Boletim 1 • Mais Pontos Seguro",
+            subtitle = "Linhas de alta probabilidade selecionadas pelo motor BetQuant AI",
             selections = slip1Legs,
             stake = allocation.slip1Stake,
             stakeMode = stakeMode
         )
 
-        // BOLETIM 2: Ultra-Seguro (−1.5σ) + 1ª Parte / Q1 Seguro
+        // BOLETIM 2: Ultra-Seguro + 1ª Parte / Q1 Seguro
         val slip2Legs = selectSafePeriodsSlip2Legs(analyses)
         val slip2 = createSlip(
             type = BetSlipType.SOLID_BASE,
-            title = "Boletim 2 • Mais Pontos + 1ªP/Q1 (−σ)",
-            subtitle = "Combinação segura de Pontos Jogo, 1.ª Parte e Q1 com margem de desvio padrão",
+            title = "Boletim 2 • Mais Pontos + 1ªP/Q1",
+            subtitle = "Combinação segura de Pontos Jogo, 1.ª Parte e 1.º Quarto",
             selections = slip2Legs,
             stake = allocation.slip2Stake,
             stakeMode = stakeMode
         )
 
-        // BOLETIM 3: Múltipla Mais Pontos (−0.65σ) & Favoritos Claros (sem handicaps confusos!)
+        // BOLETIM 3: Múltipla Mais Pontos & Favoritos Claros
         val slip3BaseLegs = selectBalancedSlip3Legs(analyses, maxLegs = 3)
         val slip3FullLegs = selectBalancedSlip3Legs(analyses, maxLegs = 4)
 
         val slip3Base = createSlip(
             type = BetSlipType.ALL_IN_LEVERAGE,
             title = "Boletim 3 • Combinada Mais Pontos (Base)",
-            subtitle = "Múltipla de 3 jogos com Margem −0.65σ e Favoritos Claros (sem handicaps)",
+            subtitle = "Múltipla de 3 jogos com Linhas Seguras e Favoritos Claros (sem handicaps)",
             selections = slip3BaseLegs,
             stake = allocation.slip3Stake,
             stakeMode = stakeMode,

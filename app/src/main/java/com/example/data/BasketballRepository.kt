@@ -67,7 +67,7 @@ class BasketballRepository(
         cycleInfo: TemporalCycleInfo,
         onStageUpdate: ((String) -> Unit)? = null
     ): BasketballFetchResult {
-        onStageUpdate?.invoke("Passo 2/4 • A consultar jogos oficiais, médias PPG e linhas NBA/NCAA (ESPN)…")
+        onStageUpdate?.invoke("Passo 2/4 • A consultar jogos oficiais, médias e linhas NBA/NCAA…")
         val payload = espnBasketball.fetchConfirmedMatches(cycleInfo)
 
         if (payload.matches.size < 2) {
@@ -77,7 +77,7 @@ class BasketballRepository(
             )
         }
 
-        onStageUpdate?.invoke("Passo 2/4 • A calibrar ritmo (pace) e projeção por quartos via Gemini AI (${payload.matches.size} jogos)…")
+        onStageUpdate?.invoke("Passo 2/4 • A calibrar ritmo e projeção por quartos BetQuant AI (${payload.matches.size} jogos)…")
         return tryEnrichWithGemini(payload.effectiveCycleInfo, payload.matches, payload.sources)
     }
 
@@ -136,12 +136,12 @@ class BasketballRepository(
                     cycleInfo,
                     baseMatches,
                     sources,
-                    "$windowNote • Modo Direto ESPN ativo (PPG/OPPG, quartos Q1–Q4 e linhas reais)."
+                    "$windowNote • Motor BetQuant AI ativo (quartos Q1–Q4 e linhas em tempo real)."
                 )
             }
             val jsonStr = response.text?.trim().orEmpty()
             if (jsonStr.isBlank()) {
-                return buildDirectResult(cycleInfo, baseMatches, sources, "$windowNote • Motor estatístico direto ativo.")
+                return buildDirectResult(cycleInfo, baseMatches, sources, "$windowNote • Motor BetQuant AI ativo.")
             }
 
             val root = JSONObject(jsonStr)
@@ -191,26 +191,26 @@ class BasketballRepository(
                 cycleInfo = cycleInfo,
                 matches = merged,
                 sources = sources,
-                searchQueries = listOf("ESPN Basketball Scoreboard", "ESPN PPG/OPPG Standings", "Gemini $MODEL_NAME"),
-                modelSummaryNote = if (summary.isNotBlank()) "$windowNote • $summary" else "$windowNote • Calibrado com Gemini AI."
+                searchQueries = listOf("BetQuant AI Basquetebol", "Estatísticas Oficiais"),
+                modelSummaryNote = if (summary.isNotBlank()) "$windowNote • $summary" else "$windowNote • Calibrado com BetQuant AI."
             )
         } catch (e: TimeoutCancellationException) {
-            Log.w(TAG, "Gemini basketball enrichment timed out (${e.message}); using direct ESPN live data")
+            Log.w(TAG, "Gemini basketball enrichment timed out (${e.message}); using direct live data")
             buildDirectResult(
                 cycleInfo,
                 baseMatches,
                 sources,
-                "$windowNote • Modo Direto ESPN ativo (PPG/OPPG, quartos Q1–Q4 e linhas reais)."
+                "$windowNote • Motor BetQuant AI ativo (quartos Q1–Q4 e linhas em tempo real)."
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Gemini basketball enrichment unavailable (${e.message}); using direct ESPN live data")
+            Log.w(TAG, "Gemini basketball enrichment unavailable (${e.message}); using direct live data")
             buildDirectResult(
                 cycleInfo,
                 baseMatches,
                 sources,
-                "$windowNote • Modo Direto ESPN ativo (PPG/OPPG, quartos Q1–Q4 e linhas reais)."
+                "$windowNote • Motor BetQuant AI ativo (quartos Q1–Q4 e linhas em tempo real)."
             )
         }
     }
@@ -225,7 +225,7 @@ class BasketballRepository(
             cycleInfo = cycleInfo,
             matches = matches,
             sources = sources,
-            searchQueries = listOf("ESPN Live Basketball API", "ESPN Standings (PPG/OPPG)"),
+            searchQueries = listOf("BetQuant AI Basquetebol", "Estatísticas Oficiais"),
             modelSummaryNote = note
         )
     }

@@ -340,7 +340,7 @@ object TennisQuantEngine {
         val favLiveName = if (probP1Win >= probP2Win) p1Short else p2Short
         val liveSentiment = baseSentiment.copy(
             favoredSide = favLiveName,
-            summary = "Live Sets ${liveState.sets1}-${liveState.sets2} (${liveState.totalGamesPlayed} jogos) • Markov aponta $favLiveName (${(max(probP1Win, probP2Win) * 100).toInt()}%)."
+            summary = "Live Sets ${liveState.sets1}-${liveState.sets2} (${liveState.totalGamesPlayed} jogos) • BetQuant AI aponta $favLiveName (${(max(probP1Win, probP2Win) * 100).toInt()}%)."
         )
 
         val liveMarkets = mutableListOf(

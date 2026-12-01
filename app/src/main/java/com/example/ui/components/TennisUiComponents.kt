@@ -403,7 +403,7 @@ fun TennisMatrixContent(
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            text = "Matriz Markov de Ténis",
+                            text = "Matriz BetQuant AI • Ténis",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center
@@ -928,7 +928,7 @@ private fun TennisMarketTableCard(
                         tint = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = "Mercados Betclic • Edge & Kelly",
+                        text = "Mercados • Valor & Gestão",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

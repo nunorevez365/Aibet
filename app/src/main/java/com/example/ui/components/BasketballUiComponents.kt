@@ -849,7 +849,7 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 BasketKpiTile(
-                    label = "Total μ (σ=${String.format(Locale.US, "%.1f", match.totalStdDev)})",
+                    label = "Total Projetado",
                     value = String.format(Locale.US, "%.1f", match.projectedCombinedTotal),
                     accent = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
@@ -904,16 +904,16 @@ private fun BasketballSafeOverSdCard(
             val curTot = (live.homePts + live.awayPts).toDouble()
             val sigma = live.liveRemainingStdDev.coerceAtLeast(3.0)
             val specs = listOf(
-                "Ultra-Seguro (−1.5σ Live)" to 1.5,
-                "Seguro (−1.0σ Live)" to 1.0,
-                "Equilibrado (−0.65σ Live)" to 0.65
+                "Ultra-Seguro (Live)" to 1.5,
+                "Seguro (Live)" to 1.0,
+                "Equilibrado (Live)" to 0.65
             )
             specs.map { (lbl, mult) ->
                 val line = BasketballQuantEngine.roundHalf((live.liveProjectedTotal - mult * sigma).coerceAtLeast(curTot + 0.5))
                 val eval = ProTipsterEngine.evaluateBasketballCustomLine(match, live, line)
                 SafeOverTier(
                     tierLabel = lbl,
-                    sigmaLabel = String.format(Locale.US, "−%.2fσ", mult),
+                    sigmaLabel = if (mult >= 1.4) "Máx. Seg." else if (mult >= 0.9) "Seguro" else "Equilib.",
                     linePoints = line,
                     probability = eval.probOver,
                     estimatedOdd = eval.fairOddOver
@@ -949,7 +949,7 @@ private fun BasketballSafeOverSdCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (live.isLive) "Mais Pontos Seguro • LIVE (σ)" else "Mais Pontos Seguro • Desvio Padrão (σ)",
+                        text = if (live.isLive) "Mais Pontos Seguro • LIVE" else "Mais Pontos Seguro • Alta Probabilidade",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (live.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -974,9 +974,8 @@ private fun BasketballSafeOverSdCard(
                     text = if (live.isLive) {
                         String.format(
                             Locale.US,
-                            "Projeção Live μ = %.1f pts • σ restante = %.1f pts (atual %d-%d • %s)",
+                            "Projeção Live: %.1f pts (atual %d-%d • %s)",
                             displayMean,
-                            displaySigma,
                             live.homePts,
                             live.awayPts,
                             live.quarterLabel
@@ -984,9 +983,8 @@ private fun BasketballSafeOverSdCard(
                     } else {
                         String.format(
                             Locale.US,
-                            "Média projetada μ = %.1f pts • Desvio σ = %.1f pts (linhas de segurança Betclic)",
-                            displayMean,
-                            displaySigma
+                            "Projeção IA: %.1f pts (linhas de segurança BetQuant AI)",
+                            displayMean
                         )
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -1064,7 +1062,7 @@ private fun BasketballSafeOverSdCard(
                         )
                     }
                     BasketKpiTile(
-                        label = "2ª Parte (−1.0σ Live)",
+                        label = "2ª Parte Segura (Live)",
                         value = "+${String.format(Locale.US, "%.1f", live2HSafeLine)} (Proj. ${String.format(Locale.US, "%.1f", live2HProjTotal)})",
                         accent = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.weight(1f)
@@ -1077,7 +1075,7 @@ private fun BasketballSafeOverSdCard(
                 ) {
                     if (htSafe != null) {
                         BasketKpiTile(
-                            label = "1ª Parte (−1.0σ)",
+                            label = "1ª Parte Segura",
                             value = "+${String.format(Locale.US, "%.1f", htSafe.numericLine)} (${QuantFormatters.percent(htSafe.trueProbability)})",
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
@@ -1085,7 +1083,7 @@ private fun BasketballSafeOverSdCard(
                     }
                     if (match.rawMatch.regulationPeriods == 4 && q1Safe != null) {
                         BasketKpiTile(
-                            label = "1.º Quarto (−0.85σ)",
+                            label = "1.º Quarto Seguro",
                             value = "+${String.format(Locale.US, "%.1f", q1Safe.numericLine)} (${QuantFormatters.percent(q1Safe.trueProbability)})",
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f)
@@ -1094,7 +1092,7 @@ private fun BasketballSafeOverSdCard(
                         val pre2HProj = (match.projectedCombinedTotal - (match.firstHalfHome + match.firstHalfAway)).coerceAtLeast(30.0)
                         val pre2HSafe = BasketballQuantEngine.roundHalf(pre2HProj - breakdown.live2HRemainingSigma)
                         BasketKpiTile(
-                            label = "2ª Parte (−1.0σ)",
+                            label = "2ª Parte Segura",
                             value = "+${String.format(Locale.US, "%.1f", pre2HSafe)} (Proj. ${String.format(Locale.US, "%.1f", pre2HProj)})",
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f)
@@ -1410,7 +1408,7 @@ private fun BasketballMarketTableCard(
                         tint = MaterialTheme.colorScheme.tertiary
                     )
                     Text(
-                        text = "Mercados Betclic • Edge & Kelly",
+                        text = "Mercados • Valor & Gestão",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

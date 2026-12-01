@@ -53,6 +53,17 @@ jobs:
             fi
           fi
 
+      - name: Verify app/google-services.json
+        run: |
+          if [ ! -s app/google-services.json ]; then
+            echo "ERROR: app/google-services.json is missing from the repository!"
+            exit 1
+          fi
+          if ! grep -q '"client_type": 3' app/google-services.json && ! grep -q '"client_type":3' app/google-services.json; then
+            echo "ERROR: app/google-services.json is missing client_type 3 (Web OAuth client for default_web_client_id)."
+            exit 1
+          fi
+
       - name: Ensure Gradle 9.3.1
         run: |
           GRADLE_HOME="$HOME/.gradle-dist/gradle-9.3.1"
@@ -85,6 +96,12 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          "$HOME/.gradle-dist/gradle-9.3.1/bin/gradle" :app:processDebugGoogleServices \
+            --rerun-tasks \
+            --no-build-cache \
+            --no-daemon \
+            --console=plain
+
           "$HOME/.gradle-dist/gradle-9.3.1/bin/gradle" :app:assembleDebug \
             --no-daemon \
             --build-cache \

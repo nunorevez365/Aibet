@@ -65,7 +65,7 @@ class TennisRepository(
         cycleInfo: TemporalCycleInfo,
         onStageUpdate: ((String) -> Unit)? = null
     ): TennisFetchResult {
-        onStageUpdate?.invoke("Passo 2/4 • A consultar encontros oficiais ATP/WTA, rankings e superfícies (ESPN)…")
+        onStageUpdate?.invoke("Passo 2/4 • A consultar encontros oficiais ATP/WTA, rankings e superfícies…")
         val payload = espnTennis.fetchConfirmedMatches(cycleInfo)
 
         if (payload.matches.size < 2) {
@@ -75,7 +75,7 @@ class TennisRepository(
             )
         }
 
-        onStageUpdate?.invoke("Passo 2/4 • A calibrar serviço (hold %), piso e forma via Gemini AI (${payload.matches.size} encontros)…")
+        onStageUpdate?.invoke("Passo 2/4 • A calibrar análise de serviço, piso e forma BetQuant AI (${payload.matches.size} encontros)…")
         return tryEnrichWithGemini(payload.effectiveCycleInfo, payload.matches, payload.sources)
     }
 
@@ -134,12 +134,12 @@ class TennisRepository(
                     cycleInfo,
                     baseMatches,
                     sources,
-                    "$windowNote • Modo Direto ESPN ativo (Rankings ATP/WTA, modelo Markov de serviço/sets e linhas reais)."
+                    "$windowNote • Motor BetQuant AI ativo (Rankings ATP/WTA, serviço/sets e linhas em tempo real)."
                 )
             }
             val jsonStr = response.text?.trim().orEmpty()
             if (jsonStr.isBlank()) {
-                return buildDirectResult(cycleInfo, baseMatches, sources, "$windowNote • Motor Markov direto ativo.")
+                return buildDirectResult(cycleInfo, baseMatches, sources, "$windowNote • Motor BetQuant AI ativo.")
             }
 
             val root = JSONObject(jsonStr)
@@ -185,26 +185,26 @@ class TennisRepository(
                 cycleInfo = cycleInfo,
                 matches = merged,
                 sources = sources,
-                searchQueries = listOf("ESPN ATP/WTA Scoreboard", "ESPN Tennis Rankings", "Gemini $MODEL_NAME"),
-                modelSummaryNote = if (summary.isNotBlank()) "$windowNote • $summary" else "$windowNote • Calibrado com Gemini AI."
+                searchQueries = listOf("BetQuant AI Ténis ATP/WTA", "Rankings Oficiais"),
+                modelSummaryNote = if (summary.isNotBlank()) "$windowNote • $summary" else "$windowNote • Calibrado com BetQuant AI."
             )
         } catch (e: TimeoutCancellationException) {
-            Log.w(TAG, "Gemini tennis enrichment timed out (${e.message}); using direct ESPN live data")
+            Log.w(TAG, "Gemini tennis enrichment timed out (${e.message}); using direct live data")
             buildDirectResult(
                 cycleInfo,
                 baseMatches,
                 sources,
-                "$windowNote • Modo Direto ESPN ativo (Rankings ATP/WTA, modelo Markov de serviço/sets e linhas reais)."
+                "$windowNote • Motor BetQuant AI ativo (Rankings ATP/WTA, serviço/sets e linhas em tempo real)."
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Gemini tennis enrichment unavailable (${e.message}); using direct ESPN live data")
+            Log.w(TAG, "Gemini tennis enrichment unavailable (${e.message}); using direct live data")
             buildDirectResult(
                 cycleInfo,
                 baseMatches,
                 sources,
-                "$windowNote • Modo Direto ESPN ativo (Rankings ATP/WTA, modelo Markov de serviço/sets e linhas reais)."
+                "$windowNote • Motor BetQuant AI ativo (Rankings ATP/WTA, serviço/sets e linhas em tempo real)."
             )
         }
     }
@@ -219,7 +219,7 @@ class TennisRepository(
             cycleInfo = cycleInfo,
             matches = matches,
             sources = sources,
-            searchQueries = listOf("ESPN Live ATP/WTA API", "ESPN Official Rankings"),
+            searchQueries = listOf("BetQuant AI Ténis ATP/WTA", "Rankings Oficiais"),
             modelSummaryNote = note
         )
     }

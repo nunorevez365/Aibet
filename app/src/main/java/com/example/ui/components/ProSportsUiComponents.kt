@@ -868,7 +868,7 @@ private fun ProSportPeriodsCard(
         SportMode.HOCKEY -> "Períodos NHL (1.º • 2.º • 3.º) & Tempo Reg."
         SportMode.AMERICAN_FOOTBALL -> "Quartos NFL/NCAA (Q1–Q4) & Intervalo"
         SportMode.BASEBALL -> "Innings MLB (F5 1.ª Metade vs Bullpen 2.ª)"
-        SportMode.MMA -> "Sobrevivência por Rounds UFC"
+        SportMode.MMA -> "Projeção por Rounds UFC"
         else -> "Períodos & Partes"
     }
 

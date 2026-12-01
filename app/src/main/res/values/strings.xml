@@ -1,13 +1,13 @@
 <resources>
     <string name="app_name">BetQuant AI</string>
-    <string name="app_subtitle">Motor Quantitativo • Betclic PT</string>
+    <string name="app_subtitle">Inteligência Desportiva • Betclic PT</string>
     <string name="tab_slips">Boletins</string>
     <string name="tab_hourly">Todos</string>
     <string name="tab_matrix">Matriz</string>
     <string name="tab_history">ROI</string>
     <string name="tab_vip">VIP</string>
     <string name="cta_analyze_generate">Analisar &amp; Gerar Boletins</string>
-    <string name="cta_analyzing">A executar pipeline quantitativo…</string>
+    <string name="cta_analyzing">A analisar jogos e mercados…</string>
     <string name="cta_retry">Tentar Novamente</string>
     <string name="mode_freebet">Modo Freebet</string>
     <string name="mode_real_bankroll">Banca Real</string>
@@ -16,8 +16,8 @@
     <string name="label_save_slip">Guardar Boletim</string>
     <string name="label_save_all_slips">Guardar os 3 Boletins</string>
     <string name="label_saved">Guardado</string>
-    <string name="label_monte_carlo_title">Simulação Monte Carlo (100.000 iterações)</string>
-    <string name="label_sources_title">Fontes Verificadas (Google Search Grounding)</string>
+    <string name="label_monte_carlo_title">Simulação de Cenários IA</string>
+    <string name="label_sources_title">Dados Verificados em Tempo Real</string>
     <string name="label_variant_base">Versão Base</string>
     <string name="label_variant_full">Versão Completa</string>
     <string name="label_status_won">Ganho</string>
@@ -25,18 +25,18 @@
     <string name="label_status_pending">Pendente</string>
     <string name="label_filter_all">Todos</string>
     <string name="empty_slips_title">Pronto para Análise em Tempo Real</string>
-    <string name="empty_slips_desc">Toca em "Analisar &amp; Gerar Boletins" para consultar calendários oficiais WET/WEST, xG, lesões e odds via Google Search Grounding e calcular Poisson 12x12 + Dixon-Coles + Monte Carlo 100k.</string>
+    <string name="empty_slips_desc">Toca em "Analisar &amp; Gerar Boletins" para consultar jogos, estatísticas e odds em tempo real e gerar recomendações exclusivas com o motor BetQuant AI.</string>
     <string name="empty_matrix_title">Sem Matriz Calculada</string>
-    <string name="empty_matrix_desc">Executa primeiro a análise no separador Boletins para gerar as matrizes 12x12 de Dixon-Coles, ratings Elo e cálculo de Edge / Kelly.</string>
+    <string name="empty_matrix_desc">Executa primeiro a análise no separador Boletins para consultar a matriz de probabilidades, índices de força e oportunidades de valor.</string>
     <string name="empty_history_title">Histórico de ROI Vazio</string>
-    <string name="empty_history_desc">Guarda os boletins gerados na base de dados local Room para marcar resultados como Ganho ou Perdido e acompanhar o lucro líquido real acumulado.</string>
-    <string name="cd_hero_banner">Ilustração quantitativa de campo de futebol e curva de Poisson</string>
+    <string name="empty_history_desc">Guarda os boletins gerados no teu histórico para marcar resultados como Ganho ou Perdido e acompanhar o lucro líquido real acumulado.</string>
+    <string name="cd_hero_banner">Ilustração desportiva BetQuant AI</string>
     <string name="cd_delete_slip">Eliminar boletim do histórico</string>
-    <string name="cd_refresh_analysis">Atualizar análise quantitativa</string>
+    <string name="cd_refresh_analysis">Atualizar análise BetQuant AI</string>
     <string name="cd_info_cycle">Informação do ciclo temporal ativo</string>
     <string name="cd_app_version_badge">Versão atual da aplicação e novidades</string>
     <string name="app_version_badge_format">v%1$s (#%2$d)</string>
     <string name="app_version_dialog_title">BetQuant AI • Versão %1$s (Build %2$d)</string>
     <string name="app_version_dialog_close">Fechar</string>
-    <string name="app_version_changelog">• Sistema VIP, Login Google &amp; Licenças 100% Firebase Cloud (v2.4.0): sem necessidade de servidor externo! Login Google nativo, gestão de validade de licenças em tempo real, códigos vendáveis de uso único e bloqueio automático ao expirar.\n• Painel Admin Exclusivo: gere utilizadores (+7d/+30d/+90d/Revogar/Bloquear), gera códigos de licença em 1 toque, publica Tips Oficiais VIP em tempo real para todas as apps, envia avisos globais e controla o Chat VIP.\n• Ligação Direta ao Canal Telegram: configura o Bot Token e Canal ID dentro do Painel Admin (protegido na cloud só para Admin) e envia qualquer boletim ou tip VIP para o teu canal em 1 toque.\n• Bilingue Português &amp; Inglês (PT / EN): alterna o idioma no topo da aplicação.\n• Inclui IA Auto-Adaptativa, verificação automática ESPN, Radar Live, Resultados Certos Top-6 e 1.ª/2.ª Parte completas.</string>
+    <string name="app_version_changelog">• Sistema VIP, Conta Google &amp; Licenças na Cloud (v2.4.0): login nativo, gestão de validade de licenças em tempo real, códigos vendáveis de uso único e bloqueio automático ao expirar.\n• Painel Admin Exclusivo: gere utilizadores (+7d/+30d/+90d/Revogar/Bloquear), gera códigos de licença em 1 toque, publica Tips Oficiais VIP em tempo real para todas as apps, envia avisos globais e controla o Chat VIP.\n• Ligação Direta ao Canal Telegram: configura o Bot Token e Canal ID dentro do Painel Admin e envia qualquer boletim ou tip VIP para o teu canal em 1 toque.\n• Bilingue Português &amp; Inglês (PT / EN): alterna o idioma no topo da aplicação.\n• Inclui Motor BetQuant AI Auto-Adaptativo, verificação automática de resultados, Radar Live, Resultados Certos Top-6 e 1.ª/2.ª Parte completas.</string>
 </resources>

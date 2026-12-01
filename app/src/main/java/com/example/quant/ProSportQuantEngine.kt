@@ -149,8 +149,8 @@ object ProSportQuantEngine {
 
         val label = "${raw.equipaCasa} vs ${raw.equipaFora}"
         val markets = listOf(
-            eval(raw, label, ProSportMarketType.SAFE_OVER, "Mais ${fmt1(safeOverLine)} pts (−1σ Seguro)", safeOverLine, estBookOdd(pSafeOver), pSafeOver),
-            eval(raw, label, ProSportMarketType.SAFE_UNDER, "Menos ${fmt1(safeUnderLine)} pts (+1σ Seguro)", safeUnderLine, estBookOdd(pSafeUnder), pSafeUnder),
+            eval(raw, label, ProSportMarketType.SAFE_OVER, "Mais ${fmt1(safeOverLine)} pts (Seguro)", safeOverLine, estBookOdd(pSafeOver), pSafeOver),
+            eval(raw, label, ProSportMarketType.SAFE_UNDER, "Menos ${fmt1(safeUnderLine)} pts (Seguro)", safeUnderLine, estBookOdd(pSafeUnder), pSafeUnder),
             eval(raw, label, ProSportMarketType.HOME_ML, "Venc. ${shortName(raw.equipaCasa)}", 0.0, raw.oddHomeMl, pHomeMl),
             eval(raw, label, ProSportMarketType.AWAY_ML, "Venc. ${shortName(raw.equipaFora)}", 0.0, raw.oddAwayMl, pAwayMl),
             eval(raw, label, ProSportMarketType.TOTAL_OVER, "Mais ${fmt1(raw.totalLine)} pts", raw.totalLine, raw.oddTotalOver, pOverLine),
@@ -259,11 +259,11 @@ object ProSportQuantEngine {
         }
         val summary = raw.marketSentimentNote.ifBlank {
             when (raw.sport) {
-                SportMode.HOCKEY -> "Poisson NHL: ${fmt1(projH)}-${fmt1(projA)} (${fmt1(total)} golos) • ${bestSafe?.lineLabel ?: "Moneyline"}."
-                SportMode.AMERICAN_FOOTBALL -> "Projeção ${fmt1(projH)}-${fmt1(projA)} (${fmt1(total)} pts) • σ=${fmt1(totalSd)} • ${bestSafe?.lineLabel ?: "Total"}."
+                SportMode.HOCKEY -> "Projeção NHL: ${fmt1(projH)}-${fmt1(projA)} (${fmt1(total)} golos) • ${bestSafe?.lineLabel ?: "Moneyline"}."
+                SportMode.AMERICAN_FOOTBALL -> "Projeção ${fmt1(projH)}-${fmt1(projA)} (${fmt1(total)} pts) • ${bestSafe?.lineLabel ?: "Total"}."
                 SportMode.BASEBALL -> "Runs proj.: ${fmt1(projH)}-${fmt1(projA)} (${fmt1(total)} runs) • ${bestSafe?.lineLabel ?: "Moneyline"}."
                 SportMode.MMA -> "Fav. ${(max(pHomeMl, pAwayMl) * 100).toInt()}% • ${raw.regulationPeriods} Rounds • ${bestSafe?.lineLabel ?: "Vencedor"}."
-                else -> "Projeção quantitativa calibrada."
+                else -> "Projeção BetQuant AI calibrada."
             }
         }
 
@@ -635,7 +635,7 @@ object ProSportQuantEngine {
         val headline = if (raw.sport == SportMode.MMA) {
             "Round $periodNum ao vivo • Favorito live ${(max(liveHomeWin, liveAwayWin) * 100).toInt()}%"
         } else {
-            "$homeScore-$awayScore (${periodPrefix(raw.sport, periodNum)}) • Proj. final ${fmt1(liveProjTotal)} • σ=${fmt1(remSd)}"
+            "$homeScore-$awayScore (${periodPrefix(raw.sport, periodNum)}) • Proj. final ${fmt1(liveProjTotal)}"
         }
 
         return ProSportLiveTelemetry(
@@ -819,7 +819,7 @@ object ProSportQuantEngine {
                     pickLabel = "Mais ${fmt1(safeLine)} (${raw.sport.shortLabel})",
                     probability = live.liveSafeOverProb,
                     fairOdd = fairBetclicOdd(live.liveSafeOverProb),
-                    reason = "Margem de segurança −σ sobre projeção ${fmt1(live.liveProjectedTotal)}."
+                    reason = "Margem de segurança IA sobre projeção ${fmt1(live.liveProjectedTotal)}."
                 )
             )
             // 3. Handicap

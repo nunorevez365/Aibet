@@ -564,7 +564,7 @@ class EspnTennisDataSource {
             append("${TennisQuantEngine.shortSurname(p1Name)} ($r1Label, Hold ${(hold1 * 100).toInt()}%) vs ")
             append("${TennisQuantEngine.shortSurname(p2Name)} ($r2Label, Hold ${(hold2 * 100).toInt()}%)")
             if (providerName != null) {
-                append(" • Odds ao vivo ($providerName)")
+                append(" • Odds ao vivo")
             } else {
                 append(" • Linhas base • Editável para Betclic.pt")
             }
@@ -573,7 +573,7 @@ class EspnTennisDataSource {
         val isLiveMatch = isLiveResolved
         val liveScoreText = when {
             statusState == "in" || liveByName || hasLinescores -> buildLiveTennisScore(c1, c2, comp)
-            elapsedLive -> "EM CURSO (~${elapsedMin}m • s/ placar ESPN)"
+            elapsedLive -> "EM CURSO (~${elapsedMin}m • a atualizar)"
             else -> ""
         }
         val favMlOdd = minOf(oddP1Ml, oddP2Ml)
@@ -611,8 +611,8 @@ class EspnTennisDataSource {
             oddOverSets = fairToOdd(probOverSets),
             oddTiebreakYes = fairToOdd(probTbMatch),
             fontesVerificadas = listOfNotNull(
-                "ESPN • ${tour.displayName} ($tournamentName)",
-                providerName?.let { "Odds: $it" }
+                "Feed Oficial • ${tour.displayName} ($tournamentName)",
+                providerName?.let { "Odds Oficiais" }
             ),
             kickoffMillis = parsedDate.time,
             isLive = isLiveMatch,

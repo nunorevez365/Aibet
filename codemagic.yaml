@@ -37,6 +37,24 @@ workflows:
             fi
           fi
 
+      - name: Verify app/google-services.json (required for default_web_client_id)
+        script: |
+          set -e
+          if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | (base64 -D 2>/dev/null || base64 -d) > app/google-services.json
+          fi
+          if [ ! -s app/google-services.json ]; then
+            echo "ERROR: app/google-services.json is missing from the GitHub repo!"
+            echo "Download app/google-services.json from Firebase Console (or AI Studio explorer) and commit it to app/google-services.json (or set GOOGLE_SERVICES_JSON_BASE64 in Codemagic)."
+            exit 1
+          fi
+          if ! grep -q '"client_type": 3' app/google-services.json && ! grep -q '"client_type":3' app/google-services.json; then
+            echo "ERROR: app/google-services.json does not contain a Web OAuth client (client_type: 3), so default_web_client_id cannot be generated!"
+            echo "Copy the full app/google-services.json from AI Studio (or Firebase Console) into your GitHub repo."
+            exit 1
+          fi
+          echo "OK: app/google-services.json verified with client_type 3."
+
       - name: Ensure Gradle 9.3.1 (cached)
         script: |
           set -e
@@ -75,6 +93,14 @@ workflows:
       - name: Build BetQuant AI Debug APK
         script: |
           set -e
+          # Force fresh Google Services generation so stale Gradle cache never omits default_web_client_id
+          "$HOME/.gradle-dist/gradle-9.3.1/bin/gradle" :app:processDebugGoogleServices \
+            --rerun-tasks \
+            --no-build-cache \
+            --no-daemon \
+            --console=plain \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+
           "$HOME/.gradle-dist/gradle-9.3.1/bin/gradle" :app:assembleDebug \
             --no-daemon \
             --build-cache \

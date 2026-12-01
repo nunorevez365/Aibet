@@ -161,9 +161,9 @@ class SlipAutoSettler {
 
         val summaryMsg = when {
             wonTotal + lostTotal > 0 ->
-                "Verificação ESPN concluída: $wonTotal ganho(s), $lostTotal perdido(s), $stillPending pendente(s). Algoritmo IA recalibrado!"
+                "Verificação automática concluída: $wonTotal ganho(s), $lostTotal perdido(s), $stillPending pendente(s). Motor IA atualizado!"
             else ->
-                "Verificação ESPN concluída: $stillPending boletim(ns) ainda a decorrer ou por iniciar."
+                "Verificação automática concluída: $stillPending boletim(ns) ainda a decorrer ou por iniciar."
         }
 
         SlipSettlementSummary(

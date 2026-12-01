@@ -942,7 +942,7 @@ fun LiveBasketballPulseCard(
                     )
                     Column {
                         Text(
-                            text = "Telemetria Live & Ritmo (σ Reduzido)",
+                            text = "Telemetria Live & Ritmo",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -968,13 +968,13 @@ fun LiveBasketballPulseCard(
                     modifier = Modifier.weight(1f)
                 )
                 HalfKpiPill(
-                    label = "Seguro −1σ",
+                    label = "Seguro",
                     value = "Mais ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver1SdLine)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 HalfKpiPill(
-                    label = "Ultra −1.5σ",
+                    label = "Ultra-Seguro",
                     value = "Mais ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver15SdLine)}",
                     accent = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)
@@ -1041,7 +1041,7 @@ fun LiveTennisPulseCard(
                     )
                     Column {
                         Text(
-                            text = "Markov Live em Direto",
+                            text = "Projeção Live em Direto",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface

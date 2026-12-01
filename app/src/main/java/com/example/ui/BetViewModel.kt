@@ -399,7 +399,7 @@ class BetViewModel(
                     runCatching { historyRepository.getPendingSlips() }.getOrDefault(emptyList())
                 }
                 if (pending.isEmpty()) {
-                    val msg = "Sem boletins pendentes para verificar na ESPN."
+                    val msg = "Sem boletins pendentes para verificar."
                     _uiState.update { it.copy(isAutoSettlingSlips = false, lastAutoSettleMessage = if (userInitiated) msg else it.lastAutoSettleMessage) }
                     if (userInitiated) _snackbarMessages.tryEmit(msg)
                     return@launch
@@ -427,11 +427,11 @@ class BetViewModel(
                 val stamp = formatPortugalClockNow()
                 val summaryMsg = when {
                     summary == null ->
-                        "ESPN Auto-Check ($stamp): tempo limite ao verificar ${pending.size} boletim(ns)."
+                        "Auto-Check ($stamp): tempo limite ao verificar ${pending.size} boletim(ns)."
                     settledTotal > 0 ->
-                        "ESPN Auto-Check ($stamp): $settledTotal boletim(ns) liquidado(s) — ${summary.settledWon} ganho(s), ${summary.settledLost} perdido(s). IA recalibrada!"
+                        "Auto-Check ($stamp): $settledTotal boletim(ns) liquidado(s) — ${summary.settledWon} ganho(s), ${summary.settledLost} perdido(s). IA atualizada!"
                     else ->
-                        "ESPN Auto-Check ($stamp): ${pending.size} pendente(s) ainda em curso ou por disputar."
+                        "Auto-Check ($stamp): ${pending.size} pendente(s) ainda em curso ou por disputar."
                 }
                 _uiState.update {
                     it.copy(
@@ -446,7 +446,7 @@ class BetViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Auto-settlement failed: ${e.message}")
-                val errMsg = "Verificação ESPN indisponível de momento. Tenta novamente."
+                val errMsg = "Verificação automática indisponível de momento. Tenta novamente."
                 _uiState.update { it.copy(isAutoSettlingSlips = false, lastAutoSettleMessage = if (userInitiated) errMsg else it.lastAutoSettleMessage) }
                 if (userInitiated) _snackbarMessages.tryEmit(errMsg)
             }
@@ -1590,8 +1590,8 @@ class BetViewModel(
                         cycleInfo = todayCycle,
                         matches = seed,
                         sources = emptyList(),
-                        searchQueries = listOf("ESPN Todos Hoje"),
-                        modelSummaryNote = "Todos os Jogos Hoje • Análise quantitativa em tempo real (Pré & Live)."
+                        searchQueries = listOf("Jogos de Hoje"),
+                        modelSummaryNote = "Todos os Jogos Hoje • Análise BetQuant AI em tempo real (Pré & Live)."
                     )
                 }
                 lastFetchResult = nextFetch
@@ -1728,8 +1728,8 @@ class BetViewModel(
                         cycleInfo = todayCycle,
                         matches = seed,
                         sources = emptyList(),
-                        searchQueries = listOf("ESPN Basquetebol Hoje"),
-                        modelSummaryNote = "Todos os Jogos Basquetebol Hoje • Mais Pontos (−σ) em tempo real."
+                        searchQueries = listOf("Basquetebol Hoje"),
+                        modelSummaryNote = "Todos os Jogos Basquetebol Hoje • Projeções BetQuant AI em tempo real."
                     )
                 }
                 lastBasketballFetchResult = nextFetch
@@ -1849,8 +1849,8 @@ class BetViewModel(
                         cycleInfo = todayCycle,
                         matches = seed,
                         sources = emptyList(),
-                        searchQueries = listOf("ESPN Ténis Hoje"),
-                        modelSummaryNote = "Todos os Jogos Ténis Hoje • Modelo Markov ATP/WTA em tempo real."
+                        searchQueries = listOf("Ténis Hoje"),
+                        modelSummaryNote = "Todos os Jogos Ténis Hoje • Análise BetQuant AI ATP/WTA em tempo real."
                     )
                 }
                 lastTennisFetchResult = nextFetch
@@ -1952,8 +1952,8 @@ class BetViewModel(
                         cycleInfo = todayCycle,
                         matches = seed,
                         sources = emptyList(),
-                        searchQueries = listOf("ESPN ${sport.label} Hoje"),
-                        modelSummaryNote = "Todos os Jogos ${sport.label} Hoje • Análise Quantitativa em tempo real."
+                        searchQueries = listOf("${sport.label} Hoje"),
+                        modelSummaryNote = "Todos os Jogos ${sport.label} Hoje • Análise BetQuant AI em tempo real."
                     )
                 }
                 lastProSportFetchResults[sport] = nextFetch
@@ -2195,7 +2195,7 @@ class BetViewModel(
                     it.copy(
                         analysisState = AnalysisUiState.Analyzing(
                             stepIndex = 3,
-                            stepLabel = "Passo 3/4 • A calcular Poisson 12×12 + Dixon-Coles (ρ=-0.13) + Elo para ${fetched.matches.size} jogos…"
+                            stepLabel = "Passo 3/4 • A calcular probabilidades BetQuant AI para ${fetched.matches.size} jogos…"
                         )
                     )
                 }
@@ -2204,7 +2204,7 @@ class BetViewModel(
                     it.copy(
                         analysisState = AnalysisUiState.Analyzing(
                             stepIndex = 4,
-                            stepLabel = "Passo 4/4 • A simular 100.000 cenários correlacionados de Monte Carlo…"
+                            stepLabel = "Passo 4/4 • A gerar boletins e simulação de cenários IA…"
                         )
                     )
                 }
@@ -2245,7 +2245,7 @@ class BetViewModel(
                 _uiState.update {
                     it.copy(
                         analysisState = AnalysisUiState.Error(
-                            message = e.message ?: "Erro ao executar o pipeline de Futebol.",
+                            message = e.message ?: "Erro ao analisar jogos de Futebol.",
                             canRestoreCached = lastFetchResult != null
                         )
                     )
@@ -2316,7 +2316,7 @@ class BetViewModel(
                     it.copy(
                         basketballState = BasketballUiState.Analyzing(
                             stepIndex = 4,
-                            stepLabel = "Passo 4/4 • A simular 100.000 cenários por quartos (Q1–Q4 + Prol.) em Monte Carlo…"
+                            stepLabel = "Passo 4/4 • A gerar boletins e projeções por quartos (Q1–Q4)…"
                         )
                     )
                 }
@@ -2356,7 +2356,7 @@ class BetViewModel(
                 _uiState.update {
                     it.copy(
                         basketballState = BasketballUiState.Error(
-                            message = e.message ?: "Erro ao executar o pipeline de Basquetebol.",
+                            message = e.message ?: "Erro ao analisar jogos de Basquetebol.",
                             canRestoreCached = lastBasketballFetchResult != null
                         )
                     )
@@ -2418,7 +2418,7 @@ class BetViewModel(
                     it.copy(
                         tennisState = TennisUiState.Analyzing(
                             stepIndex = 3,
-                            stepLabel = "Passo 3/4 • A calcular Markov de serviço, sets exatos e total de jogos para ${fetched.matches.size} encontros…"
+                            stepLabel = "Passo 3/4 • A analisar serviço, sets exatos e total de jogos para ${fetched.matches.size} encontros…"
                         )
                     )
                 }
@@ -2427,7 +2427,7 @@ class BetViewModel(
                     it.copy(
                         tennisState = TennisUiState.Analyzing(
                             stepIndex = 4,
-                            stepLabel = "Passo 4/4 • A simular 100.000 cenários set-a-set em Monte Carlo…"
+                            stepLabel = "Passo 4/4 • A gerar boletins e simulação de cenários set-a-set…"
                         )
                     )
                 }
@@ -2467,7 +2467,7 @@ class BetViewModel(
                 _uiState.update {
                     it.copy(
                         tennisState = TennisUiState.Error(
-                            message = e.message ?: "Erro ao executar o pipeline de Ténis.",
+                            message = e.message ?: "Erro ao analisar jogos de Ténis.",
                             canRestoreCached = lastTennisFetchResult != null
                         )
                     )
@@ -2518,7 +2518,7 @@ class BetViewModel(
                         proSportStates = it.proSportStates + (
                             sport to ProSportUiState.Analyzing(
                                 stepIndex = 3,
-                                stepLabel = "Passo 3/4 • A calcular modelo quantitativo ${sport.label} para ${fetched.matches.size} eventos…"
+                                stepLabel = "Passo 3/4 • A analisar ${sport.label} para ${fetched.matches.size} eventos…"
                             )
                         )
                     )
@@ -2529,7 +2529,7 @@ class BetViewModel(
                         proSportStates = it.proSportStates + (
                             sport to ProSportUiState.Analyzing(
                                 stepIndex = 4,
-                                stepLabel = "Passo 4/4 • A simular 100.000 cenários em Monte Carlo…"
+                                stepLabel = "Passo 4/4 • A gerar boletins e cenários BetQuant AI…"
                             )
                         )
                     )
@@ -2573,7 +2573,7 @@ class BetViewModel(
                     it.copy(
                         proSportStates = it.proSportStates + (
                             sport to ProSportUiState.Error(
-                                message = e.message ?: "Erro ao executar o pipeline de ${sport.label}.",
+                                message = e.message ?: "Erro ao analisar jogos de ${sport.label}.",
                                 canRestoreCached = lastProSportFetchResults[sport] != null
                             )
                         )
@@ -2716,7 +2716,7 @@ class BetViewModel(
         }
 
         recalculateLocallyIfReady()
-        _snackbarMessages.tryEmit("Odds Betclic.pt guardadas • Boletins e Monte Carlo recalculados.")
+        _snackbarMessages.tryEmit("Odds guardadas • Boletins e previsões recalculados.")
     }
 
     /**
@@ -2929,7 +2929,7 @@ class BetViewModel(
         viewModelScope.launch {
             historyRepository.saveGeneratedSlip(slip, cycleLabel)
             _uiState.update { it.copy(savedSlipKeys = it.savedSlipKeys + key) }
-            _snackbarMessages.tryEmit("${slip.title} guardado no histórico Room.")
+            _snackbarMessages.tryEmit("${slip.title} guardado no histórico.")
         }
     }
 
@@ -2954,7 +2954,7 @@ class BetViewModel(
         viewModelScope.launch {
             historyRepository.saveBasketballSlip(slip, cycleLabel)
             _uiState.update { it.copy(savedBasketballSlipKeys = it.savedBasketballSlipKeys + key) }
-            _snackbarMessages.tryEmit("${slip.title} guardado no histórico Room.")
+            _snackbarMessages.tryEmit("${slip.title} guardado no histórico.")
         }
     }
 
@@ -2979,7 +2979,7 @@ class BetViewModel(
         viewModelScope.launch {
             historyRepository.saveTennisSlip(slip, cycleLabel)
             _uiState.update { it.copy(savedTennisSlipKeys = it.savedTennisSlipKeys + key) }
-            _snackbarMessages.tryEmit("${slip.title} guardado no histórico Room.")
+            _snackbarMessages.tryEmit("${slip.title} guardado no histórico.")
         }
     }
 
@@ -3060,7 +3060,7 @@ class BetViewModel(
                 val cur = st.savedProSportSlipKeys[slip.sport].orEmpty()
                 st.copy(savedProSportSlipKeys = st.savedProSportSlipKeys + (slip.sport to (cur + key)))
             }
-            _snackbarMessages.tryEmit("${slip.title} guardado no histórico Room.")
+            _snackbarMessages.tryEmit("${slip.title} guardado no histórico.")
         }
     }
 

@@ -663,7 +663,7 @@ object QuantEngine {
 
         val resolvedSummary = when {
             raw.isKickoffElapsedNoFeed ->
-                "Jogo já em curso sem feed de placar na ESPN — abre na Matriz para sincronizar o resultado exato da Betclic."
+                "Jogo já em curso sem marcador automático — abre na Matriz para sincronizar o resultado atual."
             raw.isLive -> autoSummary
             else -> raw.marketSentimentNote.ifBlank { autoSummary }
         }

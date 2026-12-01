@@ -20,7 +20,7 @@ enum class TennisMarketType(val code: String, val displayName: String) {
     P2_SET1("Set 1 J2", "1.º Set — Jogador 2"),
     P1_STRAIGHT_SETS("J1 2-0", "Resultado Exato Sets J1"),
     P2_STRAIGHT_SETS("J2 0-2", "Resultado Exato Sets J2"),
-    GAMES_SAFE_OVER("Mais Jogos Seguro", "Total Jogos Seguro (−1σ)"),
+    GAMES_SAFE_OVER("Mais Jogos Seguro", "Total Jogos Seguro"),
     GAMES_OVER("Mais Jogos", "Total de Jogos — Mais"),
     GAMES_UNDER("Menos Jogos", "Total de Jogos — Menos"),
     OVER_SETS("Mais Sets", "Total de Sets — Mais"),

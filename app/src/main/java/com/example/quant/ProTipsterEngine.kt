@@ -90,7 +90,7 @@ data class BookieLineEvaluation(
 enum class RadarSignalType(val badge: String) {
     LIVE_GOAL_WINDOW("LIVE QUENTE"),
     LIVE_PACE_WINDOW("RITMO LIVE"),
-    LIVE_TENNIS_EDGE("MARKOV LIVE"),
+    LIVE_TENNIS_EDGE("LIVE TÉNIS"),
     PRE_LIVE_ELITE("PRÉ-LIVE TOP"),
     PRE_STARTING_SOON("ARRANCA JÁ")
 }
@@ -669,7 +669,7 @@ object ProTipsterEngine {
 
         val headline = when {
             raw.isKickoffElapsedNoFeed ->
-                "EM CURSO (${periodLabel}) • Sem placar na ESPN — sincroniza o resultado real da Betclic acima para recalcular ao vivo!"
+                "EM CURSO (${periodLabel}) • Sem marcador automático — sincroniza o resultado atual acima para recalcular ao vivo!"
             is1H && probNextGoal1H != null ->
                 "LIVE $hNow-$aNow ($minute') • +1 Golo ainda na 1.ª Parte: ${pct(probNextGoal1H)} • Na 2.ª Parte: ${pct(probNextGoal2H)}"
             isHt ->
@@ -823,7 +823,7 @@ object ProTipsterEngine {
                 liveSafeOver1SdLine = safe1?.numericLine ?: BasketballQuantEngine.roundHalf(analysis.projectedCombinedTotal - analysis.totalStdDev),
                 liveSafeOver15SdLine = safe15?.numericLine ?: BasketballQuantEngine.roundHalf(analysis.projectedCombinedTotal - 1.5 * analysis.totalStdDev),
                 paceDeltaVsPre = 0.0,
-                paceStatusLabel = "Pré-Jogo • Projeção ${fmt1(analysis.projectedCombinedTotal)} pts (σ=${fmt1(analysis.totalStdDev)})"
+                paceStatusLabel = "Pré-Jogo • Projeção ${fmt1(analysis.projectedCombinedTotal)} pts"
             )
         }
 
@@ -858,7 +858,7 @@ object ProTipsterEngine {
             paceDelta <= -5.5 ->
                 "Ritmo Lento (${fmt1(paceDelta)} pts) • Janela Live para linha Mais Pontos mais baixa"
             else ->
-                "Ritmo em linha com projeção • σ restante reduzido para ${fmt1(remSigma)} pts"
+                "Ritmo em linha com a projeção BetQuant AI"
         }
 
         return LiveBasketballTelemetry(
@@ -886,9 +886,9 @@ object ProTipsterEngine {
         val primaryMkt = safe1 ?: ultra ?: analysis.markets.first()
 
         val label = if (live.isLive) {
-            "Live Mais ${fmt1(live.liveSafeOver1SdLine)} pts (−1σ Live)"
+            "Live Mais ${fmt1(live.liveSafeOver1SdLine)} pts (Seguro)"
         } else {
-            "Mais ${fmt1(primaryMkt.numericLine)} pts (−1.0σ)"
+            "Mais ${fmt1(primaryMkt.numericLine)} pts (Seguro)"
         }
         val prob = primaryMkt.trueProbability
         val odd = primaryMkt.odd
@@ -898,7 +898,7 @@ object ProTipsterEngine {
             blowoutRisk ->
                 "Armadilha Blowout: Diferença >22 pts pode tirar titulares de campo no 4.º período e travar pontos."
             analysis.sentiment.level == SentimentLevel.CAUTION ->
-                "Cautela de Ritmo: Projeção abaixo da linha da casa — usar apenas linha Ultra-Seguro (−1.5σ) ou esperar quebra no 1.º Quarto."
+                "Cautela de Ritmo: Projeção abaixo da linha da casa — usar apenas linha Ultra-Seguro ou esperar quebra no 1.º Quarto."
             else -> null
         }
 
@@ -926,9 +926,9 @@ object ProTipsterEngine {
         }
 
         val reasoning = if (live.isLive) {
-            "${live.paceStatusLabel}. Projeção live ajustada: ${fmt1(live.liveProjectedTotal)} pts (linha segura −1σ em ${fmt1(live.liveSafeOver1SdLine)})."
+            "${live.paceStatusLabel}. Projeção live ajustada: ${fmt1(live.liveProjectedTotal)} pts (linha segura em ${fmt1(live.liveSafeOver1SdLine)})."
         } else {
-            "Linha ${fmt1(primaryMkt.numericLine)} fica 1 desvio padrão (${fmt1(analysis.totalStdDev)} pts) abaixo da projeção (${fmt1(analysis.projectedCombinedTotal)}). Skill Tipster: em jogos com Q1 lento, apanhar linha ainda 4–6 pts mais baixa em direto."
+            "Linha ${fmt1(primaryMkt.numericLine)} com margem de segurança abaixo da projeção (${fmt1(analysis.projectedCombinedTotal)} pts). Dica Pro: em jogos com Q1 lento, apanhar linha ainda 4–6 pts mais baixa em direto."
         }
 
         return ProTipsterInsight(
@@ -1057,7 +1057,7 @@ object ProTipsterEngine {
         }
 
         val reasoning = if (live.isLive) {
-            "${live.liveHeadline}. Modelo Markov ajustado ao resultado atual em piso ${raw.superficie.label}."
+            "${live.liveHeadline}. Projeção BetQuant AI ajustada ao resultado atual em piso ${raw.superficie.label}."
         } else {
             "Vantagem de serviço em ${raw.superficie.label} (${(raw.serveHoldProb1 * 100).toInt()}% vs ${(raw.serveHoldProb2 * 100).toInt()}%). Skill Tipster: confirmar que o favorito segura os 2 primeiros jogos de serviço em direto."
         }
@@ -1117,9 +1117,9 @@ object ProTipsterEngine {
             betclicOddOver = betclicOddOver,
             betclicOddUnder = betclicOddUnder,
             contextHint = if (live.isLive) {
-                "Projeção Live ${fmt1(mean)} pts (σ restante ${fmt1(sigma)})"
+                "Projeção Live ${fmt1(mean)} pts"
             } else {
-                "Projeção Pré ${fmt1(mean)} pts (σ=${fmt1(sigma)})"
+                "Projeção Pré-Jogo ${fmt1(mean)} pts"
             }
         )
     }
@@ -1486,7 +1486,7 @@ object ProTipsterEngine {
         val ctx = if (live.isLive) {
             "Live ${live.homeGoals}-${live.awayGoals} (${live.periodLabel})"
         } else {
-            "Matriz Dixon-Coles 12×12 (xG ${fmt2(analysis.adjustedLambdaHome)}-${fmt2(analysis.adjustedLambdaAway)})"
+            "Projeção BetQuant AI (${fmt2(analysis.adjustedLambdaHome)}-${fmt2(analysis.adjustedLambdaAway)})"
         }
 
         val title = if (isTrap) {
@@ -1641,9 +1641,9 @@ object ProTipsterEngine {
         }
         val probUnder = (1.0 - probOver).coerceIn(0.02, 0.98)
         val ctx = if (live.isLive) {
-            "$teamName • Atual: $currentPts pts | Proj. Live: ${fmt1(projectedPts)} pts (σ=${fmt1(sigma)})"
+            "$teamName • Atual: $currentPts pts | Proj. Live: ${fmt1(projectedPts)} pts"
         } else {
-            "$teamName • Projeção pré-jogo: ${fmt1(projectedPts)} pts (σ=${fmt1(sigma)})"
+            "$teamName • Projeção pré-jogo: ${fmt1(projectedPts)} pts"
         }
         return buildBookieVerdict(
             line = targetLine,
@@ -1739,7 +1739,7 @@ object ProTipsterEngine {
             p1Covers = (acc1 / sum).coerceIn(0.02, 0.98)
             p2Covers = (acc2 / sum).coerceIn(0.02, 0.98)
             ctx = if (live.isLive) {
-                "Sets Live ${live.setsP1}-${live.setsP2} • Markov Sets Exatos"
+                "Sets Live ${live.setsP1}-${live.setsP2} • Projeção de Sets Exatos"
             } else {
                 "Handicap de Sets (${raw.superficie.label}, à melhor de ${raw.bestOfSets})"
             }
@@ -1757,7 +1757,7 @@ object ProTipsterEngine {
             ctx = if (live.isLive) {
                 "Live Sets ${live.setsP1}-${live.setsP2} • Margem proj. $p1Short: ${if (expMargin >= 0) "+" else ""}${fmt1(expMargin)} jogos"
             } else {
-                "Margem projetada $p1Short: ${if (expMargin >= 0) "+" else ""}${fmt1(expMargin)} jogos (σ=${fmt1(sigma)})"
+                "Margem projetada $p1Short: ${if (expMargin >= 0) "+" else ""}${fmt1(expMargin)} jogos"
             }
         }
 
@@ -1831,7 +1831,7 @@ object ProTipsterEngine {
                 pickLabel = "Venc. $favName",
                 probability = favProb,
                 fairOdd = fairBetclicOdd(favProb),
-                reason = if (live.isLive) "Markov em direto (${live.setsP1}-${live.setsP2}, ${live.currentSetLabel})." else "Vantagem de serviço em ${raw.superficie.label}."
+                reason = if (live.isLive) "Análise ao vivo (${live.setsP1}-${live.setsP2}, ${live.currentSetLabel})." else "Vantagem de serviço em ${raw.superficie.label}."
             )
         )
 
@@ -2157,7 +2157,7 @@ object ProTipsterEngine {
             val real1Tot = (real1HHome + real1HAway).toInt()
             val proj2Tot = round1(proj2HHome + proj2HAway)
             val finTot = round1(real1Tot + proj2Tot)
-            "Precisão 2.ª Parte: 1ªP Real ($real1Tot) + 2ªP Proj. (${fmt1(proj2Tot)}) = ${fmt1(finTot)} pts (σ=${fmt1(live.liveRemainingStdDev)})"
+            "Precisão 2.ª Parte: 1ªP Real ($real1Tot) + 2ªP Proj. (${fmt1(proj2Tot)}) = ${fmt1(finTot)} pts"
         } else null
 
         return LiveBasketballPeriodBreakdown(
@@ -2582,7 +2582,7 @@ object ProTipsterEngine {
                             fairOdd = evalPre.fairOddOver,
                             urgencyScore = (if (isWatched && startingSoon) 114.0 else if (isWatched) 94.0 else 64.0) + evalPre.probOver * 22.0,
                             liveScoreOrTime = if (startingSoon) "Começa em ${minsToKickoff}m" else raw.dataHoraWet,
-                            summary = "Linha realista Betclic (-4.5 pts abaixo da projeção) • σ=${fmt1(m.totalStdDev)}."
+                            summary = "Linha segura recomendada (-4.5 pts abaixo da projeção BetQuant AI)."
                         )
                     )
                 }

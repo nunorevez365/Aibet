@@ -41,11 +41,11 @@ class ProSportsRepository(
         )
         if (payload.matches.isEmpty()) {
             throw IllegalStateException(
-                payload.diagnosticError ?: "Sem jogos oficiais de ${sport.label} disponíveis no calendário ESPN atual."
+                payload.diagnosticError ?: "Sem jogos oficiais de ${sport.label} disponíveis no calendário atual."
             )
         }
         val windowHint = if (payload.expandedUpcomingWindow) {
-            " (próxima jornada oficial ESPN carregada automaticamente)"
+            " (próxima jornada oficial carregada automaticamente)"
         } else {
             ""
         }
@@ -54,8 +54,8 @@ class ProSportsRepository(
             cycleInfo = payload.effectiveCycleInfo,
             matches = payload.matches,
             sources = payload.sources,
-            searchQueries = listOf("ESPN • ${sport.label}"),
-            modelSummaryNote = "${payload.matches.size} eventos oficiais de ${sport.label} analisados com dados reais ESPN$windowHint."
+            searchQueries = listOf("BetQuant AI • ${sport.label}"),
+            modelSummaryNote = "${payload.matches.size} eventos oficiais de ${sport.label} analisados em tempo real$windowHint."
         )
     }
 

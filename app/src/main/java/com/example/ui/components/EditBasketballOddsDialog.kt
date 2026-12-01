@@ -84,7 +84,7 @@ fun EditBasketballOddsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Ajusta as linhas oficiais da Betclic para recalcular Edge, quartos Q1–Q4, 1/4 Kelly e Monte Carlo.",
+                    text = "Ajusta as linhas oficiais da Betclic para recalcular as previsões, quartos Q1–Q4 e recomendações BetQuant AI.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

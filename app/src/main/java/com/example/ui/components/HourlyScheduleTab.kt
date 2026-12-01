@@ -179,7 +179,7 @@ private sealed interface HourlyMatchEntry {
                 ?: analysis.markets.firstOrNull { it.market == BasketballMarketType.OVER_ULTRA_SAFE_SD }
             )?.let {
                 BestSafePick(
-                    label = "Mais ${String.format(Locale.US, "%.1f", it.numericLine)} pts (−σ)",
+                    label = "Mais ${String.format(Locale.US, "%.1f", it.numericLine)} pts (Seguro)",
                     probability = it.trueProbability,
                     odd = it.odd
                 )
@@ -1275,7 +1275,7 @@ private fun HourlyMatchAnalysisCard(
                 ) {
                     Text(
                         text = when {
-                            isNoFeedLive -> entry.liveScoreText.ifBlank { "EM CURSO (s/ placar ESPN)" }
+                            isNoFeedLive -> entry.liveScoreText.ifBlank { "EM CURSO (a atualizar placar)" }
                             entry.isLive -> "LIVE ${entry.liveScoreText.ifBlank { "" }}".trim()
                             else -> "PRÉ ${extractShortHourLabel(entry.kickoffLabel)}"
                         },
@@ -1423,7 +1423,7 @@ private fun HourlyMatchAnalysisCard(
                         val live = ProTipsterEngine.computeLiveBasketballTelemetry(entry.analysis)
                         val insight = ProTipsterEngine.evaluateBasketballTipster(entry.analysis, live)
                         val extraChip = if (live.isLive) {
-                            String.format(Locale.US, "Live −1σ: +%.1f", live.liveSafeOver1SdLine)
+                            String.format(Locale.US, "Live Seguro: +%.1f", live.liveSafeOver1SdLine)
                         } else {
                             String.format(Locale.US, "Proj: %.1f pts", entry.analysis.projectedCombinedTotal)
                         }
@@ -1434,7 +1434,7 @@ private fun HourlyMatchAnalysisCard(
                         val insight = ProTipsterEngine.evaluateTennisTipster(entry.analysis, live)
                         val extraChip = if (live.isLive) {
                             val favPct = maxOf(live.liveProbP1Win, live.liveProbP2Win)
-                            "Markov Live: ${QuantFormatters.percent(favPct)}"
+                            "Live IA: ${QuantFormatters.percent(favPct)}"
                         } else {
                             "Piso: ${entry.analysis.rawMatch.superficie.label}"
                         }
@@ -1610,7 +1610,7 @@ private fun BasketballHourlyBody(match: BasketballMatchAnalysis) {
         ) {
             if (ultraSafe != null) {
                 HourlyMetricBox(
-                    label = "Ultra-Seguro (−1.5σ)",
+                    label = "Ultra-Seguro",
                     value = "Mais ${String.format(Locale.US, "%.1f", ultraSafe.numericLine)} • ${QuantFormatters.percent(ultraSafe.trueProbability)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
@@ -1618,7 +1618,7 @@ private fun BasketballHourlyBody(match: BasketballMatchAnalysis) {
             }
             if (safe1Sd != null) {
                 HourlyMetricBox(
-                    label = "Seguro (−1.0σ)",
+                    label = "Seguro",
                     value = "Mais ${String.format(Locale.US, "%.1f", safe1Sd.numericLine)} • ${QuantFormatters.percent(safe1Sd.trueProbability)}",
                     accent = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
@@ -1629,9 +1629,8 @@ private fun BasketballHourlyBody(match: BasketballMatchAnalysis) {
         Text(
             text = String.format(
                 Locale.US,
-                "Projeção: %.1f pts (σ = %.1f) • Linha casa: %.1f • Vencedor Casa: %.0f%%",
+                "Projeção: %.1f pts • Linha casa: %.1f • Vencedor Casa: %.0f%%",
                 match.projectedCombinedTotal,
-                match.totalStdDev,
                 raw.totalLine,
                 match.probHomeWin * 100.0
             ),
@@ -1774,12 +1773,11 @@ private fun ProSportHourlyBody(match: ProSportMatchAnalysis) {
         } else {
             String.format(
                 Locale.US,
-                "Projeção: %.1f–%.1f (Total %.1f %s, σ=%.1f) • Linha: %.1f • Casa %.0f%%",
+                "Projeção: %.1f–%.1f (Total %.1f %s) • Linha: %.1f • Casa %.0f%%",
                 match.projectedHome,
                 match.projectedAway,
                 match.projectedTotal,
                 unitLabel,
-                match.totalStdDev,
                 raw.totalLine,
                 match.probHomeMl * 100.0
             )

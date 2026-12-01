@@ -188,7 +188,7 @@ class EspnProSportsDataSource {
             for (b in perEndpointRaw) {
                 allParsed.addAll(b.strictParsed)
                 if (b.strictParsed.isNotEmpty()) {
-                    allSources.add(GroundingSource("ESPN • ${b.cfg.displayName}", "https://www.espn.com/${b.cfg.leagueSlug}/scoreboard"))
+                    allSources.add(GroundingSource("Feed Oficial • ${b.cfg.displayName}", "https://www.espn.com/${b.cfg.leagueSlug}/scoreboard"))
                 }
             }
         } else {
@@ -228,7 +228,7 @@ class EspnProSportsDataSource {
                     allParsed.addAll(fallbackParsed)
                     allSources.add(
                         GroundingSource(
-                            "ESPN • ${b.cfg.displayName} (Próxima Jornada)",
+                            "Feed Oficial • ${b.cfg.displayName} (Próxima Jornada)",
                             "https://www.espn.com/${b.cfg.leagueSlug}/scoreboard"
                         )
                     )
@@ -252,14 +252,14 @@ class EspnProSportsDataSource {
         val diag = when {
             sorted.isNotEmpty() || uncappedToday -> null
             successHttp.get() == 0 && failedHttp.get() > 0 ->
-                "Falha de ligação ao consultar ${sport.label} na ESPN. Verifica a internet."
+                "Falha de ligação ao consultar ${sport.label}. Verifica a internet."
             else -> {
                 val hint = if (observed.isNotEmpty()) {
                     " Próximas datas confirmadas: ${observed.take(4).joinToString(", ") { formatIsoToShortPt(it) }}."
                 } else {
                     " (Modalidade possivelmente em pausa de época oficial)."
                 }
-                "Sem jogos oficiais de ${sport.label} no calendário ESPN atual.$hint"
+                "Sem jogos oficiais de ${sport.label} no calendário atual.$hint"
             }
         }
 
@@ -565,7 +565,7 @@ class EspnProSportsDataSource {
                         oddAwaySpread = oddAwaySpread,
                         oddTotalOver = oddOver,
                         oddTotalUnder = oddUnder,
-                        fontesVerificadas = listOfNotNull("ESPN • ${cfg.displayName}", providerName?.let { "Linhas: $it" }),
+                        fontesVerificadas = listOfNotNull("Feed Oficial • ${cfg.displayName}", providerName?.let { "Linhas Oficiais" }),
                         kickoffMillis = parsedDate.time,
                         isLive = isLive,
                         liveScoreText = liveScoreText,
@@ -655,7 +655,7 @@ class EspnProSportsDataSource {
                             oddAwaySpread = 1.88,
                             oddTotalOver = 1.85,
                             oddTotalUnder = 1.90,
-                            fontesVerificadas = listOfNotNull("ESPN • UFC", providerName?.let { "Odds: $it" }),
+                            fontesVerificadas = listOfNotNull("Feed Oficial • UFC", providerName?.let { "Odds Oficiais" }),
                             kickoffMillis = parsedDate.time,
                             isLive = isLive,
                             liveScoreText = liveScore,

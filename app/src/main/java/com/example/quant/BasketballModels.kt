@@ -14,11 +14,11 @@ enum class SportMode(val label: String, val shortLabel: String) {
 }
 
 enum class BasketballMarketType(val code: String, val displayName: String) {
-    OVER_ULTRA_SAFE_SD("Mais -1.5σ", "Mais Pontos Ultra-Seguro (−1.5σ)"),
-    OVER_SAFE_1SD("Mais -1.0σ", "Mais Pontos Seguro (−1.0σ)"),
-    ALT_TOTAL_SAFE("Mais -0.65σ", "Mais Pontos Margem (−0.65σ)"),
-    HT_OVER_SAFE_SD("1ªP -1.0σ", "1.ª Parte Mais Seguro (−1.0σ)"),
-    Q1_OVER_SAFE_SD("Q1 -0.85σ", "1.º Quarto Mais Seguro (−0.85σ)"),
+    OVER_ULTRA_SAFE_SD("Mais Ultra", "Mais Pontos Ultra-Seguro"),
+    OVER_SAFE_1SD("Mais Seguro", "Mais Pontos Seguro"),
+    ALT_TOTAL_SAFE("Mais Margem", "Mais Pontos Equilibrado"),
+    HT_OVER_SAFE_SD("1ªP Segura", "1.ª Parte Mais Seguro"),
+    Q1_OVER_SAFE_SD("Q1 Seguro", "1.º Quarto Mais Seguro"),
     TOTAL_OVER("Mais Pts", "Total Jogo — Mais"),
     TOTAL_UNDER("Menos Pts", "Total Jogo — Menos"),
     HOME_ML("ML Casa", "Vencedor Casa (c/ Prol.)"),

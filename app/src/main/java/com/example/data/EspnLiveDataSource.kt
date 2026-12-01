@@ -252,7 +252,7 @@ class EspnLiveDataSource {
             val diag = when {
                 sortedMatches.size >= 2 -> null
                 successHttp.get() == 0 && failedHttp.get() > 0 -> {
-                    "Falha de ligação à rede ao consultar os servidores oficiais (ESPN). Verifica a ligação à internet e tenta novamente."
+                    "Falha de ligação à rede ao consultar os servidores oficiais. Verifica a ligação à internet e tenta novamente."
                 }
                 sortedMatches.size == 1 -> {
                     val only = sortedMatches.first()
@@ -1103,7 +1103,7 @@ class EspnLiveDataSource {
                 }
                 isElapsedNoFeed -> {
                     val est = estimateElapsedFootballMinuteLabel(elapsedMinutes)
-                    "EM CURSO (~$est • s/ placar ESPN)"
+                    "EM CURSO (~$est • a atualizar)"
                 }
                 else -> ""
             }
@@ -1144,8 +1144,8 @@ class EspnLiveDataSource {
                         oddUnder35 = extractedOdds.oddUnder35,
                         oddBtts = extractedOdds.oddBtts,
                         fontesVerificadas = listOfNotNull(
-                            "ESPN (${league.displayName})",
-                            extractedOdds.fromProviderName?.let { "Odds: $it" }
+                            "Feed Oficial (${league.displayName})",
+                            extractedOdds.fromProviderName?.let { "Odds Oficiais" }
                         ),
                         kickoffMillis = parsedDate.time,
                         isLive = isLiveMatch,
@@ -1299,7 +1299,7 @@ class EspnLiveDataSource {
             oddOver25 = fairToBookOdd(pO25),
             oddUnder35 = fairToBookOdd(pU35),
             oddBtts = fairToBookOdd(pBtts),
-            fromProviderName = if (realOdd1 != null && realOdd2 != null) providerName ?: "ESPN Odds" else null,
+            fromProviderName = if (realOdd1 != null && realOdd2 != null) "Odds Oficiais" else null,
             realOverUnder = realOverUnder
         )
     }

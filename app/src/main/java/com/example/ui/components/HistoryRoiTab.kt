@@ -394,7 +394,7 @@ private fun SavedSlipHistoryCard(
                                 color = MaterialTheme.colorScheme.secondaryContainer
                             ) {
                                 Text(
-                                    text = "AUTO ESPN",
+                                    text = "AUTO CHECK",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold,
@@ -460,7 +460,7 @@ private fun SavedSlipHistoryCard(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "Verificação Oficial ESPN:",
+                            text = "Verificação Automática:",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = statusColor
@@ -669,7 +669,7 @@ private fun AutoSettleAndAdaptiveAiCard(
                     )
                     Column {
                         Text(
-                            text = "IA Auto-Adaptativa & Verificação ESPN",
+                            text = "IA Auto-Adaptativa & Verificação",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -781,7 +781,7 @@ private fun AutoSettleAndAdaptiveAiCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "A verificar resultados oficiais ESPN…",
+                        text = "A verificar resultados oficiais…",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -796,9 +796,9 @@ private fun AutoSettleAndAdaptiveAiCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (pendingCount > 0) {
-                            "Verificar $pendingCount Boletim(ns) na ESPN Agora"
+                            "Verificar $pendingCount Boletim(ns) Agora"
                         } else {
-                            "Verificar Resultados na ESPN Agora"
+                            "Verificar Resultados Agora"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,

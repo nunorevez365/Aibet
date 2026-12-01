@@ -89,7 +89,7 @@ fun EditTennisOddsDialog(
                     color = MaterialTheme.colorScheme.secondary
                 )
                 Text(
-                    text = "Atualiza as linhas e odds exatas da Betclic.pt para recalcular o modelo Markov, Edge, Kelly e Monte Carlo.",
+                    text = "Atualiza as linhas e odds exatas da Betclic.pt para recalcular as probabilidades e recomendações BetQuant AI.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

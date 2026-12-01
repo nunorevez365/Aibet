@@ -81,7 +81,7 @@ class CommunityViewModel(
                 _uiState.update {
                     it.copy(
                         isProfileLoading = false,
-                        statusError = err.localizedMessage ?: "Erro ao sincronizar perfil Firebase."
+                        statusError = err.localizedMessage ?: "Erro ao sincronizar perfil na cloud."
                     )
                 }
             }

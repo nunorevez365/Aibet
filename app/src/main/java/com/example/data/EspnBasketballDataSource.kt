@@ -135,7 +135,7 @@ class EspnBasketballDataSource {
             val diag = when {
                 sortedMatches.size >= 2 -> null
                 successHttp.get() == 0 && failedHttp.get() > 0 -> {
-                    "Falha de ligação à rede ao consultar jogos oficiais de Basquetebol (ESPN). Verifica a ligação e tenta novamente."
+                    "Falha de ligação à rede ao consultar jogos oficiais de Basquetebol. Verifica a ligação e tenta novamente."
                 }
                 sortedMatches.size == 1 -> {
                     val only = sortedMatches.first()
@@ -629,8 +629,8 @@ class EspnBasketballDataSource {
                         oddHomeTeamOver = 1.86,
                         oddAltSafeOver = 1.38,
                         fontesVerificadas = listOfNotNull(
-                            "ESPN • ${league.displayName}",
-                            providerName?.let { "Linhas: $it" }
+                            "Feed Oficial • ${league.displayName}",
+                            providerName?.let { "Linhas Oficiais" }
                         ),
                         kickoffMillis = parsedDate.time,
                         isLive = isLiveMatch,
