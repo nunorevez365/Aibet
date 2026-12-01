@@ -21,16 +21,36 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
-
-      - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+      - name: Cache Gradle & Android dependencies
+        uses: actions/cache@v4
         with:
-          gradle-version: 9.3.1
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.gradle-dist
+            ~/.android/build-cache
+          key: gradle-android-${{ hashFiles('**/*.gradle*', '**/gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-android-
+
+      - name: Configure Android SDK and licenses
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "sdk.dir=$SDK_DIR" > local.properties
+          if [ ! -f "$SDK_DIR/licenses/android-sdk-license" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Ensure Gradle 9.3.1
+        run: |
+          GRADLE_HOME="$HOME/.gradle-dist/gradle-9.3.1"
+          if [ ! -x "$GRADLE_HOME/bin/gradle" ]; then
+            mkdir -p "$HOME/.gradle-dist"
+            curl -fsSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle-9.3.1.zip
+            unzip -qo /tmp/gradle-9.3.1.zip -d "$HOME/.gradle-dist"
+            rm -f /tmp/gradle-9.3.1.zip
+          fi
+          "$GRADLE_HOME/bin/gradle" --version
 
       - name: Ensure debug keystore exists on runner
         run: |
@@ -49,10 +69,16 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --build-cache --parallel --no-watch-fs --console=plain -x lint -x test
-
-      - name: Rename APK for direct mobile install
-        run: cp app/build/outputs/apk/debug/app-debug.apk BetQuantAI.apk
+        run: |
+          "$HOME/.gradle-dist/gradle-9.3.1/bin/gradle" :app:assembleDebug \
+            --no-daemon \
+            --build-cache \
+            --parallel \
+            --no-watch-fs \
+            --console=plain \
+            -Dorg.gradle.vfs.watch=false \
+            -x lint -x test
+          cp app/build/outputs/apk/debug/app-debug.apk BetQuantAI.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -63,10 +89,14 @@ jobs:
 
       - name: Publish direct APK download under Releases
         continue-on-error: true
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest-apk
-          name: BetQuant AI (APK Pronto a Instalar)
-          body: "Compilação automática do APK BetQuant AI pronta para instalar diretamente no telemóvel Android."
-          files: BetQuantAI.apk
-          make_latest: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest-apk >/dev/null 2>&1; then
+            gh release upload latest-apk BetQuantAI.apk --clobber
+          else
+            gh release create latest-apk BetQuantAI.apk \
+              --title "BetQuant AI (APK Pronto a Instalar)" \
+              --notes "Compilação automática do APK BetQuant AI pronta para instalar diretamente no telemóvel Android." \
+              --latest
+          fi
