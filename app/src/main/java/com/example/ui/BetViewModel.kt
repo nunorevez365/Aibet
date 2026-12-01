@@ -12,7 +12,10 @@ import com.example.data.GeminiRepository
 import com.example.data.ProSportsRepository
 import com.example.data.RadarAlertNotifier
 import com.example.data.SavedUserSettings
+import com.example.data.SlipAutoSettler
 import com.example.data.TennisRepository
+import com.example.quant.AdaptiveLearningProfile
+import com.example.quant.AdaptiveQuantCalibrator
 import com.example.quant.AnalysisBundle
 import com.example.quant.BasketballAnalysisBundle
 import com.example.quant.BasketballFetchResult
@@ -52,6 +55,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -161,7 +165,10 @@ data class BetUiState(
     val isLivePulsing: Boolean = false,
     val watchedMatchKeys: Set<String> = emptySet(),
     val radarSignals: List<RadarSignal> = emptyList(),
-    val latestTriggeredAlert: RadarSignal? = null
+    val latestTriggeredAlert: RadarSignal? = null,
+    val adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT,
+    val isAutoSettlingSlips: Boolean = false,
+    val lastAutoSettleMessage: String? = null
 )
 
 class BetViewModel(
@@ -189,6 +196,21 @@ class BetViewModel(
 
     private val firedRadarAlertKeys = HashSet<String>()
     private val lastWatchedScoreSnapshot = HashMap<String, String>()
+    private val manualFootballLiveOverrides = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun teamPairKey(home: String, away: String): String =
+        "${home.trim().lowercase(Locale.ROOT)}__${away.trim().lowercase(Locale.ROOT)}"
+
+    private fun applyManualFootballLiveOverride(match: RawMatchData): RawMatchData {
+        val override = manualFootballLiveOverrides[match.id]
+            ?: manualFootballLiveOverrides[teamPairKey(match.equipaCasa, match.equipaFora)]
+            ?: return match
+        return match.copy(
+            isLive = true,
+            liveScoreText = override,
+            isKickoffElapsedNoFeed = false
+        )
+    }
 
     private val _uiState = MutableStateFlow(BetUiState())
     val uiState: StateFlow<BetUiState> = _uiState.asStateFlow()
@@ -211,8 +233,224 @@ class BetViewModel(
             initialValue = BetHistoryRepository.computeRoiSummary(emptyList())
         )
 
+    private val slipAutoSettler = SlipAutoSettler()
+    private var lastAppliedAdaptiveKey: String = ""
+
+    private fun extractNumericEventId(id: String?): String? {
+        if (id.isNullOrBlank()) return null
+        val tail = id.substringAfterLast('_', "")
+        return tail.takeIf { it.length >= 5 && it.all { ch -> ch.isDigit() } }
+    }
+
+    private fun findFootballMatchIndex(
+        matches: List<MatchQuantAnalysis>,
+        targetId: String?,
+        home: String? = null,
+        away: String? = null
+    ): Int {
+        if (matches.isEmpty()) return -1
+        if (!targetId.isNullOrBlank()) {
+            val exact = matches.indexOfFirst { it.rawMatch.id == targetId }
+            if (exact >= 0) return exact
+            val num = extractNumericEventId(targetId)
+            if (num != null) {
+                val byNum = matches.indexOfFirst { extractNumericEventId(it.rawMatch.id) == num }
+                if (byNum >= 0) return byNum
+            }
+        }
+        if (!home.isNullOrBlank() && !away.isNullOrBlank()) {
+            val pair = teamPairKey(home, away)
+            val byPair = matches.indexOfFirst { teamPairKey(it.rawMatch.equipaCasa, it.rawMatch.equipaFora) == pair }
+            if (byPair >= 0) return byPair
+        }
+        return -1
+    }
+
+    private fun findBasketballMatchIndex(
+        matches: List<BasketballMatchAnalysis>,
+        targetId: String?,
+        home: String? = null,
+        away: String? = null
+    ): Int {
+        if (matches.isEmpty()) return -1
+        if (!targetId.isNullOrBlank()) {
+            val exact = matches.indexOfFirst { it.rawMatch.id == targetId }
+            if (exact >= 0) return exact
+            val num = extractNumericEventId(targetId)
+            if (num != null) {
+                val byNum = matches.indexOfFirst { extractNumericEventId(it.rawMatch.id) == num }
+                if (byNum >= 0) return byNum
+            }
+        }
+        if (!home.isNullOrBlank() && !away.isNullOrBlank()) {
+            val pair = teamPairKey(home, away)
+            val byPair = matches.indexOfFirst { teamPairKey(it.rawMatch.equipaCasa, it.rawMatch.equipaFora) == pair }
+            if (byPair >= 0) return byPair
+        }
+        return -1
+    }
+
+    private fun findTennisMatchIndex(
+        matches: List<TennisMatchAnalysis>,
+        targetId: String?,
+        p1: String? = null,
+        p2: String? = null
+    ): Int {
+        if (matches.isEmpty()) return -1
+        if (!targetId.isNullOrBlank()) {
+            val exact = matches.indexOfFirst { it.rawMatch.id == targetId }
+            if (exact >= 0) return exact
+            val num = extractNumericEventId(targetId)
+            if (num != null) {
+                val byNum = matches.indexOfFirst { extractNumericEventId(it.rawMatch.id) == num }
+                if (byNum >= 0) return byNum
+            }
+        }
+        if (!p1.isNullOrBlank() && !p2.isNullOrBlank()) {
+            val pair = teamPairKey(p1, p2)
+            val byPair = matches.indexOfFirst { teamPairKey(it.rawMatch.jogador1, it.rawMatch.jogador2) == pair }
+            if (byPair >= 0) return byPair
+        }
+        return -1
+    }
+
+    private fun findProSportMatchIndex(
+        matches: List<ProSportMatchAnalysis>,
+        targetId: String?,
+        home: String? = null,
+        away: String? = null
+    ): Int {
+        if (matches.isEmpty()) return -1
+        if (!targetId.isNullOrBlank()) {
+            val exact = matches.indexOfFirst { it.rawMatch.id == targetId }
+            if (exact >= 0) return exact
+            val num = extractNumericEventId(targetId)
+            if (num != null) {
+                val byNum = matches.indexOfFirst { extractNumericEventId(it.rawMatch.id) == num }
+                if (byNum >= 0) return byNum
+            }
+        }
+        if (!home.isNullOrBlank() && !away.isNullOrBlank()) {
+            val pair = teamPairKey(home, away)
+            val byPair = matches.indexOfFirst { teamPairKey(it.rawMatch.equipaCasa, it.rawMatch.equipaFora) == pair }
+            if (byPair >= 0) return byPair
+        }
+        return -1
+    }
+
+    private fun isSameFootballRaw(a: RawMatchData, id: String, home: String? = null, away: String? = null): Boolean {
+        if (a.id == id) return true
+        val numA = extractNumericEventId(a.id)
+        val numB = extractNumericEventId(id)
+        if (numA != null && numB != null && numA == numB) return true
+        if (!home.isNullOrBlank() && !away.isNullOrBlank()) {
+            return teamPairKey(a.equipaCasa, a.equipaFora) == teamPairKey(home, away)
+        }
+        return false
+    }
+
     init {
         restorePersistedState()
+        observeSlipsForAdaptiveLearning()
+        viewModelScope.launch {
+            delay(2_200L)
+            autoSettlePendingSlips(userInitiated = false)
+        }
+    }
+
+    private fun observeSlipsForAdaptiveLearning() {
+        viewModelScope.launch {
+            historyRepository.allSlips.collect { slips ->
+                val profile = withContext(Dispatchers.Default) {
+                    AdaptiveQuantCalibrator.buildProfile(slips, formatPortugalClockNow())
+                }
+                val adaptiveKey = "${profile.settledCount}_${profile.wonCount}_${profile.modeLabel}_${profile.probabilityShrinkage}_${profile.minOddMargin}"
+                val changed = adaptiveKey != lastAppliedAdaptiveKey
+                lastAppliedAdaptiveKey = adaptiveKey
+                _uiState.update { it.copy(adaptiveProfile = profile) }
+
+                if (changed && profile.settledCount > 0) {
+                    if (allTodayFootballRaw.isNotEmpty()) {
+                        val refreshedSlate = withContext(Dispatchers.Default) {
+                            allTodayFootballRaw.map { QuantEngine.analyzeMatch(it, profile) }
+                        }
+                        _uiState.update { st ->
+                            st.copy(allTodaySlate = st.allTodaySlate.copy(footballMatches = refreshedSlate))
+                        }
+                    }
+                    if (lastFetchResult != null) {
+                        recalculateLocallyIfReady()
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Automatically checks all PENDING saved slips against official ESPN final results,
+     * updates Room (WON / LOST + per-leg scoreline report), and triggers adaptive AI recalibration.
+     */
+    fun autoSettlePendingSlips(userInitiated: Boolean = false) {
+        if (_uiState.value.isAutoSettlingSlips) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAutoSettlingSlips = true) }
+            try {
+                val pending = withContext(Dispatchers.IO) {
+                    runCatching { historyRepository.getPendingSlips() }.getOrDefault(emptyList())
+                }
+                if (pending.isEmpty()) {
+                    val msg = "Sem boletins pendentes para verificar na ESPN."
+                    _uiState.update { it.copy(isAutoSettlingSlips = false, lastAutoSettleMessage = if (userInitiated) msg else it.lastAutoSettleMessage) }
+                    if (userInitiated) _snackbarMessages.tryEmit(msg)
+                    return@launch
+                }
+
+                val pendingById = pending.associateBy { it.id }
+                val summary = withContext(Dispatchers.IO) {
+                    withTimeoutOrNull(22_000L) {
+                        slipAutoSettler.settlePendingSlips(pending) { id, statusStr, report, autoSettled ->
+                            val targetSlip = pendingById[id] ?: return@settlePendingSlips
+                            val newStatus = BetStatus.fromDb(statusStr)
+                            if (newStatus == BetStatus.WON || newStatus == BetStatus.LOST) {
+                                historyRepository.applyAutoSettlement(
+                                    slip = targetSlip,
+                                    newStatus = newStatus,
+                                    report = report,
+                                    autoSettled = autoSettled
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val settledTotal = (summary?.settledWon ?: 0) + (summary?.settledLost ?: 0)
+                val stamp = formatPortugalClockNow()
+                val summaryMsg = when {
+                    summary == null ->
+                        "ESPN Auto-Check ($stamp): tempo limite ao verificar ${pending.size} boletim(ns)."
+                    settledTotal > 0 ->
+                        "ESPN Auto-Check ($stamp): $settledTotal boletim(ns) liquidado(s) — ${summary.settledWon} ganho(s), ${summary.settledLost} perdido(s). IA recalibrada!"
+                    else ->
+                        "ESPN Auto-Check ($stamp): ${pending.size} pendente(s) ainda em curso ou por disputar."
+                }
+                _uiState.update {
+                    it.copy(
+                        isAutoSettlingSlips = false,
+                        lastAutoSettleMessage = summaryMsg
+                    )
+                }
+                if (userInitiated || settledTotal > 0) {
+                    _snackbarMessages.tryEmit(summaryMsg)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Auto-settlement failed: ${e.message}")
+                val errMsg = "Verificação ESPN indisponível de momento. Tenta novamente."
+                _uiState.update { it.copy(isAutoSettlingSlips = false, lastAutoSettleMessage = if (userInitiated) errMsg else it.lastAutoSettleMessage) }
+                if (userInitiated) _snackbarMessages.tryEmit(errMsg)
+            }
+        }
     }
 
     private fun restorePersistedState() {
@@ -249,13 +487,21 @@ class BetViewModel(
                             QuantEngine.buildAnalysisBundle(
                                 fetchResult = cachedFootball,
                                 stakeMode = snapshot.stakeMode,
-                                totalBudget = snapshot.budgetAmount
+                                totalBudget = snapshot.budgetAmount,
+                                adaptiveProfile = snapshot.adaptiveProfile
                             )
                         }.getOrNull()
                     }
                     if (restoredBundle != null) {
                         lastFetchResult = cachedFootball
-                        _uiState.update { it.copy(analysisState = AnalysisUiState.Success(restoredBundle)) }
+                        _uiState.update {
+                            val firstId = restoredBundle.matches.firstOrNull()?.rawMatch?.id
+                            it.copy(
+                                selectedMatchIndex = 0,
+                                selectedMatchId = it.selectedMatchId ?: firstId,
+                                analysisState = AnalysisUiState.Success(restoredBundle)
+                            )
+                        }
                     }
                 }
 
@@ -275,7 +521,14 @@ class BetViewModel(
                     }
                     if (restoredBasket != null) {
                         lastBasketballFetchResult = cachedBasket
-                        _uiState.update { it.copy(basketballState = BasketballUiState.Success(restoredBasket)) }
+                        _uiState.update {
+                            val firstId = restoredBasket.matches.firstOrNull()?.rawMatch?.id
+                            it.copy(
+                                selectedBasketballMatchIndex = 0,
+                                selectedBasketballMatchId = it.selectedBasketballMatchId ?: firstId,
+                                basketballState = BasketballUiState.Success(restoredBasket)
+                            )
+                        }
                     }
                 }
 
@@ -295,7 +548,14 @@ class BetViewModel(
                     }
                     if (restoredTennis != null) {
                         lastTennisFetchResult = cachedTennis
-                        _uiState.update { it.copy(tennisState = TennisUiState.Success(restoredTennis)) }
+                        _uiState.update {
+                            val firstId = restoredTennis.matches.firstOrNull()?.rawMatch?.id
+                            it.copy(
+                                selectedTennisMatchIndex = 0,
+                                selectedTennisMatchId = it.selectedTennisMatchId ?: firstId,
+                                tennisState = TennisUiState.Success(restoredTennis)
+                            )
+                        }
                     }
                 }
 
@@ -504,9 +764,21 @@ class BetViewModel(
                 val cached = lastFetchResult ?: return
                 viewModelScope.launch {
                     val bundle = withContext(Dispatchers.Default) {
-                        QuantEngine.buildAnalysisBundle(cached, snapshot.stakeMode, snapshot.budgetAmount)
+                        QuantEngine.buildAnalysisBundle(
+                            cached,
+                            snapshot.stakeMode,
+                            snapshot.budgetAmount,
+                            snapshot.adaptiveProfile
+                        )
                     }
-                    _uiState.update { it.copy(analysisState = AnalysisUiState.Success(bundle)) }
+                    _uiState.update {
+                        val firstId = bundle.matches.firstOrNull()?.rawMatch?.id
+                        it.copy(
+                            selectedMatchIndex = 0,
+                            selectedMatchId = firstId,
+                            analysisState = AnalysisUiState.Success(bundle)
+                        )
+                    }
                     _snackbarMessages.tryEmit("Última análise de Futebol restaurada.")
                 }
             }
@@ -585,9 +857,10 @@ class BetViewModel(
                         val payload = withTimeoutOrNull(18_000L) {
                             geminiRepository.fetchAllTodayFast(todayCycle)
                         }
-                        val rawList = payload?.matches.orEmpty()
+                        val rawList = payload?.matches.orEmpty().map { applyManualFootballLiveOverride(it) }
+                        val profile = _uiState.value.adaptiveProfile
                         val analyzed = withContext(Dispatchers.Default) {
-                            rawList.map { QuantEngine.analyzeMatch(it) }
+                            rawList.map { QuantEngine.analyzeMatch(it, profile) }
                         }
                         if (rawList.isNotEmpty()) {
                             allTodayFootballRaw = rawList
@@ -920,8 +1193,10 @@ class BetViewModel(
 
                 val mergedFbRaw = if (freshFb.isNotEmpty()) {
                     val prevById = allTodayFootballRaw.associateBy { it.id }
-                    freshFb.map { incoming ->
-                        val prev = prevById[incoming.id]
+                    val prevByPair = allTodayFootballRaw.associateBy { teamPairKey(it.equipaCasa, it.equipaFora) }
+                    freshFb.map { rawIncoming ->
+                        val incoming = applyManualFootballLiveOverride(rawIncoming)
+                        val prev = prevById[incoming.id] ?: prevByPair[teamPairKey(incoming.equipaCasa, incoming.equipaFora)]
                         if (prev != null && prev.marketSentimentNote.isNotBlank() && incoming.marketSentimentNote.isBlank()) {
                             incoming.copy(
                                 marketSentimentNote = prev.marketSentimentNote,
@@ -1001,8 +1276,9 @@ class BetViewModel(
                 }
 
                 val combinedExtraRaw = extraSports.flatMap { sp -> allTodayProSportRaw[sp].orEmpty() }
+                val activeAdaptiveProfile = _uiState.value.adaptiveProfile
                 val analyzedQuad = withContext(Dispatchers.Default) {
-                    val fbA = if (mergedFbRaw.isNotEmpty()) mergedFbRaw.map { QuantEngine.analyzeMatch(it) } else null
+                    val fbA = if (mergedFbRaw.isNotEmpty()) mergedFbRaw.map { QuantEngine.analyzeMatch(it, activeAdaptiveProfile) } else null
                     val bkA = if (mergedBkRaw.isNotEmpty()) mergedBkRaw.map { BasketballQuantEngine.analyzeMatch(it) } else null
                     val tnA = if (mergedTnRaw.isNotEmpty()) mergedTnRaw.map { TennisQuantEngine.analyzeMatch(it) } else null
                     val exA = if (anyExtraUpdated && combinedExtraRaw.isNotEmpty()) {
@@ -1027,13 +1303,30 @@ class BetViewModel(
                 var activeBundleChanged = false
                 if (mergedFbRaw.isNotEmpty()) {
                     val liveById = mergedFbRaw.associateBy { it.id }
+                    val liveByEventNum = mergedFbRaw.mapNotNull { m ->
+                        val suffix = m.id.substringAfterLast('_', "")
+                        if (suffix.isNotBlank() && suffix.all { it.isDigit() }) suffix to m else null
+                    }.toMap()
+                    val liveByPair = mergedFbRaw.associateBy { teamPairKey(it.equipaCasa, it.equipaFora) }
                     lastFetchResult?.let { cur ->
                         var touched = false
                         val updated = cur.matches.map { m ->
+                            val suffix = m.id.substringAfterLast('_', "")
                             val fresh = liveById[m.id]
-                            if (fresh != null && (fresh.isLive != m.isLive || fresh.liveScoreText != m.liveScoreText)) {
+                                ?: liveByEventNum[suffix]
+                                ?: liveByPair[teamPairKey(m.equipaCasa, m.equipaFora)]
+                            if (fresh != null && (
+                                    fresh.isLive != m.isLive ||
+                                    fresh.liveScoreText != m.liveScoreText ||
+                                    fresh.isKickoffElapsedNoFeed != m.isKickoffElapsedNoFeed
+                                )
+                            ) {
                                 touched = true
-                                m.copy(isLive = fresh.isLive, liveScoreText = fresh.liveScoreText)
+                                m.copy(
+                                    isLive = fresh.isLive,
+                                    liveScoreText = fresh.liveScoreText,
+                                    isKickoffElapsedNoFeed = fresh.isKickoffElapsedNoFeed
+                                )
                             } else m
                         }
                         if (touched) {
@@ -1188,11 +1481,10 @@ class BetViewModel(
     }
 
     /**
-     * Race-free, 0ms instant ID-based match opener.
-     * Guarantees Frame 1 of Matriz Quant ALWAYS displays the exact match tapped by the user
-     * (from Todos Hoje, Radar, or Boletins), canceling any previous in-flight open job and
-     * searching all pools (active bundle, cached raw list, and allTodaySlate) before rebuilding
-     * full slips in the background.
+     * Race-free, 0ms instant ID-based match opener (v2.2.0 Canonical Matcher).
+     * Matches by exact ID -> numeric ESPN event ID -> normalized team pair so a card tapped
+     * in Todos Hoje, Radar, or Boletins NEVER opens a different match — even when activeBundle
+     * is null or has a different league-ID prefix.
      */
     fun openMatchByIdFromHourly(sport: SportMode, matchId: String) {
         openMatchJob?.cancel()
@@ -1200,27 +1492,37 @@ class BetViewModel(
         val todayCycle = QuantEngine.buildCycleInfoForDates(
             QuantEngine.getDatesForPreset(CyclePreset.TODAY).toSet()
         )
+        val adaptive = snapshot.adaptiveProfile
 
         when (sport) {
             SportMode.FOOTBALL -> {
                 val activeBundle = (snapshot.analysisState as? AnalysisUiState.Success)?.bundle
-                val slateMatch = snapshot.allTodaySlate.footballMatches.firstOrNull { it.rawMatch.id == matchId }
-                val freshRaw = allTodayFootballRaw.firstOrNull { it.id == matchId }
+                val slateIdx = findFootballMatchIndex(snapshot.allTodaySlate.footballMatches, matchId)
+                val slateMatch = snapshot.allTodaySlate.footballMatches.getOrNull(slateIdx)
+                val freshRaw = allTodayFootballRaw.firstOrNull { isSameFootballRaw(it, matchId, slateMatch?.rawMatch?.equipaCasa, slateMatch?.rawMatch?.equipaFora) }
                     ?: slateMatch?.rawMatch
-                    ?: activeBundle?.matches?.firstOrNull { it.rawMatch.id == matchId }?.rawMatch
-                    ?: lastFetchResult?.matches?.firstOrNull { it.id == matchId }
-                val activeIdx = activeBundle?.matches?.indexOfFirst { it.rawMatch.id == matchId } ?: -1
+                    ?: activeBundle?.matches?.getOrNull(
+                        findFootballMatchIndex(activeBundle.matches, matchId)
+                    )?.rawMatch
+                    ?: lastFetchResult?.matches?.firstOrNull { isSameFootballRaw(it, matchId) }
+                val activeIdx = activeBundle?.let {
+                    findFootballMatchIndex(it.matches, matchId, freshRaw?.equipaCasa, freshRaw?.equipaFora)
+                } ?: -1
 
                 if (activeBundle != null && activeIdx >= 0) {
                     val curItem = activeBundle.matches[activeIdx]
+                    val canonicalId = curItem.rawMatch.id
                     val needsLiveSync = freshRaw != null && (
                         freshRaw.isLive != curItem.rawMatch.isLive ||
                             freshRaw.liveScoreText != curItem.rawMatch.liveScoreText
                         )
                     val immediateMatches = if (needsLiveSync && freshRaw != null) {
-                        val syncedAnalysis = slateMatch ?: QuantEngine.analyzeMatch(
-                            curItem.rawMatch.copy(isLive = freshRaw.isLive, liveScoreText = freshRaw.liveScoreText)
+                        val syncedRaw = curItem.rawMatch.copy(
+                            isLive = freshRaw.isLive,
+                            liveScoreText = freshRaw.liveScoreText,
+                            isKickoffElapsedNoFeed = freshRaw.isKickoffElapsedNoFeed
                         )
+                        val syncedAnalysis = QuantEngine.analyzeMatch(syncedRaw, adaptive)
                         activeBundle.matches.toMutableList().apply { this[activeIdx] = syncedAnalysis }
                     } else {
                         activeBundle.matches
@@ -1228,7 +1530,7 @@ class BetViewModel(
                     _uiState.update {
                         it.copy(
                             sportMode = SportMode.FOOTBALL,
-                            selectedMatchId = matchId,
+                            selectedMatchId = canonicalId,
                             selectedMatchIndex = activeIdx,
                             analysisState = AnalysisUiState.Success(activeBundle.copy(matches = immediateMatches))
                         )
@@ -1239,18 +1541,31 @@ class BetViewModel(
                         if (existing != null) {
                             val updatedFetch = existing.copy(
                                 matches = existing.matches.map { m ->
-                                    if (m.id == matchId) m.copy(isLive = freshRaw.isLive, liveScoreText = freshRaw.liveScoreText) else m
+                                    if (isSameFootballRaw(m, canonicalId, freshRaw.equipaCasa, freshRaw.equipaFora)) {
+                                        m.copy(
+                                            isLive = freshRaw.isLive,
+                                            liveScoreText = freshRaw.liveScoreText,
+                                            isKickoffElapsedNoFeed = freshRaw.isKickoffElapsedNoFeed
+                                        )
+                                    } else m
                                 }
                             )
                             lastFetchResult = updatedFetch
                             openMatchJob = viewModelScope.launch {
+                                val stNow = _uiState.value
                                 val bundle = withContext(Dispatchers.Default) {
-                                    QuantEngine.buildAnalysisBundle(updatedFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
+                                    QuantEngine.buildAnalysisBundle(updatedFetch, stNow.stakeMode, stNow.budgetAmount, stNow.adaptiveProfile)
                                 }
                                 _uiState.update { st ->
-                                    val resolvedIdx = bundle.matches.indexOfFirst { it.rawMatch.id == st.selectedMatchId }
-                                        .takeIf { it >= 0 } ?: st.selectedMatchIndex.coerceIn(0, bundle.matches.lastIndex)
-                                    st.copy(selectedMatchIndex = resolvedIdx, analysisState = AnalysisUiState.Success(bundle))
+                                    val desiredId = st.selectedMatchId ?: canonicalId
+                                    val resolvedIdx = findFootballMatchIndex(bundle.matches, desiredId, freshRaw.equipaCasa, freshRaw.equipaFora)
+                                        .takeIf { it >= 0 } ?: st.selectedMatchIndex.coerceIn(0, bundle.matches.lastIndex.coerceAtLeast(0))
+                                    val resolvedId = bundle.matches.getOrNull(resolvedIdx)?.rawMatch?.id ?: desiredId
+                                    st.copy(
+                                        selectedMatchId = resolvedId,
+                                        selectedMatchIndex = resolvedIdx,
+                                        analysisState = AnalysisUiState.Success(bundle)
+                                    )
                                 }
                             }
                         }
@@ -1259,12 +1574,18 @@ class BetViewModel(
                 }
 
                 val targetRaw = freshRaw ?: return
-                val immediateAnalysis = slateMatch ?: QuantEngine.analyzeMatch(targetRaw)
+                val immediateAnalysis = slateMatch ?: QuantEngine.analyzeMatch(targetRaw, adaptive)
                 val existingFetch = lastFetchResult
                 val nextFetch = if (existingFetch != null) {
-                    existingFetch.copy(matches = listOf(targetRaw) + existingFetch.matches.filterNot { it.id == matchId })
+                    existingFetch.copy(
+                        matches = listOf(targetRaw) + existingFetch.matches.filterNot {
+                            isSameFootballRaw(it, targetRaw.id, targetRaw.equipaCasa, targetRaw.equipaFora)
+                        }
+                    )
                 } else {
-                    val seed = (listOf(targetRaw) + allTodayFootballRaw.filterNot { it.id == matchId }).take(16)
+                    val seed = (listOf(targetRaw) + allTodayFootballRaw.filterNot {
+                        isSameFootballRaw(it, targetRaw.id, targetRaw.equipaCasa, targetRaw.equipaFora)
+                    }).take(16)
                     GroundedFetchResult(
                         cycleInfo = todayCycle,
                         matches = seed,
@@ -1275,37 +1596,42 @@ class BetViewModel(
                 }
                 lastFetchResult = nextFetch
 
-                // Immediate Frame-1 UI update so Matriz Quant NEVER flashes a different match!
-                if (activeBundle != null) {
-                    val prepended = listOf(immediateAnalysis) + activeBundle.matches.filterNot { it.rawMatch.id == matchId }
-                    _uiState.update {
-                        it.copy(
-                            sportMode = SportMode.FOOTBALL,
-                            selectedMatchId = matchId,
-                            selectedMatchIndex = 0,
-                            analysisState = AnalysisUiState.Success(activeBundle.copy(matches = prepended))
-                        )
+                // Immediate Frame-1 Success state so Matriz Quant NEVER flashes Idle or another match!
+                val frame1Bundle = if (activeBundle != null) {
+                    val prepended = listOf(immediateAnalysis) + activeBundle.matches.filterNot {
+                        isSameFootballRaw(it.rawMatch, targetRaw.id, targetRaw.equipaCasa, targetRaw.equipaFora)
                     }
+                    activeBundle.copy(matches = prepended)
                 } else {
-                    _uiState.update {
-                        it.copy(
-                            sportMode = SportMode.FOOTBALL,
-                            selectedMatchId = matchId,
-                            selectedMatchIndex = 0
-                        )
-                    }
+                    QuantEngine.buildAnalysisBundle(
+                        fetchResult = nextFetch.copy(matches = listOf(targetRaw)),
+                        stakeMode = snapshot.stakeMode,
+                        totalBudget = snapshot.budgetAmount,
+                        adaptiveProfile = adaptive
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        sportMode = SportMode.FOOTBALL,
+                        selectedMatchId = targetRaw.id,
+                        selectedMatchIndex = 0,
+                        analysisState = AnalysisUiState.Success(frame1Bundle)
+                    )
                 }
                 persistCurrentSettings()
 
                 openMatchJob = viewModelScope.launch {
+                    val stNow = _uiState.value
                     val bundle = withContext(Dispatchers.Default) {
-                        QuantEngine.buildAnalysisBundle(nextFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
+                        QuantEngine.buildAnalysisBundle(nextFetch, stNow.stakeMode, stNow.budgetAmount, stNow.adaptiveProfile)
                     }
                     _uiState.update { st ->
-                        val desiredId = st.selectedMatchId ?: matchId
-                        val resolvedIdx = bundle.matches.indexOfFirst { it.rawMatch.id == desiredId }
+                        val desiredId = st.selectedMatchId ?: targetRaw.id
+                        val resolvedIdx = findFootballMatchIndex(bundle.matches, desiredId, targetRaw.equipaCasa, targetRaw.equipaFora)
                             .takeIf { it >= 0 } ?: 0
+                        val resolvedId = bundle.matches.getOrNull(resolvedIdx)?.rawMatch?.id ?: desiredId
                         st.copy(
+                            selectedMatchId = resolvedId,
                             selectedMatchIndex = resolvedIdx,
                             analysisState = AnalysisUiState.Success(bundle)
                         )
@@ -1315,15 +1641,19 @@ class BetViewModel(
 
             SportMode.BASKETBALL -> {
                 val activeBundle = (snapshot.basketballState as? BasketballUiState.Success)?.bundle
-                val slateMatch = snapshot.allTodaySlate.basketballMatches.firstOrNull { it.rawMatch.id == matchId }
+                val slateIdx = findBasketballMatchIndex(snapshot.allTodaySlate.basketballMatches, matchId)
+                val slateMatch = snapshot.allTodaySlate.basketballMatches.getOrNull(slateIdx)
                 val freshRaw = allTodayBasketRaw.firstOrNull { it.id == matchId }
                     ?: slateMatch?.rawMatch
-                    ?: activeBundle?.matches?.firstOrNull { it.rawMatch.id == matchId }?.rawMatch
+                    ?: activeBundle?.matches?.getOrNull(findBasketballMatchIndex(activeBundle.matches, matchId))?.rawMatch
                     ?: lastBasketballFetchResult?.matches?.firstOrNull { it.id == matchId }
-                val activeIdx = activeBundle?.matches?.indexOfFirst { it.rawMatch.id == matchId } ?: -1
+                val activeIdx = activeBundle?.let {
+                    findBasketballMatchIndex(it.matches, matchId, freshRaw?.equipaCasa, freshRaw?.equipaFora)
+                } ?: -1
 
                 if (activeBundle != null && activeIdx >= 0) {
                     val curItem = activeBundle.matches[activeIdx]
+                    val canonicalId = curItem.rawMatch.id
                     val needsLiveSync = freshRaw != null && (
                         freshRaw.isLive != curItem.rawMatch.isLive ||
                             freshRaw.liveScoreText != curItem.rawMatch.liveScoreText ||
@@ -1331,7 +1661,7 @@ class BetViewModel(
                             freshRaw.awayPeriodScores != curItem.rawMatch.awayPeriodScores
                         )
                     val immediateMatches = if (needsLiveSync && freshRaw != null) {
-                        val syncedAnalysis = slateMatch ?: BasketballQuantEngine.analyzeMatch(
+                        val syncedAnalysis = BasketballQuantEngine.analyzeMatch(
                             curItem.rawMatch.copy(
                                 isLive = freshRaw.isLive,
                                 liveScoreText = freshRaw.liveScoreText,
@@ -1346,7 +1676,7 @@ class BetViewModel(
                     _uiState.update {
                         it.copy(
                             sportMode = SportMode.BASKETBALL,
-                            selectedBasketballMatchId = matchId,
+                            selectedBasketballMatchId = canonicalId,
                             selectedBasketballMatchIndex = activeIdx,
                             basketballState = BasketballUiState.Success(activeBundle.copy(matches = immediateMatches))
                         )
@@ -1357,7 +1687,7 @@ class BetViewModel(
                         if (existing != null) {
                             val updatedFetch = existing.copy(
                                 matches = existing.matches.map { m ->
-                                    if (m.id == matchId) m.copy(
+                                    if (m.id == canonicalId) m.copy(
                                         isLive = freshRaw.isLive,
                                         liveScoreText = freshRaw.liveScoreText,
                                         homePeriodScores = freshRaw.homePeriodScores,
@@ -1371,9 +1701,15 @@ class BetViewModel(
                                     BasketballQuantEngine.buildAnalysisBundle(updatedFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
                                 }
                                 _uiState.update { st ->
-                                    val resolvedIdx = bundle.matches.indexOfFirst { it.rawMatch.id == st.selectedBasketballMatchId }
-                                        .takeIf { it >= 0 } ?: st.selectedBasketballMatchIndex.coerceIn(0, bundle.matches.lastIndex)
-                                    st.copy(selectedBasketballMatchIndex = resolvedIdx, basketballState = BasketballUiState.Success(bundle))
+                                    val desiredId = st.selectedBasketballMatchId ?: canonicalId
+                                    val resolvedIdx = findBasketballMatchIndex(bundle.matches, desiredId, freshRaw.equipaCasa, freshRaw.equipaFora)
+                                        .takeIf { it >= 0 } ?: st.selectedBasketballMatchIndex.coerceIn(0, bundle.matches.lastIndex.coerceAtLeast(0))
+                                    val resolvedId = bundle.matches.getOrNull(resolvedIdx)?.rawMatch?.id ?: desiredId
+                                    st.copy(
+                                        selectedBasketballMatchId = resolvedId,
+                                        selectedBasketballMatchIndex = resolvedIdx,
+                                        basketballState = BasketballUiState.Success(bundle)
+                                    )
                                 }
                             }
                         }
@@ -1385,9 +1721,9 @@ class BetViewModel(
                 val immediateAnalysis = slateMatch ?: BasketballQuantEngine.analyzeMatch(targetRaw)
                 val existingFetch = lastBasketballFetchResult
                 val nextFetch = if (existingFetch != null) {
-                    existingFetch.copy(matches = listOf(targetRaw) + existingFetch.matches.filterNot { it.id == matchId })
+                    existingFetch.copy(matches = listOf(targetRaw) + existingFetch.matches.filterNot { it.id == targetRaw.id })
                 } else {
-                    val seed = (listOf(targetRaw) + allTodayBasketRaw.filterNot { it.id == matchId }).take(16)
+                    val seed = (listOf(targetRaw) + allTodayBasketRaw.filterNot { it.id == targetRaw.id }).take(16)
                     BasketballFetchResult(
                         cycleInfo = todayCycle,
                         matches = seed,
@@ -1398,24 +1734,23 @@ class BetViewModel(
                 }
                 lastBasketballFetchResult = nextFetch
 
-                if (activeBundle != null) {
-                    val prepended = listOf(immediateAnalysis) + activeBundle.matches.filterNot { it.rawMatch.id == matchId }
-                    _uiState.update {
-                        it.copy(
-                            sportMode = SportMode.BASKETBALL,
-                            selectedBasketballMatchId = matchId,
-                            selectedBasketballMatchIndex = 0,
-                            basketballState = BasketballUiState.Success(activeBundle.copy(matches = prepended))
-                        )
-                    }
+                val frame1Bundle = if (activeBundle != null) {
+                    val prepended = listOf(immediateAnalysis) + activeBundle.matches.filterNot { it.rawMatch.id == targetRaw.id }
+                    activeBundle.copy(matches = prepended)
                 } else {
-                    _uiState.update {
-                        it.copy(
-                            sportMode = SportMode.BASKETBALL,
-                            selectedBasketballMatchId = matchId,
-                            selectedBasketballMatchIndex = 0
-                        )
-                    }
+                    BasketballQuantEngine.buildAnalysisBundle(
+                        fetchResult = nextFetch.copy(matches = listOf(targetRaw)),
+                        stakeMode = snapshot.stakeMode,
+                        totalBudget = snapshot.budgetAmount
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        sportMode = SportMode.BASKETBALL,
+                        selectedBasketballMatchId = targetRaw.id,
+                        selectedBasketballMatchIndex = 0,
+                        basketballState = BasketballUiState.Success(frame1Bundle)
+                    )
                 }
                 persistCurrentSettings()
 
@@ -1424,10 +1759,12 @@ class BetViewModel(
                         BasketballQuantEngine.buildAnalysisBundle(nextFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
                     }
                     _uiState.update { st ->
-                        val desiredId = st.selectedBasketballMatchId ?: matchId
-                        val resolvedIdx = bundle.matches.indexOfFirst { it.rawMatch.id == desiredId }
+                        val desiredId = st.selectedBasketballMatchId ?: targetRaw.id
+                        val resolvedIdx = findBasketballMatchIndex(bundle.matches, desiredId, targetRaw.equipaCasa, targetRaw.equipaFora)
                             .takeIf { it >= 0 } ?: 0
+                        val resolvedId = bundle.matches.getOrNull(resolvedIdx)?.rawMatch?.id ?: desiredId
                         st.copy(
+                            selectedBasketballMatchId = resolvedId,
                             selectedBasketballMatchIndex = resolvedIdx,
                             basketballState = BasketballUiState.Success(bundle)
                         )
@@ -1437,21 +1774,25 @@ class BetViewModel(
 
             SportMode.TENNIS -> {
                 val activeBundle = (snapshot.tennisState as? TennisUiState.Success)?.bundle
-                val slateMatch = snapshot.allTodaySlate.tennisMatches.firstOrNull { it.rawMatch.id == matchId }
+                val slateIdx = findTennisMatchIndex(snapshot.allTodaySlate.tennisMatches, matchId)
+                val slateMatch = snapshot.allTodaySlate.tennisMatches.getOrNull(slateIdx)
                 val freshRaw = allTodayTennisRaw.firstOrNull { it.id == matchId }
                     ?: slateMatch?.rawMatch
-                    ?: activeBundle?.matches?.firstOrNull { it.rawMatch.id == matchId }?.rawMatch
+                    ?: activeBundle?.matches?.getOrNull(findTennisMatchIndex(activeBundle.matches, matchId))?.rawMatch
                     ?: lastTennisFetchResult?.matches?.firstOrNull { it.id == matchId }
-                val activeIdx = activeBundle?.matches?.indexOfFirst { it.rawMatch.id == matchId } ?: -1
+                val activeIdx = activeBundle?.let {
+                    findTennisMatchIndex(it.matches, matchId, freshRaw?.jogador1, freshRaw?.jogador2)
+                } ?: -1
 
                 if (activeBundle != null && activeIdx >= 0) {
                     val curItem = activeBundle.matches[activeIdx]
+                    val canonicalId = curItem.rawMatch.id
                     val needsLiveSync = freshRaw != null && (
                         freshRaw.isLive != curItem.rawMatch.isLive ||
                             freshRaw.liveScoreText != curItem.rawMatch.liveScoreText
                         )
                     val immediateMatches = if (needsLiveSync && freshRaw != null) {
-                        val syncedAnalysis = slateMatch ?: TennisQuantEngine.analyzeMatch(
+                        val syncedAnalysis = TennisQuantEngine.analyzeMatch(
                             curItem.rawMatch.copy(isLive = freshRaw.isLive, liveScoreText = freshRaw.liveScoreText)
                         )
                         activeBundle.matches.toMutableList().apply { this[activeIdx] = syncedAnalysis }
@@ -1461,7 +1802,7 @@ class BetViewModel(
                     _uiState.update {
                         it.copy(
                             sportMode = SportMode.TENNIS,
-                            selectedTennisMatchId = matchId,
+                            selectedTennisMatchId = canonicalId,
                             selectedTennisMatchIndex = activeIdx,
                             tennisState = TennisUiState.Success(activeBundle.copy(matches = immediateMatches))
                         )
@@ -1472,7 +1813,7 @@ class BetViewModel(
                         if (existing != null) {
                             val updatedFetch = existing.copy(
                                 matches = existing.matches.map { m ->
-                                    if (m.id == matchId) m.copy(isLive = freshRaw.isLive, liveScoreText = freshRaw.liveScoreText) else m
+                                    if (m.id == canonicalId) m.copy(isLive = freshRaw.isLive, liveScoreText = freshRaw.liveScoreText) else m
                                 }
                             )
                             lastTennisFetchResult = updatedFetch
@@ -1481,9 +1822,15 @@ class BetViewModel(
                                     TennisQuantEngine.buildAnalysisBundle(updatedFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
                                 }
                                 _uiState.update { st ->
-                                    val resolvedIdx = bundle.matches.indexOfFirst { it.rawMatch.id == st.selectedTennisMatchId }
-                                        .takeIf { it >= 0 } ?: st.selectedTennisMatchIndex.coerceIn(0, bundle.matches.lastIndex)
-                                    st.copy(selectedTennisMatchIndex = resolvedIdx, tennisState = TennisUiState.Success(bundle))
+                                    val desiredId = st.selectedTennisMatchId ?: canonicalId
+                                    val resolvedIdx = findTennisMatchIndex(bundle.matches, desiredId, freshRaw.jogador1, freshRaw.jogador2)
+                                        .takeIf { it >= 0 } ?: st.selectedTennisMatchIndex.coerceIn(0, bundle.matches.lastIndex.coerceAtLeast(0))
+                                    val resolvedId = bundle.matches.getOrNull(resolvedIdx)?.rawMatch?.id ?: desiredId
+                                    st.copy(
+                                        selectedTennisMatchId = resolvedId,
+                                        selectedTennisMatchIndex = resolvedIdx,
+                                        tennisState = TennisUiState.Success(bundle)
+                                    )
                                 }
                             }
                         }
@@ -1495,9 +1842,9 @@ class BetViewModel(
                 val immediateAnalysis = slateMatch ?: TennisQuantEngine.analyzeMatch(targetRaw)
                 val existingFetch = lastTennisFetchResult
                 val nextFetch = if (existingFetch != null) {
-                    existingFetch.copy(matches = listOf(targetRaw) + existingFetch.matches.filterNot { it.id == matchId })
+                    existingFetch.copy(matches = listOf(targetRaw) + existingFetch.matches.filterNot { it.id == targetRaw.id })
                 } else {
-                    val seed = (listOf(targetRaw) + allTodayTennisRaw.filterNot { it.id == matchId }).take(16)
+                    val seed = (listOf(targetRaw) + allTodayTennisRaw.filterNot { it.id == targetRaw.id }).take(16)
                     TennisFetchResult(
                         cycleInfo = todayCycle,
                         matches = seed,
@@ -1508,24 +1855,23 @@ class BetViewModel(
                 }
                 lastTennisFetchResult = nextFetch
 
-                if (activeBundle != null) {
-                    val prepended = listOf(immediateAnalysis) + activeBundle.matches.filterNot { it.rawMatch.id == matchId }
-                    _uiState.update {
-                        it.copy(
-                            sportMode = SportMode.TENNIS,
-                            selectedTennisMatchId = matchId,
-                            selectedTennisMatchIndex = 0,
-                            tennisState = TennisUiState.Success(activeBundle.copy(matches = prepended))
-                        )
-                    }
+                val frame1Bundle = if (activeBundle != null) {
+                    val prepended = listOf(immediateAnalysis) + activeBundle.matches.filterNot { it.rawMatch.id == targetRaw.id }
+                    activeBundle.copy(matches = prepended)
                 } else {
-                    _uiState.update {
-                        it.copy(
-                            sportMode = SportMode.TENNIS,
-                            selectedTennisMatchId = matchId,
-                            selectedTennisMatchIndex = 0
-                        )
-                    }
+                    TennisQuantEngine.buildAnalysisBundle(
+                        fetchResult = nextFetch.copy(matches = listOf(targetRaw)),
+                        stakeMode = snapshot.stakeMode,
+                        totalBudget = snapshot.budgetAmount
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        sportMode = SportMode.TENNIS,
+                        selectedTennisMatchId = targetRaw.id,
+                        selectedTennisMatchIndex = 0,
+                        tennisState = TennisUiState.Success(frame1Bundle)
+                    )
                 }
                 persistCurrentSettings()
 
@@ -1534,10 +1880,12 @@ class BetViewModel(
                         TennisQuantEngine.buildAnalysisBundle(nextFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
                     }
                     _uiState.update { st ->
-                        val desiredId = st.selectedTennisMatchId ?: matchId
-                        val resolvedIdx = bundle.matches.indexOfFirst { it.rawMatch.id == desiredId }
+                        val desiredId = st.selectedTennisMatchId ?: targetRaw.id
+                        val resolvedIdx = findTennisMatchIndex(bundle.matches, desiredId, targetRaw.jogador1, targetRaw.jogador2)
                             .takeIf { it >= 0 } ?: 0
+                        val resolvedId = bundle.matches.getOrNull(resolvedIdx)?.rawMatch?.id ?: desiredId
                         st.copy(
+                            selectedTennisMatchId = resolvedId,
                             selectedTennisMatchIndex = resolvedIdx,
                             tennisState = TennisUiState.Success(bundle)
                         )
@@ -1547,17 +1895,20 @@ class BetViewModel(
 
             SportMode.HOCKEY, SportMode.AMERICAN_FOOTBALL, SportMode.BASEBALL, SportMode.MMA -> {
                 val activeBundle = (snapshot.proSportStates[sport] as? ProSportUiState.Success)?.bundle
-                val slateMatch = snapshot.allTodaySlate.proSportMatches.firstOrNull {
-                    it.rawMatch.sport == sport && it.rawMatch.id == matchId
-                }
+                val sportSlate = snapshot.allTodaySlate.proSportMatches.filter { it.rawMatch.sport == sport }
+                val slateIdx = findProSportMatchIndex(sportSlate, matchId)
+                val slateMatch = sportSlate.getOrNull(slateIdx)
                 val freshRaw = allTodayProSportRaw[sport].orEmpty().firstOrNull { it.id == matchId }
                     ?: slateMatch?.rawMatch
-                    ?: activeBundle?.matches?.firstOrNull { it.rawMatch.id == matchId }?.rawMatch
+                    ?: activeBundle?.matches?.getOrNull(findProSportMatchIndex(activeBundle.matches, matchId))?.rawMatch
                     ?: lastProSportFetchResults[sport]?.matches?.firstOrNull { it.id == matchId }
-                val activeIdx = activeBundle?.matches?.indexOfFirst { it.rawMatch.id == matchId } ?: -1
+                val activeIdx = activeBundle?.let {
+                    findProSportMatchIndex(it.matches, matchId, freshRaw?.equipaCasa, freshRaw?.equipaFora)
+                } ?: -1
 
                 if (activeBundle != null && activeIdx >= 0) {
                     val curItem = activeBundle.matches[activeIdx]
+                    val canonicalId = curItem.rawMatch.id
                     val needsLiveSync = freshRaw != null && (
                         freshRaw.isLive != curItem.rawMatch.isLive ||
                             freshRaw.liveScoreText != curItem.rawMatch.liveScoreText ||
@@ -1565,7 +1916,7 @@ class BetViewModel(
                             freshRaw.awayPeriodScores != curItem.rawMatch.awayPeriodScores
                         )
                     val immediateMatches = if (needsLiveSync && freshRaw != null) {
-                        val syncedAnalysis = slateMatch ?: ProSportQuantEngine.analyzeMatch(
+                        val syncedAnalysis = ProSportQuantEngine.analyzeMatch(
                             curItem.rawMatch.copy(
                                 isLive = freshRaw.isLive,
                                 liveScoreText = freshRaw.liveScoreText,
@@ -1580,7 +1931,7 @@ class BetViewModel(
                     _uiState.update {
                         it.copy(
                             sportMode = sport,
-                            selectedProSportMatchIds = it.selectedProSportMatchIds + (sport to matchId),
+                            selectedProSportMatchIds = it.selectedProSportMatchIds + (sport to canonicalId),
                             selectedProSportMatchIndices = it.selectedProSportMatchIndices + (sport to activeIdx),
                             proSportStates = it.proSportStates + (sport to ProSportUiState.Success(activeBundle.copy(matches = immediateMatches)))
                         )
@@ -1593,9 +1944,9 @@ class BetViewModel(
                 val immediateAnalysis = slateMatch ?: ProSportQuantEngine.analyzeMatch(targetRaw)
                 val existingFetch = lastProSportFetchResults[sport]
                 val nextFetch = if (existingFetch != null) {
-                    existingFetch.copy(matches = listOf(targetRaw) + existingFetch.matches.filterNot { it.id == matchId })
+                    existingFetch.copy(matches = listOf(targetRaw) + existingFetch.matches.filterNot { it.id == targetRaw.id })
                 } else {
-                    val seed = (listOf(targetRaw) + allTodayProSportRaw[sport].orEmpty().filterNot { it.id == matchId }).take(16)
+                    val seed = (listOf(targetRaw) + allTodayProSportRaw[sport].orEmpty().filterNot { it.id == targetRaw.id }).take(16)
                     ProSportFetchResult(
                         sport = sport,
                         cycleInfo = todayCycle,
@@ -1607,24 +1958,23 @@ class BetViewModel(
                 }
                 lastProSportFetchResults[sport] = nextFetch
 
-                if (activeBundle != null) {
-                    val prepended = listOf(immediateAnalysis) + activeBundle.matches.filterNot { it.rawMatch.id == matchId }
-                    _uiState.update {
-                        it.copy(
-                            sportMode = sport,
-                            selectedProSportMatchIds = it.selectedProSportMatchIds + (sport to matchId),
-                            selectedProSportMatchIndices = it.selectedProSportMatchIndices + (sport to 0),
-                            proSportStates = it.proSportStates + (sport to ProSportUiState.Success(activeBundle.copy(matches = prepended)))
-                        )
-                    }
+                val frame1Bundle = if (activeBundle != null) {
+                    val prepended = listOf(immediateAnalysis) + activeBundle.matches.filterNot { it.rawMatch.id == targetRaw.id }
+                    activeBundle.copy(matches = prepended)
                 } else {
-                    _uiState.update {
-                        it.copy(
-                            sportMode = sport,
-                            selectedProSportMatchIds = it.selectedProSportMatchIds + (sport to matchId),
-                            selectedProSportMatchIndices = it.selectedProSportMatchIndices + (sport to 0)
-                        )
-                    }
+                    ProSportQuantEngine.buildAnalysisBundle(
+                        fetchResult = nextFetch.copy(matches = listOf(targetRaw)),
+                        stakeMode = snapshot.stakeMode,
+                        totalBudget = snapshot.budgetAmount
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        sportMode = sport,
+                        selectedProSportMatchIds = it.selectedProSportMatchIds + (sport to targetRaw.id),
+                        selectedProSportMatchIndices = it.selectedProSportMatchIndices + (sport to 0),
+                        proSportStates = it.proSportStates + (sport to ProSportUiState.Success(frame1Bundle))
+                    )
                 }
                 persistCurrentSettings()
 
@@ -1633,10 +1983,12 @@ class BetViewModel(
                         ProSportQuantEngine.buildAnalysisBundle(nextFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
                     }
                     _uiState.update { st ->
-                        val desiredId = st.selectedProSportMatchIds[sport] ?: matchId
-                        val resolvedIdx = bundle.matches.indexOfFirst { it.rawMatch.id == desiredId }
+                        val desiredId = st.selectedProSportMatchIds[sport] ?: targetRaw.id
+                        val resolvedIdx = findProSportMatchIndex(bundle.matches, desiredId, targetRaw.equipaCasa, targetRaw.equipaFora)
                             .takeIf { it >= 0 } ?: 0
+                        val resolvedId = bundle.matches.getOrNull(resolvedIdx)?.rawMatch?.id ?: desiredId
                         st.copy(
+                            selectedProSportMatchIds = st.selectedProSportMatchIds + (sport to resolvedId),
                             selectedProSportMatchIndices = st.selectedProSportMatchIndices + (sport to resolvedIdx),
                             proSportStates = st.proSportStates + (sport to ProSportUiState.Success(bundle))
                         )
@@ -1669,8 +2021,9 @@ class BetViewModel(
                         }
                         if (allTodayFootballRaw.any { it.id == matchId }) {
                             allTodayFootballRaw = allTodayFootballRaw.map { if (it.id == matchId) calibrated else it }
+                            val activeProf = _uiState.value.adaptiveProfile
                             val updatedAnalysis = withContext(Dispatchers.Default) {
-                                QuantEngine.analyzeMatch(calibrated)
+                                QuantEngine.analyzeMatch(calibrated, activeProf)
                             }
                             _uiState.update { st ->
                                 st.copy(
@@ -1860,14 +2213,17 @@ class BetViewModel(
                     QuantEngine.buildAnalysisBundle(
                         fetchResult = fetched,
                         stakeMode = stateSnapshot.stakeMode,
-                        totalBudget = stateSnapshot.budgetAmount
+                        totalBudget = stateSnapshot.budgetAmount,
+                        adaptiveProfile = stateSnapshot.adaptiveProfile
                     )
                 }
 
+                val firstId = bundle.matches.firstOrNull()?.rawMatch?.id
                 _uiState.update {
                     it.copy(
                         cycleInfo = fetched.cycleInfo,
                         selectedMatchIndex = 0,
+                        selectedMatchId = firstId,
                         analysisState = AnalysisUiState.Success(bundle)
                     )
                 }
@@ -1973,10 +2329,12 @@ class BetViewModel(
                     )
                 }
 
+                val firstId = bundle.matches.firstOrNull()?.rawMatch?.id
                 _uiState.update {
                     it.copy(
                         cycleInfo = fetched.cycleInfo,
                         selectedBasketballMatchIndex = 0,
+                        selectedBasketballMatchId = firstId,
                         basketballState = BasketballUiState.Success(bundle)
                     )
                 }
@@ -2082,10 +2440,12 @@ class BetViewModel(
                     )
                 }
 
+                val firstId = bundle.matches.firstOrNull()?.rawMatch?.id
                 _uiState.update {
                     it.copy(
                         cycleInfo = fetched.cycleInfo,
                         selectedTennisMatchIndex = 0,
+                        selectedTennisMatchId = firstId,
                         tennisState = TennisUiState.Success(bundle)
                     )
                 }
@@ -2233,13 +2593,23 @@ class BetViewModel(
         viewModelScope.launch {
             if (fetchedFootball != null) {
                 val recomputed = withContext(Dispatchers.Default) {
-                    QuantEngine.buildAnalysisBundle(fetchedFootball, snapshot.stakeMode, snapshot.budgetAmount)
+                    QuantEngine.buildAnalysisBundle(
+                        fetchedFootball,
+                        snapshot.stakeMode,
+                        snapshot.budgetAmount,
+                        snapshot.adaptiveProfile
+                    )
                 }
                 _uiState.update { st ->
-                    val idx = st.selectedMatchId?.let { id ->
-                        recomputed.matches.indexOfFirst { it.rawMatch.id == id }.takeIf { it >= 0 }
-                    } ?: st.selectedMatchIndex.coerceIn(0, recomputed.matches.lastIndex.coerceAtLeast(0))
-                    st.copy(selectedMatchIndex = idx, analysisState = AnalysisUiState.Success(recomputed))
+                    val idx = findFootballMatchIndex(recomputed.matches, st.selectedMatchId)
+                        .takeIf { it >= 0 }
+                        ?: st.selectedMatchIndex.coerceIn(0, recomputed.matches.lastIndex.coerceAtLeast(0))
+                    val resolvedId = recomputed.matches.getOrNull(idx)?.rawMatch?.id ?: st.selectedMatchId
+                    st.copy(
+                        selectedMatchIndex = idx,
+                        selectedMatchId = resolvedId,
+                        analysisState = AnalysisUiState.Success(recomputed)
+                    )
                 }
             }
             if (fetchedBasket != null) {
@@ -2247,10 +2617,15 @@ class BetViewModel(
                     BasketballQuantEngine.buildAnalysisBundle(fetchedBasket, snapshot.stakeMode, snapshot.budgetAmount)
                 }
                 _uiState.update { st ->
-                    val idx = st.selectedBasketballMatchId?.let { id ->
-                        recomputedBk.matches.indexOfFirst { it.rawMatch.id == id }.takeIf { it >= 0 }
-                    } ?: st.selectedBasketballMatchIndex.coerceIn(0, recomputedBk.matches.lastIndex.coerceAtLeast(0))
-                    st.copy(selectedBasketballMatchIndex = idx, basketballState = BasketballUiState.Success(recomputedBk))
+                    val idx = findBasketballMatchIndex(recomputedBk.matches, st.selectedBasketballMatchId)
+                        .takeIf { it >= 0 }
+                        ?: st.selectedBasketballMatchIndex.coerceIn(0, recomputedBk.matches.lastIndex.coerceAtLeast(0))
+                    val resolvedId = recomputedBk.matches.getOrNull(idx)?.rawMatch?.id ?: st.selectedBasketballMatchId
+                    st.copy(
+                        selectedBasketballMatchIndex = idx,
+                        selectedBasketballMatchId = resolvedId,
+                        basketballState = BasketballUiState.Success(recomputedBk)
+                    )
                 }
             }
             if (fetchedTennis != null) {
@@ -2258,10 +2633,15 @@ class BetViewModel(
                     TennisQuantEngine.buildAnalysisBundle(fetchedTennis, snapshot.stakeMode, snapshot.budgetAmount)
                 }
                 _uiState.update { st ->
-                    val idx = st.selectedTennisMatchId?.let { id ->
-                        recomputedTn.matches.indexOfFirst { it.rawMatch.id == id }.takeIf { it >= 0 }
-                    } ?: st.selectedTennisMatchIndex.coerceIn(0, recomputedTn.matches.lastIndex.coerceAtLeast(0))
-                    st.copy(selectedTennisMatchIndex = idx, tennisState = TennisUiState.Success(recomputedTn))
+                    val idx = findTennisMatchIndex(recomputedTn.matches, st.selectedTennisMatchId)
+                        .takeIf { it >= 0 }
+                        ?: st.selectedTennisMatchIndex.coerceIn(0, recomputedTn.matches.lastIndex.coerceAtLeast(0))
+                    val resolvedId = recomputedTn.matches.getOrNull(idx)?.rawMatch?.id ?: st.selectedTennisMatchId
+                    st.copy(
+                        selectedTennisMatchIndex = idx,
+                        selectedTennisMatchId = resolvedId,
+                        tennisState = TennisUiState.Success(recomputedTn)
+                    )
                 }
             }
             fetchedExtras.forEach { (sport, fetched) ->
@@ -2270,11 +2650,13 @@ class BetViewModel(
                 }
                 _uiState.update { st ->
                     val desiredId = st.selectedProSportMatchIds[sport]
-                    val idx = desiredId?.let { id ->
-                        recomputedPro.matches.indexOfFirst { it.rawMatch.id == id }.takeIf { it >= 0 }
-                    } ?: (st.selectedProSportMatchIndices[sport] ?: 0).coerceIn(0, recomputedPro.matches.lastIndex.coerceAtLeast(0))
+                    val idx = findProSportMatchIndex(recomputedPro.matches, desiredId)
+                        .takeIf { it >= 0 }
+                        ?: (st.selectedProSportMatchIndices[sport] ?: 0).coerceIn(0, recomputedPro.matches.lastIndex.coerceAtLeast(0))
+                    val resolvedId = recomputedPro.matches.getOrNull(idx)?.rawMatch?.id ?: desiredId
                     st.copy(
                         selectedProSportMatchIndices = st.selectedProSportMatchIndices + (sport to idx),
+                        selectedProSportMatchIds = st.selectedProSportMatchIds + (sport to resolvedId),
                         proSportStates = st.proSportStates + (sport to ProSportUiState.Success(recomputedPro))
                     )
                 }
@@ -2311,8 +2693,9 @@ class BetViewModel(
         val updatedMatch = updatedMatches.firstOrNull { it.id == matchId }
         if (updatedMatch != null && allTodayFootballRaw.any { it.id == matchId }) {
             allTodayFootballRaw = allTodayFootballRaw.map { if (it.id == matchId) updatedMatch else it }
+            val prof = _uiState.value.adaptiveProfile
             viewModelScope.launch(Dispatchers.Default) {
-                val analyzed = QuantEngine.analyzeMatch(updatedMatch)
+                val analyzed = QuantEngine.analyzeMatch(updatedMatch, prof)
                 _uiState.update { st ->
                     st.copy(
                         allTodaySlate = st.allTodaySlate.copy(
@@ -2334,6 +2717,72 @@ class BetViewModel(
 
         recalculateLocallyIfReady()
         _snackbarMessages.tryEmit("Odds Betclic.pt guardadas • Boletins e Monte Carlo recalculados.")
+    }
+
+    /**
+     * Instant manual Betclic.pt Live Score & Minute sync for any football match
+     * (especially useful when ESPN lacks live play-by-play for friendlies or lags behind Betclic).
+     * Immediately recalculates Matriz 12x12, Live Markets, Team Goals, Handicaps, and Todos card.
+     */
+    fun updateFootballManualLiveScore(
+        matchId: String,
+        homeGoals: Int,
+        awayGoals: Int,
+        minute: Int,
+        isHalfTime: Boolean
+    ) {
+        val safeH = homeGoals.coerceIn(0, 15)
+        val safeA = awayGoals.coerceIn(0, 15)
+        val safeMin = minute.coerceIn(1, 95)
+        val formattedScore = if (isHalfTime) "$safeH-$safeA (HT)" else "$safeH-$safeA ($safeMin')"
+
+        val targetRaw = lastFetchResult?.matches?.firstOrNull { it.id == matchId }
+            ?: allTodayFootballRaw.firstOrNull { it.id == matchId }
+            ?: return
+
+        manualFootballLiveOverrides[targetRaw.id] = formattedScore
+        manualFootballLiveOverrides[teamPairKey(targetRaw.equipaCasa, targetRaw.equipaFora)] = formattedScore
+
+        val updatedRaw = targetRaw.copy(
+            isLive = true,
+            liveScoreText = formattedScore,
+            isKickoffElapsedNoFeed = false
+        )
+
+        lastFetchResult?.let { cur ->
+            val updatedList = cur.matches.map { if (it.id == matchId) updatedRaw else it }
+            lastFetchResult = cur.copy(matches = updatedList)
+        }
+        if (allTodayFootballRaw.any { it.id == matchId }) {
+            allTodayFootballRaw = allTodayFootballRaw.map { if (it.id == matchId) updatedRaw else it }
+        }
+
+        val prof = _uiState.value.adaptiveProfile
+        viewModelScope.launch(Dispatchers.Default) {
+            val analyzed = QuantEngine.analyzeMatch(updatedRaw, prof)
+            _uiState.update { st ->
+                st.copy(
+                    allTodaySlate = st.allTodaySlate.copy(
+                        footballMatches = st.allTodaySlate.footballMatches.map {
+                            if (it.rawMatch.id == matchId) analyzed else it
+                        }
+                    )
+                )
+            }
+            refreshRadarSignals(triggerPushAlerts = false)
+        }
+        recalculateLocallyIfReady()
+        _snackbarMessages.tryEmit("Placar Betclic sincronizado: $formattedScore • Matriz e mercados live atualizados.")
+    }
+
+    fun clearFootballManualLiveScore(matchId: String) {
+        val targetRaw = lastFetchResult?.matches?.firstOrNull { it.id == matchId }
+            ?: allTodayFootballRaw.firstOrNull { it.id == matchId }
+        manualFootballLiveOverrides.remove(matchId)
+        if (targetRaw != null) {
+            manualFootballLiveOverrides.remove(teamPairKey(targetRaw.equipaCasa, targetRaw.equipaFora))
+        }
+        pulseLiveNow(silent = false)
     }
 
     fun updateBasketballLinesAndOdds(

@@ -98,6 +98,7 @@ data class RawMatchData(
     val kickoffMillis: Long = 0L,
     val isLive: Boolean = false,
     val liveScoreText: String = "",
+    val isKickoffElapsedNoFeed: Boolean = false,
     val marketSentimentScore: Int = 60,
     val marketSentimentNote: String = ""
 )
@@ -120,6 +121,13 @@ data class MarketEvaluation(
     val customDisplayName: String? = null
 ) {
     val isPositiveEdge: Boolean get() = edge > 0.0
+    val isValueOdd: Boolean get() = edge >= 0.025 && trueProbability >= 0.40 && odd >= 1.25
+    val valueOddBadge: String?
+        get() = when {
+            edge >= 0.04 && odd >= 1.25 -> "VALOR +${String.format(java.util.Locale.US, "%.1f", edge * 100.0)}%"
+            edge >= 0.02 && odd >= 1.25 -> "+EV ${String.format(java.util.Locale.US, "%.1f", edge * 100.0)}%"
+            else -> null
+        }
     val effectiveCode: String get() = customCode ?: market.code
     val effectiveDisplayName: String get() = customDisplayName ?: market.displayName
 }
@@ -152,7 +160,9 @@ data class MatchQuantAnalysis(
     val markets: List<MarketEvaluation>,
     val bestValueMarket: MarketEvaluation?,
     val safestMarkets: List<MarketEvaluation>,
-    val topScorelines: List<ScorelineProb>
+    val topScorelines: List<ScorelineProb>,
+    val valueOddsMarkets: List<MarketEvaluation> = emptyList(),
+    val exactScoreTop3CoverageProb: Double = 0.0
 )
 
 enum class BetSlipType(val code: String, val badge: String) {
@@ -219,7 +229,8 @@ data class AnalysisBundle(
     val monteCarloFull: MonteCarloReport,
     val groundingSources: List<GroundingSource>,
     val searchQueries: List<String>,
-    val modelSummaryNote: String
+    val modelSummaryNote: String,
+    val adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT
 )
 
 enum class BetStatus(val dbValue: String, val label: String) {

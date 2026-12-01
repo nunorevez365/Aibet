@@ -18,6 +18,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -70,17 +71,17 @@ class EspnTennisDataSource {
     suspend fun fetchConfirmedMatches(selectedCycleInfo: TemporalCycleInfo): TennisFetchPayload =
         withContext(Dispatchers.IO) {
             val allowedDatesWet = selectedCycleInfo.exactDatesIso.toSet()
-            val compactDays = selectedCycleInfo.exactDatesIso
-                .mapNotNull { isoToCompactDate(it) }
-                .distinct()
+            val compactDays = expandCompactDaysAround(selectedCycleInfo.exactDatesIso)
 
             val successHttp = AtomicInteger(0)
             val failedHttp = AtomicInteger(0)
-            val semaphore = Semaphore(6)
+            val semaphore = Semaphore(8)
 
             val todayWetIso = formatDateToPortugalIso(Date())
             val includesToday = todayWetIso in allowedDatesWet
-            val cacheBuster = System.currentTimeMillis()
+            val cacheBuster = System.currentTimeMillis() / 5_000L
+            val nowMs = System.currentTimeMillis()
+
             val tourResults = coroutineScope {
                 tours.map { tour ->
                     async {
@@ -89,32 +90,45 @@ class EspnTennisDataSource {
                             val collected = LinkedHashMap<String, DatedTennisMatch>()
                             val observedDates = LinkedHashSet<String>()
 
-                            // 1. Query day-by-day using single-date `?dates=YYYYMMDD`
-                            for (dayCompact in compactDays) {
-                                val url = "https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard?dates=$dayCompact&_t=$cacheBuster"
-                                val body = semaphore.withPermit { httpGet(url, successHttp, failedHttp) } ?: continue
+                            // ALWAYS query default live `/scoreboard` + expanded date buckets concurrently
+                            // so live tournaments in Australia/Asia/Americas are NEVER missed.
+                            val urls = buildList {
+                                add("https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard?_t=$cacheBuster")
+                                for (dayCompact in compactDays) {
+                                    add("https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard?dates=$dayCompact&_t=$cacheBuster")
+                                }
+                            }
+                            val bodies = coroutineScope {
+                                urls.map { u ->
+                                    async { semaphore.withPermit { httpGet(u, successHttp, failedHttp) } }
+                                }.awaitAll().filterNotNull()
+                            }
+                            for (body in bodies) {
                                 parseScoreboardJson(
                                     body = body,
                                     tour = tour,
                                     rankings = rankings,
                                     allowedDatesWet = allowedDatesWet,
                                     includesToday = includesToday,
+                                    allowUpcomingFallback = false,
+                                    nowMillis = nowMs,
                                     outMatches = collected,
                                     observedUpcomingDates = observedDates
                                 )
                             }
 
-                            // 2. Also inspect default `/scoreboard` to capture active tournaments & upcoming date hints
-                            if (collected.isEmpty()) {
-                                val defUrl = "https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard?_t=$cacheBuster"
-                                val body = semaphore.withPermit { httpGet(defUrl, successHttp, failedHttp) }
-                                if (body != null) {
+                            // If selected dates yielded < 2 matches, automatically include ESPN's active upcoming
+                            // tournament draw so users never hit an empty screen between rounds/timezones.
+                            if (collected.size < 2 && bodies.isNotEmpty()) {
+                                for (body in bodies) {
                                     parseScoreboardJson(
                                         body = body,
                                         tour = tour,
                                         rankings = rankings,
                                         allowedDatesWet = allowedDatesWet,
                                         includesToday = includesToday,
+                                        allowUpcomingFallback = true,
+                                        nowMillis = nowMs,
                                         outMatches = collected,
                                         observedUpcomingDates = observedDates
                                     )
@@ -142,19 +156,20 @@ class EspnTennisDataSource {
             val allSources = tourResults.mapNotNull { it.second }.distinctBy { it.uri }
             val observedDates = tourResults.flatMap { it.third }.distinct().sorted()
 
-            // Prioritize Singles over Doubles, upcoming over live, chronological order
-            val singlesOnly = allDated.filter { it.isSingles }
-            val chosenPool = if (singlesOnly.size >= 2) singlesOnly else allDated
+            // Always keep ALL live matches (singles + doubles), then prioritize singles
+            val liveAll = allDated.filter { it.isLive }
+            val singlesPre = allDated.filter { !it.isLive && it.isSingles }
+            val chosenPool = if (liveAll.size + singlesPre.size >= 2) liveAll + singlesPre else allDated
 
             val sortedMatches = chosenPool
                 .sortedWith(
-                    compareByDescending<DatedTennisMatch> { it.isSingles }
-                        .thenByDescending { it.isLive }
+                    compareByDescending<DatedTennisMatch> { it.isLive }
+                        .thenByDescending { it.isSingles }
                         .thenBy { it.kickoffMillis }
                 )
                 .map { it.match }
                 .distinctBy { "${it.jogador1.lowercase(Locale.ROOT)}_${it.jogador2.lowercase(Locale.ROOT)}" }
-                .take(14)
+                .take(16)
 
             val diag = when {
                 sortedMatches.size >= 2 -> null
@@ -190,8 +205,9 @@ class EspnTennisDataSource {
         }
 
     /**
-     * Uncapped "Todos os Jogos Hoje (Pré & Live)" tennis fetch: pulls all ATP & WTA matches
-     * for today's Portugal date (up to 80 matches), prioritizing Live and Singles in chronological order.
+     * Uncapped "Todos os Jogos Hoje (Pré & Live)" tennis fetch: ALWAYS queries BOTH default live
+     * `/scoreboard` AND expanded `D-1 / D / D+1` dates concurrently (even during `fastLivePulse`)
+     * so live ATP/WTA matches on Betclic across all timezones show up immediately as LIVE!
      */
     suspend fun fetchAllTodayMatches(
         todayCycleInfo: TemporalCycleInfo,
@@ -199,15 +215,15 @@ class EspnTennisDataSource {
     ): TennisFetchPayload =
         withContext(Dispatchers.IO) {
             val allowedDatesWet = todayCycleInfo.exactDatesIso.toSet()
-            val compactDays = todayCycleInfo.exactDatesIso
-                .mapNotNull { isoToCompactDate(it) }
-                .distinct()
+            val compactDays = expandCompactDaysAround(todayCycleInfo.exactDatesIso)
 
             val successHttp = AtomicInteger(0)
             val failedHttp = AtomicInteger(0)
-            val semaphore = Semaphore(6)
+            val semaphore = Semaphore(8)
 
-            val cacheBuster = System.currentTimeMillis()
+            val cacheBuster = System.currentTimeMillis() / 5_000L
+            val nowMs = System.currentTimeMillis()
+
             val tourResults = coroutineScope {
                 tours.map { tour ->
                     async {
@@ -222,34 +238,31 @@ class EspnTennisDataSource {
                             val collected = LinkedHashMap<String, DatedTennisMatch>()
                             val observedDates = LinkedHashSet<String>()
 
-                            for (dayCompact in compactDays) {
-                                val url = "https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard?dates=$dayCompact&_t=$cacheBuster"
-                                val body = semaphore.withPermit { httpGet(url, successHttp, failedHttp) } ?: continue
+                            val urls = buildList {
+                                // Default live scoreboard ALWAYS fetched (including fastLivePulse!)
+                                add("https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard?_t=$cacheBuster")
+                                for (dayCompact in compactDays) {
+                                    add("https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard?dates=$dayCompact&_t=$cacheBuster")
+                                }
+                            }
+                            val bodies = coroutineScope {
+                                urls.map { u ->
+                                    async { semaphore.withPermit { httpGet(u, successHttp, failedHttp) } }
+                                }.awaitAll().filterNotNull()
+                            }
+
+                            for (body in bodies) {
                                 parseScoreboardJson(
                                     body = body,
                                     tour = tour,
                                     rankings = rankings,
                                     allowedDatesWet = allowedDatesWet,
                                     includesToday = true,
+                                    allowUpcomingFallback = false,
+                                    nowMillis = nowMs,
                                     outMatches = collected,
                                     observedUpcomingDates = observedDates
                                 )
-                            }
-
-                            if (collected.isEmpty() && !fastLivePulse) {
-                                val defUrl = "https://site.api.espn.com/apis/site/v2/sports/tennis/${tour.slug}/scoreboard?_t=$cacheBuster"
-                                val body = semaphore.withPermit { httpGet(defUrl, successHttp, failedHttp) }
-                                if (body != null) {
-                                    parseScoreboardJson(
-                                        body = body,
-                                        tour = tour,
-                                        rankings = rankings,
-                                        allowedDatesWet = allowedDatesWet,
-                                        includesToday = true,
-                                        outMatches = collected,
-                                        observedUpcomingDates = observedDates
-                                    )
-                                }
                             }
 
                             val matchList = collected.values.toList()
@@ -268,8 +281,10 @@ class EspnTennisDataSource {
             }
 
             val allDated = tourResults.flatMap { it.first }
-            val singles = allDated.filter { it.isSingles }
-            val pool = if (singles.size >= 4) singles else allDated
+            // Never drop live doubles matches; keep all live matches + singles (and doubles if < 6 singles)
+            val liveMatches = allDated.filter { it.isLive }
+            val preSingles = allDated.filter { !it.isLive && it.isSingles }
+            val pool = if (preSingles.size >= 6) liveMatches + preSingles else allDated
 
             val sortedMatches = pool
                 .sortedWith(
@@ -279,7 +294,7 @@ class EspnTennisDataSource {
                 )
                 .map { it.match }
                 .distinctBy { "${it.jogador1.lowercase(Locale.ROOT)}_${it.jogador2.lowercase(Locale.ROOT)}" }
-                .take(80)
+                .take(100)
 
             val allSources = tourResults.mapNotNull { it.second }.distinctBy { it.uri }
             val diag = if (sortedMatches.isEmpty() && successHttp.get() == 0 && failedHttp.get() > 0) {
@@ -305,12 +320,15 @@ class EspnTennisDataSource {
     ): List<RawTennisMatchData> {
         val out = LinkedHashMap<String, DatedTennisMatch>()
         val obs = LinkedHashSet<String>()
+        val todayIso = formatDateToPortugalIso(Date())
         parseScoreboardJson(
             body = body,
             tour = TourConfig(tourSlug, tourCode, "$tourCode Tour"),
             rankings = rankings,
             allowedDatesWet = allowedDatesWet,
-            includesToday = true,
+            includesToday = todayIso in allowedDatesWet,
+            allowUpcomingFallback = false,
+            nowMillis = System.currentTimeMillis(),
             outMatches = out,
             observedUpcomingDates = obs
         )
@@ -323,6 +341,8 @@ class EspnTennisDataSource {
         rankings: Map<String, Int>,
         allowedDatesWet: Set<String>,
         includesToday: Boolean,
+        allowUpcomingFallback: Boolean,
+        nowMillis: Long,
         outMatches: MutableMap<String, DatedTennisMatch>,
         observedUpcomingDates: MutableSet<String>
     ) {
@@ -353,6 +373,8 @@ class EspnTennisDataSource {
                             rankings = rankings,
                             allowedDatesWet = allowedDatesWet,
                             includesToday = includesToday,
+                            allowUpcomingFallback = allowUpcomingFallback,
+                            nowMillis = nowMillis,
                             outMatches = outMatches,
                             observedUpcomingDates = observedUpcomingDates
                         )
@@ -376,6 +398,8 @@ class EspnTennisDataSource {
                         rankings = rankings,
                         allowedDatesWet = allowedDatesWet,
                         includesToday = includesToday,
+                        allowUpcomingFallback = allowUpcomingFallback,
+                        nowMillis = nowMillis,
                         outMatches = outMatches,
                         observedUpcomingDates = observedUpcomingDates
                     )
@@ -393,26 +417,39 @@ class EspnTennisDataSource {
         rankings: Map<String, Int>,
         allowedDatesWet: Set<String>,
         includesToday: Boolean,
+        allowUpcomingFallback: Boolean,
+        nowMillis: Long,
         outMatches: MutableMap<String, DatedTennisMatch>,
         observedUpcomingDates: MutableSet<String>
     ) {
-        val statusState = comp.optJSONObject("status")
-            ?.optJSONObject("type")
-            ?.optString("state", "")
-            .orEmpty()
-            .lowercase(Locale.ROOT)
-        if (statusState == "post") return
+        val statusType = comp.optJSONObject("status")?.optJSONObject("type")
+        val statusState = statusType?.optString("state", "").orEmpty().lowercase(Locale.ROOT)
+        val statusName = statusType?.optString("name", "").orEmpty().uppercase(Locale.ROOT)
+        val completed = statusType?.optBoolean("completed", false) == true
+        if (statusState == "post" || completed || statusName.contains("FINAL") || statusName.contains("CANCEL") || statusName.contains("WALKOVER")) return
 
         val utcStr = comp.optString("date", "")
         val parsedDate = parseUtcDate(utcStr) ?: return
         val wetIso = formatDateToPortugalIso(parsedDate)
         observedUpcomingDates.add(wetIso)
 
-        val keepBecauseLiveNow = includesToday && statusState == "in"
-        if (!keepBecauseLiveNow && wetIso !in allowedDatesWet) return
-
         val competitors = comp.optJSONArray("competitors") ?: return
         if (competitors.length() < 2) return
+
+        val hasLinescores = (0 until competitors.length()).any { idx ->
+            val ls = competitors.optJSONObject(idx)?.optJSONArray("linescores")
+            ls != null && ls.length() > 0
+        }
+        val liveByName = statusName.contains("IN_PROGRESS") || statusName.contains("LIVE") || statusName.contains("DELAY")
+        val elapsedMin = (nowMillis - parsedDate.time) / 60_000L
+        val elapsedLive = includesToday && statusState != "in" && !liveByName && elapsedMin in 3L..210L
+        val isLiveResolved = statusState == "in" || liveByName || hasLinescores || elapsedLive
+
+        // Drop stale zombie pre-matches from today that are 4h..24h past kickoff with zero live feed
+        if (!isLiveResolved && includesToday && elapsedMin in 241L..1440L) return
+
+        val keepBecauseLiveNow = includesToday && isLiveResolved
+        if (!keepBecauseLiveNow && !allowUpcomingFallback && wetIso !in allowedDatesWet) return
 
         // Strictly resolve Player 1 / Player 2 by ESPN `order` (1/2) or `homeAway` ("home"/"away")
         val compList = (0 until competitors.length()).mapNotNull { competitors.optJSONObject(it) }
@@ -533,11 +570,11 @@ class EspnTennisDataSource {
             }
         }
 
-        val isLiveMatch = statusState == "in"
-        val liveScoreText = if (isLiveMatch) {
-            buildLiveTennisScore(c1, c2, comp)
-        } else {
-            ""
+        val isLiveMatch = isLiveResolved
+        val liveScoreText = when {
+            statusState == "in" || liveByName || hasLinescores -> buildLiveTennisScore(c1, c2, comp)
+            elapsedLive -> "EM CURSO (~${elapsedMin}m • s/ placar ESPN)"
+            else -> ""
         }
         val favMlOdd = minOf(oddP1Ml, oddP2Ml)
         val initialSentiment = (
@@ -584,15 +621,23 @@ class EspnTennisDataSource {
             marketSentimentNote = ""
         )
 
-        outMatches.putIfAbsent(
-            compId,
-            DatedTennisMatch(
-                kickoffMillis = parsedDate.time,
-                isLive = isLiveMatch,
-                isSingles = isSingles,
-                match = rawMatch
-            )
+        val candidate = DatedTennisMatch(
+            kickoffMillis = parsedDate.time,
+            isLive = isLiveMatch,
+            isSingles = isSingles,
+            match = rawMatch
         )
+        val existing = outMatches[compId]
+        val shouldReplace = when {
+            existing == null -> true
+            candidate.isLive && !existing.isLive -> true
+            candidate.isLive && existing.isLive &&
+                candidate.match.liveScoreText.length >= existing.match.liveScoreText.length -> true
+            else -> false
+        }
+        if (shouldReplace) {
+            outMatches[compId] = candidate
+        }
     }
 
     private fun buildLiveTennisScore(c1: JSONObject, c2: JSONObject, comp: JSONObject): String {
@@ -747,6 +792,24 @@ class EspnTennisDataSource {
     private fun isoToCompactDate(isoDate: String): String? {
         val cleaned = isoDate.trim().replace("-", "")
         return if (cleaned.length == 8 && cleaned.all { it.isDigit() }) cleaned else null
+    }
+
+    internal fun expandCompactDaysAround(isoDates: List<String>): List<String> {
+        val tz = TimeZone.getTimeZone("Europe/Lisbon")
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+        val compactFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = tz }
+        val set = LinkedHashSet<String>()
+        for (iso in isoDates) {
+            val d = runCatching { isoFmt.parse(iso) }.getOrNull() ?: continue
+            for (delta in listOf(-1, 0, 1)) {
+                val cal = Calendar.getInstance(tz).apply {
+                    time = d
+                    add(Calendar.DAY_OF_MONTH, delta)
+                }
+                set.add(compactFmt.format(cal.time))
+            }
+        }
+        return set.toList()
     }
 
     private fun parseUtcDate(isoUtc: String): Date? {

@@ -160,7 +160,37 @@ class EspnLiveDataSource {
             LeagueConfig("conmebol.libertadores", "Copa Libertadores", 1.32, 1630.0),
             LeagueConfig("conmebol.sudamericana", "Copa Sudamericana", 1.26, 1560.0),
             LeagueConfig("caf.champions", "CAF Champions League", 1.24, 1510.0),
-            LeagueConfig("fifa.friendly", "Amigáveis Internacionais", 1.36, 1620.0)
+            LeagueConfig("fifa.friendly", "Amigáveis Internacionais", 1.36, 1620.0),
+            LeagueConfig("fifa.friendly.w", "Amigáveis Internacionais F.", 1.52, 1540.0),
+            LeagueConfig("fifa.worldq.uefa", "Qualificação Mundial (UEFA)", 1.42, 1650.0),
+            LeagueConfig("fifa.worldq.conmebol", "Qualificação Mundial (CONMEBOL)", 1.26, 1660.0),
+            LeagueConfig("fifa.worldq.concacaf", "Qualificação Mundial (CONCACAF)", 1.36, 1540.0),
+            LeagueConfig("fifa.worldq.afc", "Qualificação Mundial (Ásia)", 1.38, 1540.0),
+            LeagueConfig("fifa.worldq.caf", "Qualificação Mundial (África)", 1.22, 1530.0),
+            LeagueConfig("uefa.euroq", "Qualificação Euro", 1.40, 1640.0),
+            LeagueConfig("uefa.nations.w", "UEFA Nations League F.", 1.48, 1580.0),
+            LeagueConfig("afc.asian.cup", "Taça Asiática (AFC)", 1.36, 1550.0),
+            LeagueConfig("caf.nations", "CAN (Taça das Nações Africanas)", 1.20, 1560.0),
+            LeagueConfig("concacaf.champions", "CONCACAF Champions Cup", 1.44, 1560.0),
+            LeagueConfig("concacaf.gold", "CONCACAF Gold Cup", 1.36, 1560.0),
+            LeagueConfig("por.taca.liga", "Taça da Liga", 1.38, 1580.0),
+            LeagueConfig("eng.w.2", "Inglaterra Championship F.", 1.46, 1470.0),
+            LeagueConfig("fra.w.1", "França Première Ligue F.", 1.54, 1560.0),
+            LeagueConfig("ger.w.1", "Alemanha Frauen-Bundesliga", 1.56, 1570.0),
+            LeagueConfig("ita.w.1", "Itália Serie A F.", 1.50, 1520.0),
+            LeagueConfig("bra.copa_do_brasil", "Copa do Brasil", 1.26, 1600.0),
+            LeagueConfig("arg.copa_argentina", "Copa Argentina", 1.22, 1540.0),
+            LeagueConfig("jpn.2", "Japão J2 League", 1.30, 1470.0),
+            LeagueConfig("kor.2", "Coreia K League 2", 1.28, 1460.0),
+            LeagueConfig("sco.fa", "Taça da Escócia", 1.44, 1520.0),
+            LeagueConfig("bel.2", "Bélgica Challenger Pro", 1.44, 1480.0),
+            LeagueConfig("tur.2", "Turquia 1. Lig", 1.36, 1480.0),
+            LeagueConfig("sui.2", "Suíça Challenge League", 1.52, 1470.0),
+            LeagueConfig("aut.2", "Áustria 2. Liga", 1.48, 1470.0),
+            LeagueConfig("gre.2", "Grécia Super League 2", 1.20, 1430.0),
+            LeagueConfig("den.2", "Dinamarca 1st Division", 1.44, 1470.0),
+            LeagueConfig("nor.2", "Noruega OBOS-ligaen", 1.50, 1460.0),
+            LeagueConfig("swe.2", "Suécia Superettan", 1.40, 1460.0)
         )
         ).associateBy { it.slug }
 
@@ -307,14 +337,27 @@ class EspnLiveDataSource {
             }
 
             val httpTimeout = if (fastLivePulse) 3_800 else 4_800
-            val sweepCeilingMs = if (useFullCatalogSweep) 12_500L else 6_500L
+            val sweepCeilingMs = if (useFullCatalogSweep) 13_500L else 7_500L
 
-            // 1. Run global `soccer/all/scoreboard` AND parallel multi-league sweep concurrently!
+            // 1. Run global LIVE `soccer/all/scoreboard` (no `dates=` for freshest live state!),
+            //    date-specific `soccer/all/scoreboard?dates=...`, AND parallel multi-league sweep concurrently!
             withTimeoutOrNull(sweepCeilingMs) {
                 coroutineScope {
-                    val globalJob = async {
+                    val globalLiveJob = async {
+                        if (includesToday) {
+                            val liveAllUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?limit=500&_t=$cacheBuster"
+                            val body = httpGet(liveAllUrl, successHttp, failedHttp, timeoutMs = httpTimeout + 1_200)
+                            if (body != null) {
+                                synchronized(globalEventsById) {
+                                    collectGlobalSoccerEvents(body, globalEventsById, observedDates, leagueNamesBySlug)
+                                }
+                            }
+                        }
+                    }
+
+                    val globalDatedJob = async {
                         for (dayCompact in globalQueryDays) {
-                            val allUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=$dayCompact&limit=400&_t=$cacheBuster"
+                            val allUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=$dayCompact&limit=500&_t=$cacheBuster"
                             val body = httpGet(allUrl, successHttp, failedHttp, timeoutMs = httpTimeout + 1_200)
                             if (body != null) {
                                 synchronized(globalEventsById) {
@@ -335,6 +378,15 @@ class EspnLiveDataSource {
                                     }
                                 }
                                 val bucket = LinkedHashMap<String, JSONObject>()
+                                if (fastLivePulse && includesToday) {
+                                    val liveSlugUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?limit=100&_t=$cacheBuster"
+                                    val liveBody = semaphore.withPermit {
+                                        httpGet(liveSlugUrl, successHttp, failedHttp, timeoutMs = httpTimeout)
+                                    }
+                                    if (liveBody != null) {
+                                        collectScoreboardEvents(liveBody, bucket, HashSet())
+                                    }
+                                }
                                 for (dayCompact in leagueDays) {
                                     val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?dates=$dayCompact&limit=100&_t=$cacheBuster"
                                     val body = semaphore.withPermit {
@@ -351,49 +403,75 @@ class EspnLiveDataSource {
                         }
                     }
 
-                    globalJob.await()
+                    globalLiveJob.await()
+                    globalDatedJob.await()
                     leagueJobs.awaitAll()
                 }
             }
 
-            // 2. Merge explicit per-league events + any extra events from `soccer/all` not already captured
+            // 2. Merge explicit per-league events + `soccer/all` with LIVE-STATE PRIORITY
+            //    so a live ("in") or higher-clock payload ALWAYS overrides a stale ("pre") payload!
             fun isMatchingTodayEvent(ev: JSONObject): Boolean {
                 val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return false
-                val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state", "")
-                    .orEmpty().lowercase(Locale.ROOT)
-                if (state == "post") return false
-                if (includesToday && state == "in") return true
+                val status = resolveEventStatus(ev, comp)
+                if (status.isPost) return false
+                if (includesToday && status.isLive) return true
                 val utcStr = comp.optString("date", ev.optString("date", ""))
                 val wetIso = extractPortugalIsoDate(utcStr)
                 return wetIso != null && wetIso in allowedDatesWet
             }
 
-            val groupedBySlug = LinkedHashMap<String, MutableList<JSONObject>>()
+            val mergedEventById = LinkedHashMap<String, Pair<String, JSONObject>>()
             val discoveredActiveSlugs = HashSet<String>()
 
-            // Explicit catalog leagues first (preserves exact Betclic/PT league display names)
+            // Explicit catalog leagues first (preserves exact Betclic/PT league slugs)
             for ((slug, evMap) in explicitEventsBySlug) {
-                val matching = evMap.values.filter { isMatchingTodayEvent(it) }
-                if (matching.isNotEmpty()) {
-                    groupedBySlug.getOrPut(slug) { mutableListOf() }.addAll(matching)
-                    if (slug in extendedCatalogBySlug) {
-                        discoveredActiveSlugs.add(slug)
+                for ((eventId, ev) in evMap) {
+                    val existing = mergedEventById[eventId]
+                    if (existing == null || shouldReplaceEvent(existing.second, ev)) {
+                        mergedEventById[eventId] = slug to ev
                     }
                 }
             }
 
-            // Merge any remaining leagues/cups returned by `soccer/all/scoreboard`
+            // Merge global `soccer/all` events — upgrade existing event if global has fresher LIVE/POST state!
             for ((eventId, ev) in globalEventsById) {
-                if (eventId in seenExplicitEventIds) continue
+                val existing = mergedEventById[eventId]
+                if (existing == null) {
+                    val slug = resolveEventLeagueSlug(ev)
+                    mergedEventById[eventId] = slug to ev
+                } else if (shouldReplaceEvent(existing.second, ev)) {
+                    // Keep the clean catalog slug while upgrading the JSON event to the fresher live payload!
+                    mergedEventById[eventId] = existing.first to ev
+                }
+            }
+
+            val groupedBySlug = LinkedHashMap<String, MutableList<JSONObject>>()
+            for ((_, pair) in mergedEventById) {
+                val (slug, ev) = pair
                 if (!isMatchingTodayEvent(ev)) continue
-                val slug = resolveEventLeagueSlug(ev)
                 groupedBySlug.getOrPut(slug) { mutableListOf() }.add(ev)
-                if (slug in extendedCatalogBySlug) {
+                if (slug in extendedCatalogBySlug || isQueryableEspnSlug(slug)) {
                     discoveredActiveSlugs.add(slug)
                 }
             }
 
-            // Cache active league slugs for today so live pulses stay lightning fast (~1s)
+            // 2b. Targeted Per-Event Live Summary Probe:
+            //     If any match's scheduled kickoff is ALREADY 2..125 min in the past yet the scoreboard
+            //     still reports "pre" (common on ESPN international/women's/smaller leagues), probe
+            //     ESPN's per-event `/summary?event=...` endpoint concurrently to pull real live score/clock!
+            val nowMs = System.currentTimeMillis()
+            if (includesToday && groupedBySlug.isNotEmpty()) {
+                probeInWindowStalePreEvents(
+                    groupedBySlug = groupedBySlug,
+                    nowMillis = nowMs,
+                    cacheBuster = cacheBuster,
+                    successHttp = successHttp,
+                    failedHttp = failedHttp
+                )
+            }
+
+            // Cache ALL active league slugs for today so 12-15s live pulses stay fast AND complete
             if (includesToday && discoveredActiveSlugs.isNotEmpty()) {
                 val mergedActive = (activeTodayLeagueSlugs[todayWetIso].orEmpty() + discoveredActiveSlugs)
                 activeTodayLeagueSlugs[todayWetIso] = mergedActive
@@ -425,11 +503,12 @@ class EspnLiveDataSource {
                 }
 
                 for ((slug, eventsInLeague) in groupedBySlug) {
+                    val rawFallbackName = leagueNamesBySlug[slug]
+                        ?: resolveEventLeagueName(eventsInLeague.firstOrNull())
+                        ?: slug
                     val config = extendedCatalogBySlug[slug] ?: LeagueConfig(
                         slug = slug,
-                        displayName = leagueNamesBySlug[slug]
-                            ?: resolveEventLeagueName(eventsInLeague.firstOrNull())
-                            ?: slug.replace(".", " ").uppercase(Locale.ROOT),
+                        displayName = prettifyLeagueDisplayName(rawFallbackName, slug),
                         defaultAvgGoalsPerTeam = 1.35,
                         baseElo = 1560.0
                     )
@@ -440,7 +519,8 @@ class EspnLiveDataSource {
                             league = config,
                             standings = standings,
                             allowedDatesWet = allowedDatesWet,
-                            includesToday = includesToday
+                            includesToday = includesToday,
+                            nowMillis = nowMs
                         )
                     )
                 }
@@ -612,6 +692,199 @@ class EspnLiveDataSource {
         jobs.awaitAll().filterNotNull()
     }
 
+    private data class ResolvedEventStatus(
+        val stateRank: Int, // 3 = post, 2 = in/live, 1 = pre
+        val isLive: Boolean,
+        val isPost: Boolean,
+        val clockLabel: String,
+        val clockSeconds: Double
+    )
+
+    internal fun shouldReplaceEvent(existing: JSONObject, candidate: JSONObject): Boolean {
+        val compOld = existing.optJSONArray("competitions")?.optJSONObject(0)
+        val compNew = candidate.optJSONArray("competitions")?.optJSONObject(0)
+        val stOld = resolveEventStatus(existing, compOld)
+        val stNew = resolveEventStatus(candidate, compNew)
+        if (stNew.stateRank != stOld.stateRank) return stNew.stateRank > stOld.stateRank
+        if (stNew.isLive) {
+            if (stNew.clockSeconds > stOld.clockSeconds) return true
+            val scoreOld = extractTotalGoals(compOld)
+            val scoreNew = extractTotalGoals(compNew)
+            if (scoreNew > scoreOld) return true
+            if (stNew.clockLabel.isNotBlank() && stOld.clockLabel.isBlank()) return true
+        }
+        return false
+    }
+
+    private fun extractTotalGoals(comp: JSONObject?): Int {
+        val arr = comp?.optJSONArray("competitors") ?: return 0
+        var total = 0
+        for (i in 0 until arr.length()) {
+            total += arr.optJSONObject(i)?.optString("score", "0")?.toIntOrNull() ?: 0
+        }
+        return total
+    }
+
+    private fun resolveEventStatus(event: JSONObject, comp: JSONObject?): ResolvedEventStatus {
+        val statusObj = comp?.optJSONObject("status") ?: event.optJSONObject("status")
+        val typeObj = statusObj?.optJSONObject("type")
+        val rawState = typeObj?.optString("state", "").orEmpty().lowercase(Locale.ROOT)
+        val typeName = typeObj?.optString("name", "").orEmpty().uppercase(Locale.ROOT)
+        val completed = typeObj?.optBoolean("completed", false) == true
+        val clockSec = statusObj?.optDouble("clock", 0.0)?.takeIf { !it.isNaN() } ?: 0.0
+        val displayClock = statusObj?.optString("displayClock", "").orEmpty().trim()
+        val shortDetail = typeObj?.optString("shortDetail", "").orEmpty().trim()
+
+        val isPost = rawState == "post" || completed ||
+            typeName.contains("FULL_TIME") || typeName.contains("FINAL") ||
+            typeName.contains("POSTPONED") || typeName.contains("CANCELED") || typeName.contains("CANCELLED")
+
+        val period = statusObj?.optInt("period", 0) ?: 0
+        val liveByName = typeName.contains("IN_PROGRESS") || typeName.contains("FIRST_HALF") ||
+            typeName.contains("SECOND_HALF") || typeName.contains("HALFTIME") ||
+            typeName.contains("EXTRA_TIME") || typeName.contains("PENALT") ||
+            typeName.contains("OVERTIME") || typeName.contains("LIVE")
+
+        val liveClockText = when {
+            shortDetail.contains("'") || shortDetail.equals("HT", ignoreCase = true) || shortDetail.equals("Half", ignoreCase = true) -> shortDetail
+            displayClock.contains("'") || displayClock.equals("HT", ignoreCase = true) -> displayClock
+            clockSec > 0.0 -> "${(clockSec / 60.0).toInt().coerceAtLeast(1)}'"
+            period > 0 && !isPost -> "${period}P"
+            else -> ""
+        }
+
+        val isLive = !isPost && (rawState == "in" || liveByName || clockSec > 0.0 || period > 0 || liveClockText.isNotBlank())
+        val rank = when {
+            isPost -> 3
+            isLive -> 2
+            else -> 1
+        }
+        return ResolvedEventStatus(
+            stateRank = rank,
+            isLive = isLive,
+            isPost = isPost,
+            clockLabel = liveClockText.ifBlank { shortDetail },
+            clockSeconds = clockSec
+        )
+    }
+
+    private fun isQueryableEspnSlug(slug: String): Boolean {
+        return slug.contains(".") && !slug.startsWith("espn_") && slug != "soccer.world" && slug.length in 4..32
+    }
+
+    internal fun prettifyLeagueDisplayName(rawName: String, slug: String): String {
+        val lower = "${rawName.lowercase(Locale.ROOT)} ${slug.lowercase(Locale.ROOT)}"
+        return when {
+            lower.contains("womens-international-friendly") || slug == "fifa.friendly.w" ->
+                "Amigáveis Internacionais F."
+            lower.contains("international-friendly") || slug == "fifa.friendly" ->
+                "Amigáveis Internacionais"
+            lower.contains("womens") && lower.contains("friendly") ->
+                "Amigável Feminino"
+            rawName.contains("-") && rawName.none { it == ' ' } -> {
+                rawName
+                    .replace(Regex("^20\\d{2}-"), "")
+                    .split("-", "_")
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ") { part ->
+                        part.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
+                    }
+                    .ifBlank { rawName }
+            }
+            else -> rawName
+        }
+    }
+
+    internal fun estimateElapsedFootballMinuteLabel(elapsedMins: Long): String {
+        return when {
+            elapsedMins <= 45L -> "${elapsedMins.coerceAtLeast(1L)}'"
+            elapsedMins in 46L..60L -> "HT"
+            else -> "${(elapsedMins - 15L).coerceIn(46L, 90L)}'"
+        }
+    }
+
+    /**
+     * Probes ESPN's per-event `/summary?event={id}` endpoint for up to 10 in-window matches
+     * whose kickoff has already passed (2..125 min ago) yet scoreboard still reports "pre".
+     * Upgrades the event's competition JSON in place whenever ESPN's match center has live/post state.
+     */
+    private suspend fun probeInWindowStalePreEvents(
+        groupedBySlug: MutableMap<String, MutableList<JSONObject>>,
+        nowMillis: Long,
+        cacheBuster: Long,
+        successHttp: AtomicInteger,
+        failedHttp: AtomicInteger
+    ) {
+        data class ProbeTarget(val slug: String, val index: Int, val eventId: String, val event: JSONObject)
+        val targets = mutableListOf<ProbeTarget>()
+        for ((slug, list) in groupedBySlug) {
+            list.forEachIndexed { idx, ev ->
+                val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return@forEachIndexed
+                val st = resolveEventStatus(ev, comp)
+                if (st.isLive || st.isPost) return@forEachIndexed
+                val utcStr = comp.optString("date", ev.optString("date", ""))
+                val kickoffMs = parseUtcDate(utcStr)?.time ?: return@forEachIndexed
+                val elapsedMin = (nowMillis - kickoffMs) / 60_000L
+                val eventId = ev.optString("id", "").trim()
+                if (elapsedMin in 2L..125L && eventId.isNotBlank() && eventId.all { it.isDigit() }) {
+                    targets.add(ProbeTarget(slug, idx, eventId, ev))
+                }
+            }
+        }
+        if (targets.isEmpty()) return
+
+        val capped = targets.take(16)
+        val summaryUpdates = ConcurrentHashMap<String, JSONObject>()
+        withTimeoutOrNull(4_000L) {
+            coroutineScope {
+                val sem = Semaphore(8)
+                capped.map { t ->
+                    async {
+                        runCatching {
+                            val probeSlug = if (isQueryableEspnSlug(t.slug)) t.slug else "all"
+                            val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/$probeSlug/summary?event=${t.eventId}&_t=$cacheBuster"
+                            val body = sem.withPermit {
+                                httpGet(url, successHttp, failedHttp, timeoutMs = 2_400)
+                            } ?: return@runCatching
+                            val root = JSONObject(body)
+                            val headerComp = root.optJSONObject("header")
+                                ?.optJSONArray("competitions")
+                                ?.optJSONObject(0) ?: return@runCatching
+                            summaryUpdates[t.eventId] = headerComp
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+
+        if (summaryUpdates.isEmpty()) return
+        for (t in capped) {
+            val headerComp = summaryUpdates[t.eventId] ?: continue
+            val comp = t.event.optJSONArray("competitions")?.optJSONObject(0) ?: continue
+            val headerStatus = headerComp.optJSONObject("status")
+            if (headerStatus != null) {
+                comp.put("status", headerStatus)
+                t.event.put("status", headerStatus)
+            }
+            val headerCompetitors = headerComp.optJSONArray("competitors")
+            val compCompetitors = comp.optJSONArray("competitors")
+            if (headerCompetitors != null && compCompetitors != null) {
+                val scoreBySide = HashMap<String, String>()
+                for (i in 0 until headerCompetitors.length()) {
+                    val hc = headerCompetitors.optJSONObject(i) ?: continue
+                    val side = hc.optString("homeAway", "").lowercase(Locale.ROOT)
+                    val sc = hc.optString("score", "").trim()
+                    if (side.isNotBlank() && sc.isNotBlank()) scoreBySide[side] = sc
+                }
+                for (i in 0 until compCompetitors.length()) {
+                    val cc = compCompetitors.optJSONObject(i) ?: continue
+                    val side = cc.optString("homeAway", "").lowercase(Locale.ROOT)
+                    scoreBySide[side]?.let { cc.put("score", it) }
+                }
+            }
+        }
+    }
+
     private fun collectScoreboardEvents(
         body: String,
         targetById: MutableMap<String, JSONObject>,
@@ -622,15 +895,14 @@ class EspnLiveDataSource {
         for (i in 0 until events.length()) {
             val ev = events.optJSONObject(i) ?: continue
             val id = ev.optString("id", "").ifBlank { "ev_${targetById.size}_$i" }
-            targetById.putIfAbsent(id, ev)
+            val existing = targetById[id]
+            if (existing == null || shouldReplaceEvent(existing, ev)) {
+                targetById[id] = ev
+            }
 
             val comp = ev.optJSONArray("competitions")?.optJSONObject(0)
-            val statusState = comp?.optJSONObject("status")
-                ?.optJSONObject("type")
-                ?.optString("state", "")
-                .orEmpty()
-                .lowercase(Locale.ROOT)
-            if (statusState != "post") {
+            val status = resolveEventStatus(ev, comp)
+            if (!status.isPost) {
                 val utcStr = comp?.optString("date", ev.optString("date", "")) ?: ev.optString("date", "")
                 extractPortugalIsoDate(utcStr)?.let { observedUpcomingDates.add(it) }
             }
@@ -689,12 +961,39 @@ class EspnLiveDataSource {
         return map
     }
 
+    internal fun parseScoreboardJsonForTest(
+        body: String,
+        slug: String,
+        displayName: String,
+        allowedDatesWet: Set<String>,
+        includesToday: Boolean,
+        nowMillis: Long
+    ): List<RawMatchData> {
+        val bucket = LinkedHashMap<String, JSONObject>()
+        collectScoreboardEvents(body, bucket, HashSet())
+        val cfg = extendedCatalogBySlug[slug] ?: LeagueConfig(
+            slug = slug,
+            displayName = prettifyLeagueDisplayName(displayName, slug),
+            defaultAvgGoalsPerTeam = 1.35,
+            baseElo = 1560.0
+        )
+        return parseScoreboardEvents(
+            events = bucket.values.toList(),
+            league = cfg,
+            standings = emptyMap(),
+            allowedDatesWet = allowedDatesWet,
+            includesToday = includesToday,
+            nowMillis = nowMillis
+        ).map { it.match }
+    }
+
     private fun parseScoreboardEvents(
         events: List<JSONObject>,
         league: LeagueConfig,
         standings: Map<String, TeamSeasonStats>,
         allowedDatesWet: Set<String>,
-        includesToday: Boolean = false
+        includesToday: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis()
     ): List<DatedMatch> {
         val results = mutableListOf<DatedMatch>()
         val leagueAvgGf = standings.values
@@ -709,20 +1008,25 @@ class EspnLiveDataSource {
             val eventId = event.optString("id", "ev_$idx")
             val comp = event.optJSONArray("competitions")?.optJSONObject(0) ?: return@forEachIndexed
 
-            val statusState = comp.optJSONObject("status")
-                ?.optJSONObject("type")
-                ?.optString("state", "")
-                .orEmpty()
-                .lowercase(Locale.ROOT)
+            val status = resolveEventStatus(event, comp)
             // Skip already finished games; keep upcoming ("pre") and live ("in") fixtures
-            if (statusState == "post") return@forEachIndexed
+            if (status.isPost) return@forEachIndexed
 
             val utcStr = comp.optString("date", event.optString("date", ""))
             val parsedDate = parseUtcDate(utcStr) ?: return@forEachIndexed
             val wetIsoDate = formatDateToPortugalIso(parsedDate)
             // Keep any currently live game when viewing Today (handles post-midnight Americas kickoffs),
             // otherwise strictly keep fixtures matching the selected Portugal WET/WEST dates.
-            if (!(includesToday && statusState == "in") && wetIsoDate !in allowedDatesWet) return@forEachIndexed
+            if (!(includesToday && status.isLive) && wetIsoDate !in allowedDatesWet) return@forEachIndexed
+
+            // Clock-aware protection when ESPN lacks a live ticker for an obscure league/friendly:
+            // - If > 125 min past kickoff and still "pre" with no live feed, drop zombie finished game.
+            // - If 2..125 min past kickoff and still "pre", mark as in-progress without ESPN score feed!
+            val elapsedMinutes = (nowMillis - parsedDate.time) / 60_000L
+            if (!status.isLive && includesToday && elapsedMinutes > 125L) {
+                return@forEachIndexed
+            }
+            val isElapsedNoFeed = !status.isLive && includesToday && elapsedMinutes in 2L..125L
 
             val competitors = comp.optJSONArray("competitors") ?: return@forEachIndexed
             var homeObj: JSONObject? = null
@@ -789,14 +1093,19 @@ class EspnLiveDataSource {
             }
 
             val kickoffWet = formatDateToPortugalLabel(parsedDate)
-            val isLiveMatch = statusState == "in"
-            val liveScoreText = if (isLiveMatch) {
-                val hScore = homeObj.optString("score", "0").ifBlank { "0" }
-                val aScore = awayObj.optString("score", "0").ifBlank { "0" }
-                val clock = comp.optJSONObject("status")?.optJSONObject("type")?.optString("shortDetail", "").orEmpty().trim()
-                if (clock.isNotBlank()) "$hScore-$aScore ($clock)" else "$hScore-$aScore (Ao Vivo)"
-            } else {
-                ""
+            val isLiveMatch = status.isLive || isElapsedNoFeed
+            val liveScoreText = when {
+                status.isLive -> {
+                    val hScore = homeObj.optString("score", "0").ifBlank { "0" }
+                    val aScore = awayObj.optString("score", "0").ifBlank { "0" }
+                    val clock = status.clockLabel
+                    if (clock.isNotBlank()) "$hScore-$aScore ($clock)" else "$hScore-$aScore (Ao Vivo)"
+                }
+                isElapsedNoFeed -> {
+                    val est = estimateElapsedFootballMinuteLabel(elapsedMinutes)
+                    "EM CURSO (~$est • s/ placar ESPN)"
+                }
+                else -> ""
             }
             val formInfo = buildFormSummary(
                 homeName,
@@ -841,6 +1150,7 @@ class EspnLiveDataSource {
                         kickoffMillis = parsedDate.time,
                         isLive = isLiveMatch,
                         liveScoreText = liveScoreText,
+                        isKickoffElapsedNoFeed = isElapsedNoFeed,
                         marketSentimentScore = initialSentimentScore,
                         marketSentimentNote = ""
                     )

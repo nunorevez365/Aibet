@@ -133,21 +133,28 @@ class GeminiRepository(
         }
 
         val matchLines = baseMatches.joinToString("\n") { m ->
-            "- id=${m.id} | ${m.competicao} | ${m.equipaCasa} vs ${m.equipaFora} | ${m.dataHoraWet} | xG_emp=${m.xgCasaEstimado}/${m.xgForaEstimado} | Elo=${m.eloCasaEstimado.toInt()}/${m.eloForaEstimado.toInt()}"
+            "- id=${m.id} | ${m.competicao} | ${m.equipaCasa} vs ${m.equipaFora} | ${m.dataHoraWet} | " +
+                "xG_emp=${m.xgCasaEstimado}/${m.xgForaEstimado} | Elo=${m.eloCasaEstimado.toInt()}/${m.eloForaEstimado.toInt()} | " +
+                "Odds(1/X/2)=${m.odd1}/${m.oddX}/${m.odd2} | O2.5=${m.oddOver25} | BTTS=${m.oddBtts}"
         }
 
         val prompt = """
-            És um analista quantitativo de futebol e sentimento de mercado. Recebeste abaixo jogos 100% REAIS e confirmados pela ESPN com xG empírico derivado dos golos da época atual.
+            És um analista quantitativo profissional de futebol focado em Betclic.pt (acerto máximo, deteção de odds de valor +EV e sentimento de mercado).
+            Recebeste jogos 100% REAIS e confirmados pela ESPN com xG empírico e odds de mercado.
             Para cada jogo (mantendo exatamente o mesmo id):
-            1) Faz um ajuste fino conservador de xG (±0.25 máximo) se o perfil tático das equipas o justificar.
-            2) Avalia o SENTIMENTO DE MERCADO (`sentimento_mercado_score` de 0 a 100 e `sentimento_mercado_nota` máx. 100 caracteres em PT-PT): momento anímico, motivação competitiva, fator casa, baixas de peso e se o mercado/público confia no favorito ou num jogo de golos.
-            3) Escreve `notas_taticas_lesoes` (máx. 110 caracteres em PT-PT).
+            1) Calibra `xg_casa_ajustado` e `xg_fora_ajustado` (±0.28 máx.) refletindo ritmo real, lesões/suspensões conhecidas e equilíbrio tático (fundamental para acertar Resultados Certos e 1.ª/2.ª Parte).
+            2) Avalia rigorosamente o SENTIMENTO DE MERCADO (`sentimento_mercado_score` de 20 a 96):
+               - >=78 se existir forte consenso entre estatística, motivação e odds;
+               - 50..77 se tendência equilibrada/favorável;
+               - <=46 se houver risco de armadilha (favorito desgastado, rotação europeia, dérbi imprevisível ou odd esmagada sem valor).
+            3) Em `sentimento_mercado_nota` (máx. 110 caracteres PT-PT), resume o fator decisivo (ex.: "Casa forte na 1.ª parte, odd com valor +EV" ou "Cautela: jogo fechado de poucos golos").
+            4) Em `notas_taticas_lesoes` (máx. 115 caracteres PT-PT), indica perfil de golos/1P-2P e baixas relevantes.
             Jogos confirmados:
             $matchLines
         """.trimIndent()
 
         return try {
-            val response = withTimeoutOrNull(ENRICH_TIMEOUT_MS) {
+            val response = withTimeoutOrNull(12_000L) {
                 enrichmentModel.generateContent(prompt)
             }
             if (response == null) {

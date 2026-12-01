@@ -82,6 +82,8 @@ fun QuantMatrixTab(
     onSelectProSportMatch: (SportMode, Int) -> Unit = { _, _ -> },
     onToggleFullMatrix: () -> Unit,
     onUpdateMatchOdds: (String, Double, Double, Double, Double, Double, Double) -> Unit,
+    onUpdateFootballLiveScore: (String, Int, Int, Int, Boolean) -> Unit = { _, _, _, _, _ -> },
+    onClearFootballLiveScore: (String) -> Unit = {},
     onUpdateBasketballOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
     onUpdateTennisOdds: (String, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit,
     onUpdateProSportOdds: (SportMode, String, Double, Double, Double, Double, Double, Double, Double, Double) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
@@ -292,6 +294,21 @@ fun QuantMatrixTab(
             }
         }
 
+        val showManualLiveSync = selectedMatch.rawMatch.isLive ||
+            (selectedMatch.rawMatch.kickoffMillis > 0L &&
+                System.currentTimeMillis() >= selectedMatch.rawMatch.kickoffMillis - 120_000L)
+        if (showManualLiveSync) {
+            item(key = "match_manual_live_sync_${selectedMatch.rawMatch.id}") {
+                ManualBetclicLiveScoreCard(
+                    match = selectedMatch,
+                    onApplyScore = { h, a, min, isHt ->
+                        onUpdateFootballLiveScore(selectedMatch.rawMatch.id, h, a, min, isHt)
+                    },
+                    onResetAuto = { onClearFootballLiveScore(selectedMatch.rawMatch.id) }
+                )
+            }
+        }
+
         item(key = "match_watch_pill_${selectedMatch.rawMatch.id}") {
             val isWatched = ProTipsterEngine.watchKey(SportMode.FOOTBALL, selectedMatch.rawMatch.id) in uiState.watchedMatchKeys
             WatchMatchActionPill(
@@ -365,8 +382,272 @@ fun QuantMatrixTab(
         item(key = "market_valuation_${selectedMatch.rawMatch.id}") {
             MarketValuationTableCard(
                 markets = selectedMatch.markets,
+                valueOddsMarkets = selectedMatch.valueOddsMarkets,
                 onEditOddsClick = { showOddsDialog = true }
             )
+        }
+    }
+}
+
+@Composable
+private fun ManualBetclicLiveScoreCard(
+    match: MatchQuantAnalysis,
+    onApplyScore: (Int, Int, Int, Boolean) -> Unit,
+    onResetAuto: () -> Unit
+) {
+    val raw = match.rawMatch
+    val parsedScore = remember(raw.id, raw.liveScoreText, raw.isKickoffElapsedNoFeed) {
+        if (raw.isKickoffElapsedNoFeed) {
+            0 to 0
+        } else {
+            val m = Regex("(\\d+)\\s*-\\s*(\\d+)").find(raw.liveScoreText)
+            val h = m?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 15) ?: 0
+            val a = m?.groupValues?.getOrNull(2)?.toIntOrNull()?.coerceIn(0, 15) ?: 0
+            h to a
+        }
+    }
+    val parsedMinAndHt = remember(raw.id, raw.liveScoreText, raw.kickoffMillis) {
+        val upper = raw.liveScoreText.uppercase()
+        val isHt = upper.contains("HT") || upper.contains("INT")
+        val minMatch = Regex("(\\d{1,3})\\s*['+]").find(raw.liveScoreText)
+        val parsedMin = minMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val fallbackMin = if (raw.kickoffMillis > 0L) {
+            val elapsed = ((System.currentTimeMillis() - raw.kickoffMillis) / 60_000L).toInt()
+            when {
+                elapsed <= 45 -> elapsed.coerceIn(1, 45)
+                elapsed in 46..60 -> 45
+                else -> (elapsed - 15).coerceIn(46, 90)
+            }
+        } else {
+            35
+        }
+        (parsedMin ?: fallbackMin) to isHt
+    }
+
+    var homeGoals by remember(raw.id, raw.liveScoreText) { mutableStateOf(parsedScore.first) }
+    var awayGoals by remember(raw.id, raw.liveScoreText) { mutableStateOf(parsedScore.second) }
+    var minute by remember(raw.id, raw.liveScoreText) { mutableStateOf(parsedMinAndHt.first) }
+    var isHalfTime by remember(raw.id, raw.liveScoreText) { mutableStateOf(parsedMinAndHt.second) }
+
+    val highlightAmber = raw.isKickoffElapsedNoFeed
+    val borderColor = if (highlightAmber) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    val badgeColor = if (highlightAmber) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("manual_betclic_live_score_card"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(if (highlightAmber) 1.5.dp else 1.dp, borderColor),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Speed,
+                        contentDescription = null,
+                        tint = badgeColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (highlightAmber) {
+                            "Sem placar ESPN • Sincronizar Betclic"
+                        } else {
+                            "Ajustar Placar Live Betclic"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(
+                    onClick = onResetAuto,
+                    modifier = Modifier.testTag("manual_live_reset_auto")
+                ) {
+                    Text(
+                        text = "Auto ESPN",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            Text(
+                text = if (highlightAmber) {
+                    "Este jogo já começou mas a ESPN não tem ticker em direto. Introduz o resultado e minuto da Betclic para recalcular tudo ao segundo."
+                } else {
+                    "Se a Betclic estiver à frente da ESPN (ex.: golo acabado de marcar), ajusta aqui o placar e minuto para recalcular linhas e handicaps."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ScoreStepperPill(
+                    label = raw.equipaCasa.take(11),
+                    valueText = "$homeGoals",
+                    onDecrement = { if (homeGoals > 0) homeGoals -= 1 },
+                    onIncrement = { if (homeGoals < 15) homeGoals += 1 },
+                    tagPrefix = "live_home_goals",
+                    modifier = Modifier.weight(1f)
+                )
+                ScoreStepperPill(
+                    label = raw.equipaFora.take(11),
+                    valueText = "$awayGoals",
+                    onDecrement = { if (awayGoals > 0) awayGoals -= 1 },
+                    onIncrement = { if (awayGoals < 15) awayGoals += 1 },
+                    tagPrefix = "live_away_goals",
+                    modifier = Modifier.weight(1f)
+                )
+                ScoreStepperPill(
+                    label = "Minuto",
+                    valueText = if (isHalfTime) "HT" else "${minute}'",
+                    onDecrement = {
+                        isHalfTime = false
+                        minute = (minute - 5).coerceAtLeast(1)
+                    },
+                    onIncrement = {
+                        isHalfTime = false
+                        minute = (minute + 5).coerceAtMost(95)
+                    },
+                    tagPrefix = "live_minute",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val quickPresets = listOf(
+                    Triple("15'", 15, false),
+                    Triple("30'", 30, false),
+                    Triple("HT", 45, true),
+                    Triple("60'", 60, false),
+                    Triple("75'", 75, false)
+                )
+                itemsIndexed(quickPresets) { _, (lbl, mVal, htFlag) ->
+                    val active = if (htFlag) isHalfTime else (!isHalfTime && minute == mVal)
+                    FilterChip(
+                        selected = active,
+                        onClick = {
+                            minute = mVal
+                            isHalfTime = htFlag
+                        },
+                        label = {
+                            Text(
+                                text = lbl,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    )
+                }
+            }
+
+            Button(
+                onClick = { onApplyScore(homeGoals, awayGoals, minute, isHalfTime) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("apply_manual_betclic_score_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                val preview = if (isHalfTime) "$homeGoals-$awayGoals (HT)" else "$homeGoals-$awayGoals (${minute}')"
+                Text(
+                    text = "Aplicar $preview e Recalcular Live",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreStepperPill(
+    label: String,
+    valueText: String,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    tagPrefix: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = onDecrement,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .testTag("${tagPrefix}_dec")
+                ) {
+                    Text(text = "−", fontWeight = FontWeight.ExtraBold)
+                }
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                TextButton(
+                    onClick = onIncrement,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .testTag("${tagPrefix}_inc")
+                ) {
+                    Text(text = "+", fontWeight = FontWeight.ExtraBold)
+                }
+            }
         }
     }
 }
@@ -631,19 +912,59 @@ private fun DixonColesHeatmapCard(
                 }
             }
 
-            // Top 5 Most Probable Exact Scorelines (Resultados Corretos Betclic)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Resultados Corretos Mais Prováveis (Odd Justa Betclic)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            // Top 6 Most Probable Exact Scorelines (Resultados Corretos Betclic + Cobertura Top-3)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Resultados Certos • Top ${match.topScorelines.size} (Odd Justa)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (match.exactScoreTop3CoverageProb > 0.0) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "Top-3: ${QuantFormatters.percent(match.exactScoreTop3CoverageProb)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(match.topScorelines) { _, score ->
+                    itemsIndexed(match.topScorelines) { rank, score ->
+                        val isTopPick = rank == 0
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                            color = if (isTopPick) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = BorderStroke(
+                                width = if (isTopPick) 1.5.dp else 1.dp,
+                                color = if (isTopPick) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            )
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -651,17 +972,17 @@ private fun DixonColesHeatmapCard(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = "${score.homeGoals} - ${score.awayGoals}",
+                                    text = if (isTopPick) "#1 • ${score.homeGoals} - ${score.awayGoals}" else "${score.homeGoals} - ${score.awayGoals}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = if (isTopPick) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "${QuantFormatters.percent(score.probability)} • @${QuantFormatters.odd(score.fairBetclicOdd)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = MonoFontFamily,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -752,6 +1073,7 @@ private fun DixonColesHeatmapCard(
 @Composable
 private fun MarketValuationTableCard(
     markets: List<MarketEvaluation>,
+    valueOddsMarkets: List<MarketEvaluation> = emptyList(),
     onEditOddsClick: () -> Unit
 ) {
     Card(
@@ -779,11 +1101,65 @@ private fun MarketValuationTableCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Edge, +EV & 1/4 Kelly",
+                        text = "Odds de Valor (+EV) & 1/4 Kelly",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+
+                if (valueOddsMarkets.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Odds de Valor Detetadas (${valueOddsMarkets.size}):",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                itemsIndexed(valueOddsMarkets) { _, ev ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                        ) {
+                                            Text(
+                                                text = "${ev.effectiveCode} • @${QuantFormatters.odd(ev.odd)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontFamily = MonoFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            Text(
+                                                text = "${ev.valueOddBadge ?: "+EV"} • Edge ${QuantFormatters.signedPercentFraction(ev.edge)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = MonoFontFamily,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 OutlinedButton(
                     onClick = onEditOddsClick,
                     modifier = Modifier

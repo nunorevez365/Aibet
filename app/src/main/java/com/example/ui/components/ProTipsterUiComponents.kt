@@ -597,7 +597,7 @@ fun FootballHalfTimeAnalysisCard(
                 }
             }
 
-            // Side-by-side 1.ª Parte vs 2.ª Parte Betclic Markets
+            // Side-by-side 1.ª Parte vs 2.ª Parte Betclic Markets (Golos + Quem Ganha ou Empata 1X2 / 1X / X2)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -610,8 +610,18 @@ fun FootballHalfTimeAnalysisCard(
                     over15Odd = halfProfile.fairOdd1HOver15,
                     bttsProb = halfProfile.prob1HBtts,
                     p1 = halfProfile.prob1HHome,
+                    odd1 = halfProfile.fairOdd1HHome,
                     pX = halfProfile.prob1HDraw,
+                    oddX = halfProfile.fairOdd1HDraw,
                     p2 = halfProfile.prob1HAway,
+                    odd2 = halfProfile.fairOdd1HAway,
+                    p1X = halfProfile.prob1H1X,
+                    odd1X = halfProfile.fairOdd1H1X,
+                    pX2 = halfProfile.prob1HX2,
+                    oddX2 = halfProfile.fairOdd1HX2,
+                    bestPickLabel = halfProfile.best1HResultLabel,
+                    bestPickProb = halfProfile.best1HResultProb,
+                    bestPickOdd = halfProfile.best1HResultFairOdd,
                     accent = accent1H,
                     modifier = Modifier.weight(1f)
                 )
@@ -623,8 +633,18 @@ fun FootballHalfTimeAnalysisCard(
                     over15Odd = halfProfile.fairOdd2HOver15,
                     bttsProb = halfProfile.prob2HBtts,
                     p1 = halfProfile.prob2HHome,
+                    odd1 = halfProfile.fairOdd2HHome,
                     pX = halfProfile.prob2HDraw,
+                    oddX = halfProfile.fairOdd2HDraw,
                     p2 = halfProfile.prob2HAway,
+                    odd2 = halfProfile.fairOdd2HAway,
+                    p1X = halfProfile.prob2H1X,
+                    odd1X = halfProfile.fairOdd2H1X,
+                    pX2 = halfProfile.prob2HX2,
+                    oddX2 = halfProfile.fairOdd2HX2,
+                    bestPickLabel = halfProfile.best2HResultLabel,
+                    bestPickProb = halfProfile.best2HResultProb,
+                    bestPickOdd = halfProfile.best2HResultFairOdd,
                     accent = accent2H,
                     modifier = Modifier.weight(1f)
                 )
@@ -651,7 +671,7 @@ fun FootballHalfTimeAnalysisCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Parte com Mais Golos + Top 3 HT/FT
+            // Parte com Mais Golos + Top 4 HT/FT
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Parte com Mais Golos (Betclic)",
@@ -685,33 +705,47 @@ fun FootballHalfTimeAnalysisCard(
             }
 
             if (halfProfile.topHtFtCombos.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Intervalo/Final:",
+                        text = "Intervalo / Final (HT/FT • Top 4):",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    halfProfile.topHtFtCombos.forEach { (combo, prob) ->
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
-                        ) {
-                            Text(
-                                text = "$combo (${String.format(Locale.US, "%.0f%%", prob * 100)})",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = MonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        halfProfile.topHtFtCombos.take(4).forEach { (combo, prob) ->
+                            val fairHtFt = (1.0 / prob.coerceAtLeast(0.03) * 0.94).coerceAtLeast(1.05)
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = combo,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = "${String.format(Locale.US, "%.0f%%", prob * 100)} @${QuantFormatters.odd(fairHtFt)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = MonoFontFamily,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -729,20 +763,30 @@ private fun HalfMarketsColumnCard(
     over15Odd: Double,
     bttsProb: Double,
     p1: Double,
+    odd1: Double,
     pX: Double,
+    oddX: Double,
     p2: Double,
+    odd2: Double,
+    p1X: Double,
+    odd1X: Double,
+    pX2: Double,
+    oddX2: Double,
+    bestPickLabel: String,
+    bestPickProb: Double,
+    bestPickOdd: Double,
     accent: Color,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
                 text = title,
@@ -750,18 +794,52 @@ private fun HalfMarketsColumnCard(
                 fontWeight = FontWeight.Bold,
                 color = accent
             )
+            if (bestPickLabel.isNotBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(6.dp),
+                    color = accent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = bestPickLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accent,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${QuantFormatters.percent(bestPickProb)} • ≥@${QuantFormatters.odd(bestPickOdd)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
             HalfStatRow("Mais 0.5", "${QuantFormatters.percent(over05Prob)} @${QuantFormatters.odd(over05Odd)}", accent)
             HalfStatRow("Mais 1.5", "${QuantFormatters.percent(over15Prob)} @${QuantFormatters.odd(over15Odd)}", MaterialTheme.colorScheme.onSurface)
             HalfStatRow("Ambas", QuantFormatters.percent(bttsProb), MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text(
-                text = "1:${(p1 * 100).toInt()}% • X:${(pX * 100).toInt()}% • 2:${(p2 * 100).toInt()}%",
+                text = "Quem Ganha / Empata:",
                 style = MaterialTheme.typography.labelSmall,
-                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 1
             )
+            HalfStatRow("Casa (1)", "${(p1 * 100).toInt()}% @${QuantFormatters.odd(odd1)}", MaterialTheme.colorScheme.onSurface)
+            HalfStatRow("Empate (X)", "${(pX * 100).toInt()}% @${QuantFormatters.odd(oddX)}", MaterialTheme.colorScheme.onSurface)
+            HalfStatRow("Fora (2)", "${(p2 * 100).toInt()}% @${QuantFormatters.odd(odd2)}", MaterialTheme.colorScheme.onSurface)
+            HalfStatRow("1X / X2", "${(p1X * 100).toInt()}%(@${QuantFormatters.odd(odd1X)}) / ${(pX2 * 100).toInt()}%(@${QuantFormatters.odd(oddX2)})", accent)
         }
     }
 }

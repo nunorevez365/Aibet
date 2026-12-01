@@ -520,6 +520,13 @@ fun BoletinsTab(
                     )
                 }
 
+                item(key = "adaptive_value_radar") {
+                    AdaptiveAiAndValueOddsCard(
+                        bundle = bundle,
+                        onOpenMatchById = { id -> onOpenMatrixById(SportMode.FOOTBALL, id) }
+                    )
+                }
+
                 item(key = "slips_header") {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -532,7 +539,7 @@ fun BoletinsTab(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "Poisson 12×12 + Dixon-Coles (ρ=-0.13) + Elo",
+                                text = "Poisson 12×12 + Dixon-Coles Dinâmico + Sentimento IA",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -2157,6 +2164,132 @@ private fun GroundingSourcesCard(
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveAiAndValueOddsCard(
+    bundle: AnalysisBundle,
+    onOpenMatchById: (String) -> Unit
+) {
+    val profile = bundle.adaptiveProfile
+    val topValuePicks = bundle.matches
+        .flatMap { m -> m.valueOddsMarkets.map { eval -> m to eval } }
+        .sortedByDescending { it.second.edge }
+        .take(6)
+
+    val accent = when (profile.modeBadge) {
+        "AUTO-DEFESA" -> MaterialTheme.colorScheme.tertiary
+        "VALOR +EV" -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.secondary
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("boletins_adaptive_value_card"),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoGraph,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = profile.modeLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = accent.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = "${profile.modeBadge} • ≥@${QuantFormatters.odd(profile.minOddMargin)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = profile.autoAdaptationSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (topValuePicks.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    text = "Radar Odds de Valor (+EV) • Toca para abrir Matriz:",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(topValuePicks, key = { "${it.first.rawMatch.id}_${it.second.market.name}" }) { (match, eval) ->
+                        Surface(
+                            onClick = { onOpenMatchById(match.rawMatch.id) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("boletins_value_pill_${match.rawMatch.id}"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "${match.rawMatch.equipaCasa.take(10)} vs ${match.rawMatch.equipaFora.take(10)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${eval.effectiveCode} @${QuantFormatters.odd(eval.odd)} • ${QuantFormatters.signedPercentFraction(eval.edge)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }

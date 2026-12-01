@@ -231,7 +231,28 @@ data class HalfTimeProfile(
     val probEqualGoalsHalves: Double,
     val probMoreGoals2H: Double,
     val tacticalHalfLabel: String,
-    val topHtFtCombos: List<Pair<String, Double>>
+    val topHtFtCombos: List<Pair<String, Double>>,
+    // 1P & 2P Win/Draw/Double-Chance Betclic markets (v2.2.0)
+    val prob1H1X: Double = (prob1HHome + prob1HDraw).coerceIn(0.05, 0.97),
+    val prob1HX2: Double = (prob1HDraw + prob1HAway).coerceIn(0.05, 0.97),
+    val fairOdd1HHome: Double = 2.50,
+    val fairOdd1HDraw: Double = 2.10,
+    val fairOdd1HAway: Double = 3.60,
+    val fairOdd1H1X: Double = 1.25,
+    val fairOdd1HX2: Double = 1.45,
+    val prob2H1X: Double = (prob2HHome + prob2HDraw).coerceIn(0.05, 0.97),
+    val prob2HX2: Double = (prob2HDraw + prob2HAway).coerceIn(0.05, 0.97),
+    val fairOdd2HHome: Double = 2.30,
+    val fairOdd2HDraw: Double = 2.40,
+    val fairOdd2HAway: Double = 3.40,
+    val fairOdd2H1X: Double = 1.25,
+    val fairOdd2HX2: Double = 1.45,
+    val best1HResultLabel: String = "",
+    val best1HResultProb: Double = 0.0,
+    val best1HResultFairOdd: Double = 1.50,
+    val best2HResultLabel: String = "",
+    val best2HResultProb: Double = 0.0,
+    val best2HResultFairOdd: Double = 1.50
 )
 
 data class LiveFootballTelemetry(
@@ -333,6 +354,40 @@ object ProTipsterEngine {
         val p2HHome = poissonVec(l2H, HALF_MATRIX_MAX)
         val p2HAway = poissonVec(l2A, HALF_MATRIX_MAX)
 
+        // Apply light Dixon-Coles low-score correlation (-0.11) per half so 0-0 / 1-0 / 1-1 half-time
+        // draw probabilities are realistically calibrated against Betclic 1P / 2P markets.
+        fun halfTau(h: Int, a: Int, lh: Double, la: Double): Double {
+            val rho = -0.11
+            return when {
+                h == 0 && a == 0 -> (1.0 - lh * la * rho).coerceAtLeast(0.05)
+                h == 0 && a == 1 -> (1.0 + lh * rho).coerceAtLeast(0.05)
+                h == 1 && a == 0 -> (1.0 + la * rho).coerceAtLeast(0.05)
+                h == 1 && a == 1 -> (1.0 - rho).coerceAtLeast(0.05)
+                else -> 1.0
+            }
+        }
+
+        val mat1 = Array(HALF_MATRIX_MAX + 1) { DoubleArray(HALF_MATRIX_MAX + 1) }
+        val mat2 = Array(HALF_MATRIX_MAX + 1) { DoubleArray(HALF_MATRIX_MAX + 1) }
+        var sum1 = 0.0
+        var sum2 = 0.0
+        for (h in 0..HALF_MATRIX_MAX) {
+            for (a in 0..HALF_MATRIX_MAX) {
+                val p1 = p1HHome[h] * p1HAway[a] * halfTau(h, a, l1H, l1A)
+                val p2 = p2HHome[h] * p2HAway[a] * halfTau(h, a, l2H, l2A)
+                mat1[h][a] = p1
+                mat2[h][a] = p2
+                sum1 += p1
+                sum2 += p2
+            }
+        }
+        for (h in 0..HALF_MATRIX_MAX) {
+            for (a in 0..HALF_MATRIX_MAX) {
+                if (sum1 > 0.0) mat1[h][a] /= sum1
+                if (sum2 > 0.0) mat2[h][a] /= sum2
+            }
+        }
+
         var p1O05 = 0.0
         var p1O15 = 0.0
         var p1Btts = 0.0
@@ -345,7 +400,7 @@ object ProTipsterEngine {
 
         for (h in 0..HALF_MATRIX_MAX) {
             for (a in 0..HALF_MATRIX_MAX) {
-                val p = p1HHome[h] * p1HAway[a]
+                val p = mat1[h][a]
                 val tot = h + a
                 p1TotalDist[tot] += p
                 if (tot >= 1) p1O05 += p
@@ -371,7 +426,7 @@ object ProTipsterEngine {
 
         for (h in 0..HALF_MATRIX_MAX) {
             for (a in 0..HALF_MATRIX_MAX) {
-                val p = p2HHome[h] * p2HAway[a]
+                val p = mat2[h][a]
                 val tot = h + a
                 p2TotalDist[tot] += p
                 if (tot >= 1) p2O05 += p
@@ -399,11 +454,11 @@ object ProTipsterEngine {
             }
         }
 
-        // Exact HT/FT (Intervalo / Final) convolution from 1H & 2H score distributions
+        // Exact HT/FT (Intervalo / Final) convolution from calibrated 1H & 2H score distributions
         val htFt = HashMap<String, Double>()
         for (h1 in 0..4) {
             for (a1 in 0..4) {
-                val p1 = p1HHome[h1] * p1HAway[a1]
+                val p1 = mat1[h1][a1]
                 if (p1 < 1e-5) continue
                 val htCode = when {
                     h1 > a1 -> "1"
@@ -412,7 +467,7 @@ object ProTipsterEngine {
                 }
                 for (h2 in 0..4) {
                     for (a2 in 0..4) {
-                        val p2 = p2HHome[h2] * p2HAway[a2]
+                        val p2 = mat2[h2][a2]
                         if (p2 < 1e-5) continue
                         val fh = h1 + h2
                         val fa = a1 + a2
@@ -429,8 +484,38 @@ object ProTipsterEngine {
         }
         val topHtFt = htFt.entries
             .sortedByDescending { it.value }
-            .take(3)
+            .take(4)
             .map { it.key to it.value }
+
+        val p1HomeSafe = p1Home.coerceIn(0.03, 0.90)
+        val p1DrawSafe = p1Draw.coerceIn(0.08, 0.70)
+        val p1AwaySafe = p1Away.coerceIn(0.03, 0.90)
+        val p11X = (p1HomeSafe + p1DrawSafe).coerceIn(0.10, 0.97)
+        val p1X2 = (p1DrawSafe + p1AwaySafe).coerceIn(0.10, 0.97)
+
+        val p2HomeSafe = p2Home.coerceIn(0.03, 0.90)
+        val p2DrawSafe = p2Draw.coerceIn(0.08, 0.68)
+        val p2AwaySafe = p2Away.coerceIn(0.03, 0.90)
+        val p21X = (p2HomeSafe + p2DrawSafe).coerceIn(0.10, 0.97)
+        val p2X2 = (p2DrawSafe + p2AwaySafe).coerceIn(0.10, 0.97)
+
+        val homeShort = analysis.rawMatch.equipaCasa.take(14)
+        val awayShort = analysis.rawMatch.equipaFora.take(14)
+
+        val (best1HLabel, best1HProb) = when {
+            p1HomeSafe >= 0.48 -> "1P Vitória $homeShort (1)" to p1HomeSafe
+            p1AwaySafe >= 0.48 -> "1P Vitória $awayShort (2)" to p1AwaySafe
+            p11X >= p1X2 && p11X >= 0.74 -> "1P $homeShort ou Empate (1X)" to p11X
+            p1X2 >= 0.74 -> "1P Empate ou $awayShort (X2)" to p1X2
+            else -> "1P Empate (X)" to p1DrawSafe
+        }
+        val (best2HLabel, best2HProb) = when {
+            p2HomeSafe >= 0.50 -> "2P Vitória $homeShort (1)" to p2HomeSafe
+            p2AwaySafe >= 0.50 -> "2P Vitória $awayShort (2)" to p2AwaySafe
+            p21X >= p2X2 && p21X >= 0.72 -> "2P $homeShort ou Empate (1X)" to p21X
+            p2X2 >= 0.72 -> "2P Empate ou $awayShort (X2)" to p2X2
+            else -> "2P Empate (X)" to p2DrawSafe
+        }
 
         val tacticalLabel = when {
             p1O05 >= 0.74 && base1HShare >= 0.45 -> "Arranque Forte (1.ª Parte Quente)"
@@ -451,9 +536,9 @@ object ProTipsterEngine {
             fairOdd1HOver15 = fairBetclicOdd(p1O15),
             prob1HBtts = p1Btts.coerceIn(0.02, 0.85),
             fairOdd1HBtts = fairBetclicOdd(p1Btts),
-            prob1HHome = p1Home.coerceIn(0.03, 0.90),
-            prob1HDraw = p1Draw.coerceIn(0.08, 0.70),
-            prob1HAway = p1Away.coerceIn(0.03, 0.90),
+            prob1HHome = p1HomeSafe,
+            prob1HDraw = p1DrawSafe,
+            prob1HAway = p1AwaySafe,
             prob1HHomeScores = p1HomeScores.coerceIn(0.05, 0.92),
             prob1HAwayScores = p1AwayScores.coerceIn(0.05, 0.92),
             prob2HOver05 = p2O05.coerceIn(0.05, 0.97),
@@ -462,14 +547,34 @@ object ProTipsterEngine {
             fairOdd2HOver15 = fairBetclicOdd(p2O15),
             prob2HBtts = p2Btts.coerceIn(0.02, 0.88),
             fairOdd2HBtts = fairBetclicOdd(p2Btts),
-            prob2HHome = p2Home.coerceIn(0.03, 0.90),
-            prob2HDraw = p2Draw.coerceIn(0.08, 0.68),
-            prob2HAway = p2Away.coerceIn(0.03, 0.90),
+            prob2HHome = p2HomeSafe,
+            prob2HDraw = p2DrawSafe,
+            prob2HAway = p2AwaySafe,
             probMoreGoals1H = probMore1H.coerceIn(0.05, 0.80),
             probEqualGoalsHalves = probEqual.coerceIn(0.05, 0.65),
             probMoreGoals2H = probMore2H.coerceIn(0.08, 0.85),
             tacticalHalfLabel = tacticalLabel,
-            topHtFtCombos = topHtFt
+            topHtFtCombos = topHtFt,
+            prob1H1X = p11X,
+            prob1HX2 = p1X2,
+            fairOdd1HHome = fairBetclicOdd(p1HomeSafe),
+            fairOdd1HDraw = fairBetclicOdd(p1DrawSafe),
+            fairOdd1HAway = fairBetclicOdd(p1AwaySafe),
+            fairOdd1H1X = fairBetclicOdd(p11X),
+            fairOdd1HX2 = fairBetclicOdd(p1X2),
+            prob2H1X = p21X,
+            prob2HX2 = p2X2,
+            fairOdd2HHome = fairBetclicOdd(p2HomeSafe),
+            fairOdd2HDraw = fairBetclicOdd(p2DrawSafe),
+            fairOdd2HAway = fairBetclicOdd(p2AwaySafe),
+            fairOdd2H1X = fairBetclicOdd(p21X),
+            fairOdd2HX2 = fairBetclicOdd(p2X2),
+            best1HResultLabel = best1HLabel,
+            best1HResultProb = best1HProb,
+            best1HResultFairOdd = fairBetclicOdd(best1HProb),
+            best2HResultLabel = best2HLabel,
+            best2HResultProb = best2HProb,
+            best2HResultFairOdd = fairBetclicOdd(best2HProb)
         )
     }
 
@@ -563,6 +668,8 @@ object ProTipsterEngine {
         val f2 = (lp2 / norm).coerceIn(0.01, 0.98)
 
         val headline = when {
+            raw.isKickoffElapsedNoFeed ->
+                "EM CURSO (${periodLabel}) • Sem placar na ESPN — sincroniza o resultado real da Betclic acima para recalcular ao vivo!"
             is1H && probNextGoal1H != null ->
                 "LIVE $hNow-$aNow ($minute') • +1 Golo ainda na 1.ª Parte: ${pct(probNextGoal1H)} • Na 2.ª Parte: ${pct(probNextGoal2H)}"
             isHt ->

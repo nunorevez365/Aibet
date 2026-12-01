@@ -21,12 +21,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BetSlipEntity
+import com.example.quant.AdaptiveLearningProfile
 import com.example.quant.BetStatus
 import com.example.quant.RoiSummary
 import com.example.ui.HistoryFilter
@@ -63,7 +69,11 @@ import com.example.ui.theme.MonoFontFamily
 fun HistoryRoiTab(
     slips: List<BetSlipEntity>,
     roiSummary: RoiSummary,
+    adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT,
+    isAutoSettling: Boolean = false,
+    lastAutoSettleMessage: String? = null,
     activeFilter: HistoryFilter,
+    onAutoSettleNow: () -> Unit = {},
     onFilterChange: (HistoryFilter) -> Unit,
     onMarkOutcome: (BetSlipEntity, BetStatus) -> Unit,
     onDeleteSlip: (Long) -> Unit
@@ -85,6 +95,16 @@ fun HistoryRoiTab(
     ) {
         item(key = "roi_dashboard") {
             RoiPerformanceCard(roiSummary = roiSummary)
+        }
+
+        item(key = "adaptive_auto_settle_card") {
+            AutoSettleAndAdaptiveAiCard(
+                pendingCount = roiSummary.pendingCount,
+                adaptiveProfile = adaptiveProfile,
+                isAutoSettling = isAutoSettling,
+                lastAutoSettleMessage = lastAutoSettleMessage,
+                onAutoSettleNow = onAutoSettleNow
+            )
         }
 
         item(key = "filter_chips") {
@@ -368,10 +388,29 @@ private fun SavedSlipHistoryCard(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
+                        if (slip.autoSettled) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = "AUTO ESPN",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = "${slip.cycleLabel} • ${QuantFormatters.timestampWet(slip.createdAtMillis)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -406,6 +445,34 @@ private fun SavedSlipHistoryCard(
                         .fillMaxWidth()
                         .padding(10.dp)
                 )
+            }
+
+            if (slip.settlementReport.isNotBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = statusColor.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.35f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "Verificação Oficial ESPN:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = statusColor
+                        )
+                        Text(
+                            text = slip.settlementReport,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = MonoFontFamily,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
 
             Row(
@@ -552,6 +619,211 @@ private fun EmptyHistoryCard(isFiltered: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+@Composable
+private fun AutoSettleAndAdaptiveAiCard(
+    pendingCount: Int,
+    adaptiveProfile: AdaptiveLearningProfile,
+    isAutoSettling: Boolean,
+    lastAutoSettleMessage: String?,
+    onAutoSettleNow: () -> Unit
+) {
+    val isDefensive = adaptiveProfile.modeBadge == "AUTO-DEFESA"
+    val isValueHunter = adaptiveProfile.modeBadge == "VALOR +EV"
+    val accent = when {
+        isDefensive -> MaterialTheme.colorScheme.tertiary
+        isValueHunter -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.secondary
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("history_adaptive_ai_card"),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "IA Auto-Adaptativa & Verificação ESPN",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = adaptiveProfile.modeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = accent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = adaptiveProfile.modeBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accent,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = adaptiveProfile.autoAdaptationSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RoiStatChip(
+                    label = "Margem Odd Mín.",
+                    value = "@${QuantFormatters.odd(adaptiveProfile.minOddMargin)}",
+                    accent = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                RoiStatChip(
+                    label = "Edge +EV Mín.",
+                    value = "+${String.format(java.util.Locale.US, "%.1f%%", adaptiveProfile.minEdgeThreshold * 100.0)}",
+                    accent = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f)
+                )
+                RoiStatChip(
+                    label = "Peso Sentimento",
+                    value = "${String.format(java.util.Locale.US, "%.0f%%", adaptiveProfile.sentimentWeight * 100.0)}",
+                    accent = accent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (adaptiveProfile.marketStats.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(adaptiveProfile.marketStats) { stat ->
+                        val chipColor = when {
+                            stat.winRate >= 0.62 -> MaterialTheme.colorScheme.primary
+                            stat.winRate < 0.45 -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.tertiary
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = chipColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, chipColor.copy(alpha = 0.4f))
+                        ) {
+                            Text(
+                                text = "${stat.displayLabel}: ${stat.won}/${stat.total} (${(stat.winRate * 100).toInt()}%)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = chipColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = onAutoSettleNow,
+                enabled = !isAutoSettling,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("history_auto_settle_espn_button"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                if (isAutoSettling) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "A verificar resultados oficiais ESPN…",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Sync,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (pendingCount > 0) {
+                            "Verificar $pendingCount Boletim(ns) na ESPN Agora"
+                        } else {
+                            "Verificar Resultados na ESPN Agora"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (!lastAutoSettleMessage.isNullOrBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Text(
+                        text = lastAutoSettleMessage,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
         }
     }
 }

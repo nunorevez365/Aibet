@@ -206,10 +206,13 @@ object QuantEngine {
     }
 
     /**
-     * Full match evaluation blending Elo + Dixon-Coles 12x12 with vig-removed Market Consensus
-     * and Market Sentiment scoring.
+     * Full match evaluation blending Elo + Dixon-Coles 12x12 with vig-removed Market Consensus,
+     * active Market Sentiment feedback, and Self-Learning Adaptive calibration.
      */
-    fun analyzeMatch(raw: RawMatchData): MatchQuantAnalysis {
+    fun analyzeMatch(
+        raw: RawMatchData,
+        adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT
+    ): MatchQuantAnalysis {
         // 1. Dynamic Elo Differential with Home Advantage
         val eloDiff = (raw.eloCasaEstimado + ELO_HOME_ADVANTAGE) - raw.eloForaEstimado
         val eloExpectedHome = 1.0 / (1.0 + 10.0.pow(-eloDiff / 400.0))
@@ -224,22 +227,63 @@ object QuantEngine {
         val mktP2 = inv2 / overround
         val mktHomeStrength = mktP1 + 0.5 * mktPX
 
-        // 3. Fuse Elo + Market direction gently into Poisson xG lambdas so the 12x12 matrix
-        //    reflects BOTH statistical strength and real market money!
-        val eloShift = (eloExpectedHome - 0.50) * 0.18
-        val mktShift = (mktHomeStrength - 0.50) * 0.16
-        val combinedShift = (eloShift + mktShift).coerceIn(-0.28, 0.28)
-        val lambdaHome = (raw.xgCasaEstimado.coerceIn(0.25, 4.20) * (1.0 + combinedShift)).coerceIn(0.22, 4.50)
-        val lambdaAway = (raw.xgForaEstimado.coerceIn(0.25, 4.20) * (1.0 - combinedShift)).coerceIn(0.22, 4.50)
+        // 3. Fuse Elo + Market direction + ACTIVE Market Sentiment feedback into Poisson xG lambdas!
+        //    - Combines numeric marketSentimentScore with textual cues from marketSentimentNote & lesoesChave
+        //    - High sentiment (>= 72) reinforces the market-backed direction gently
+        //    - Low/Caution sentiment (<= 48) dampens directional bias & compresses total xG to guard against upsets
+        val noteLower = "${raw.marketSentimentNote} ${raw.lesoesChave}".lowercase(Locale.ROOT)
+        var textSentimentDelta = 0
+        if (noteLower.contains("cautela") || noteLower.contains("armadilha") || noteLower.contains("trap") ||
+            noteLower.contains("rotação") || noteLower.contains("rotacao") || noteLower.contains("desfalque") ||
+            noteLower.contains("várias lesões") || noteLower.contains("varias lesoes") || noteLower.contains("risco elevado")
+        ) {
+            textSentimentDelta -= 16
+        }
+        if (noteLower.contains("consenso forte") || noteLower.contains("favorável") || noteLower.contains("favoravel") ||
+            noteLower.contains("momento ofensivo") || noteLower.contains("alta confiança") || noteLower.contains("alta confianca") ||
+            noteLower.contains("pressão forte") || noteLower.contains("sharp")
+        ) {
+            textSentimentDelta += 14
+        }
+        val effectiveSentimentScore = (raw.marketSentimentScore + textSentimentDelta).coerceIn(20, 96)
+        val sentimentNorm = ((effectiveSentimentScore - 58.0) / 40.0) *
+            adaptiveProfile.sentimentWeight.coerceIn(0.6, 1.5)
+        val favoredDir = when {
+            mktP1 >= mktP2 + 0.08 -> 1.0
+            mktP2 >= mktP1 + 0.08 -> -1.0
+            else -> 0.0
+        }
+        val sentimentDirShift = (favoredDir * sentimentNorm * 0.055).coerceIn(-0.08, 0.08)
+        val cautionDamp = if (effectiveSentimentScore <= 48) {
+            (1.0 - (48 - effectiveSentimentScore) * 0.004 * adaptiveProfile.cautionPenaltyMultiplier).coerceIn(0.88, 1.0)
+        } else {
+            1.0
+        }
 
-        // 4. Build normalized 12x12 Poisson + Dixon-Coles Matrix (Pre-Match OR Live-Conditioned!)
-        val liveScore = if (raw.isLive) parseLiveScore(raw.liveScoreText) else null
+        val eloShift = (eloExpectedHome - 0.50) * 0.18
+        val mktShift = (mktHomeStrength - 0.50) * 0.18
+        val combinedShift = (eloShift + mktShift + sentimentDirShift).coerceIn(-0.30, 0.30)
+        val lambdaHome = (raw.xgCasaEstimado.coerceIn(0.25, 4.20) * (1.0 + combinedShift) * cautionDamp).coerceIn(0.22, 4.50)
+        val lambdaAway = (raw.xgForaEstimado.coerceIn(0.25, 4.20) * (1.0 - combinedShift) * cautionDamp).coerceIn(0.22, 4.50)
+
+        // Dynamic Dixon-Coles rho tuned to match tempo for sharper Exact Scorelines (Resultados Certos)
+        val totalExpectedXg = lambdaHome + lambdaAway
+        val dynamicRho = when {
+            totalExpectedXg <= 2.15 -> -0.155 // low-scoring / tight matches -> boosts 0-0, 1-0, 1-1 realism
+            totalExpectedXg >= 3.15 -> -0.095 // open high-scoring matches -> sharpens 2-1, 3-1, 2-2
+            else -> DIXON_COLES_RHO
+        }
+
+        // 4. Build normalized 12x12 Poisson + Dixon-Coles Matrix (Pre-Match OR Confirmed Live-Conditioned!)
+        // When kickoff elapsed but ESPN lacks a live score ticker (isKickoffElapsedNoFeed), never assume 0-0!
+        val hasConfirmedLiveScore = raw.isLive && !raw.isKickoffElapsedNoFeed
+        val liveScore = if (hasConfirmedLiveScore) parseLiveScore(raw.liveScoreText) else null
         val hNow = liveScore?.first ?: 0
         val aNow = liveScore?.second ?: 0
         val currentTotal = hNow + aNow
-        val liveClock = if (raw.isLive) parseLiveClock(raw.liveScoreText) else null
+        val liveClock = if (hasConfirmedLiveScore) parseLiveClock(raw.liveScoreText) else null
 
-        val matrix: Array<DoubleArray> = if (raw.isLive) {
+        val matrix: Array<DoubleArray> = if (hasConfirmedLiveScore) {
             val minute = liveClock?.first ?: 35
             val isHt = liveClock?.second ?: false
             val remFrac = if (isHt) 0.54 else ((93 - minute).coerceIn(2, 92) / 92.0)
@@ -254,7 +298,7 @@ object QuantEngine {
             val remLambdaA = (lambdaAway * remFrac * urgency).coerceIn(0.04, 4.50)
             buildLiveShiftedMatrix(hNow, aNow, remLambdaH, remLambdaA)
         } else {
-            buildDixonColesMatrix(lambdaHome, lambdaAway, DIXON_COLES_RHO)
+            buildDixonColesMatrix(lambdaHome, lambdaAway, dynamicRho)
         }
 
         var rawP1 = 0.0
@@ -281,7 +325,7 @@ object QuantEngine {
         for (h in 0 until MATRIX_SIZE) {
             for (a in 0 until MATRIX_SIZE) {
                 val p = matrix[h][a]
-                if (!raw.isLive || (h >= hNow && a >= aNow && p > 1e-9)) {
+                if (!hasConfirmedLiveScore || (h >= hNow && a >= aNow && p > 1e-9)) {
                     allScorelines.add(ScorelineProb(h, a, p))
                 }
                 when {
@@ -303,20 +347,25 @@ object QuantEngine {
         }
 
         // For live matches use pure live-conditioned shifted matrix (pre-match bookie odds are stale!);
-        // for pre-match blend 62% Statistical Matrix + 38% Bookmaker Market Consensus.
+        // for pre-match blend Statistical Matrix + Bookmaker Consensus + Self-Learning Brier Shrinkage!
         val prob1: Double
         val probX: Double
         val prob2: Double
-        if (raw.isLive) {
+        if (hasConfirmedLiveScore) {
             val sumLive = (rawP1 + rawPX + rawP2).coerceAtLeast(1e-9)
             prob1 = (rawP1 / sumLive).coerceIn(0.01, 0.98)
             probX = (rawPX / sumLive).coerceIn(0.01, 0.95)
             prob2 = (rawP2 / sumLive).coerceIn(0.01, 0.98)
         } else {
-            val blendedSum = (0.62 * (rawP1 + rawPX + rawP2) + 0.38 * (mktP1 + mktPX + mktP2)).coerceAtLeast(1e-9)
-            prob1 = ((0.62 * rawP1 + 0.38 * mktP1) / blendedSum).coerceIn(0.03, 0.94)
-            probX = ((0.62 * rawPX + 0.38 * mktPX) / blendedSum).coerceIn(0.05, 0.44)
-            prob2 = ((0.62 * rawP2 + 0.38 * mktP2) / blendedSum).coerceIn(0.03, 0.94)
+            val baseModelWeight = (0.60 - adaptiveProfile.probabilityShrinkage * 0.55).coerceIn(0.42, 0.62)
+            val mktWeight = 1.0 - baseModelWeight
+            val p1Raw = baseModelWeight * rawP1 + mktWeight * mktP1
+            val pXRaw = baseModelWeight * rawPX + mktWeight * mktPX
+            val p2Raw = baseModelWeight * rawP2 + mktWeight * mktP2
+            val blendedSum = (p1Raw + pXRaw + p2Raw).coerceAtLeast(1e-9)
+            prob1 = (p1Raw / blendedSum).coerceIn(0.03, 0.94)
+            probX = (pXRaw / blendedSum).coerceIn(0.05, 0.44)
+            prob2 = (p2Raw / blendedSum).coerceIn(0.03, 0.94)
         }
 
         val prob1X = (prob1 + probX).coerceIn(0.04, 0.98)
@@ -329,16 +378,16 @@ object QuantEngine {
             raw = raw,
             modelP1 = rawP1,
             modelP2 = rawP2,
-            mktP1 = if (raw.isLive) prob1 else mktP1,
-            mktP2 = if (raw.isLive) prob2 else mktP2,
-            probOver15 = if (raw.isLive) probLiveOver1 else probOver15,
-            liveOverLabel = if (raw.isLive && currentTotal >= 2) {
+            mktP1 = if (hasConfirmedLiveScore) prob1 else mktP1,
+            mktP2 = if (hasConfirmedLiveScore) prob2 else mktP2,
+            probOver15 = if (hasConfirmedLiveScore) probLiveOver1 else probOver15,
+            liveOverLabel = if (hasConfirmedLiveScore && currentTotal >= 2) {
                 "Mais ${formatHalfLine(liveOver1Threshold - 0.5)} Live"
             } else null
         )
 
         val matchLabel = "${raw.equipaCasa} vs ${raw.equipaFora}"
-        val markets: List<MarketEvaluation> = if (raw.isLive) {
+        val markets: List<MarketEvaluation> = if (hasConfirmedLiveScore) {
             val liveMarkets = mutableListOf<MarketEvaluation>()
 
             // Double Chance & 1X2 with live-conditioned fair odds (only actionable unsettled outcomes)
@@ -455,16 +504,32 @@ object QuantEngine {
         }
 
         val bestValue = markets
-            .filter { it.market != MarketType.DRAW && it.trueProbability >= 0.45 && it.odd >= 1.09 }
-            .maxByOrNull { it.trueProbability * 0.65 + it.edge * 1.40 }
+            .filter { it.market != MarketType.DRAW && it.trueProbability >= 0.45 && it.odd >= 1.12 }
+            .maxByOrNull { eval ->
+                val famRel = adaptiveProfile.reliabilityFor(AdaptiveQuantCalibrator.classifyFootballMarketFamily(eval.market.name))
+                (eval.trueProbability * 0.62 + eval.edge * 1.65 + (sentiment.score / 100.0) * 0.12) * famRel
+            }
             ?: markets.maxByOrNull { it.trueProbability }
 
         val safestMarkets = markets
             .filter { it.market != MarketType.DRAW && it.odd >= 1.10 }
-            .sortedByDescending { it.trueProbability * 0.80 + (it.sentimentScore / 100.0) * 0.15 + it.edge * 0.50 }
+            .sortedByDescending { eval ->
+                val famRel = adaptiveProfile.reliabilityFor(AdaptiveQuantCalibrator.classifyFootballMarketFamily(eval.market.name))
+                (eval.trueProbability * 0.78 + (eval.sentimentScore / 100.0) * 0.16 + eval.edge * 0.60) * famRel
+            }
             .take(3)
 
-        val topScores = allScorelines.sortedByDescending { it.probability }.take(5)
+        val valueOddsMarkets = markets
+            .filter { eval ->
+                eval.odd >= 1.25 &&
+                    eval.edge >= adaptiveProfile.minEdgeThreshold &&
+                    (eval.trueProbability >= 0.40 || (eval.market == MarketType.DRAW && eval.trueProbability >= 0.30 && eval.edge >= 0.03))
+            }
+            .sortedByDescending { it.edge * 1.8 + it.trueProbability * 0.35 }
+            .take(3)
+
+        val topScores = allScorelines.sortedByDescending { it.probability }.take(6)
+        val top3Coverage = topScores.take(3).sumOf { it.probability }.coerceIn(0.0, 0.99)
 
         return MatchQuantAnalysis(
             rawMatch = raw,
@@ -485,7 +550,9 @@ object QuantEngine {
             markets = markets,
             bestValueMarket = bestValue,
             safestMarkets = safestMarkets,
-            topScorelines = topScores
+            topScorelines = topScores,
+            valueOddsMarkets = valueOddsMarkets,
+            exactScoreTop3CoverageProb = top3Coverage
         )
     }
 
@@ -594,11 +661,18 @@ object QuantEngine {
                 "Divergência entre estatística e odds do mercado — cautela recomendada."
         }
 
+        val resolvedSummary = when {
+            raw.isKickoffElapsedNoFeed ->
+                "Jogo já em curso sem feed de placar na ESPN — abre na Matriz para sincronizar o resultado exato da Betclic."
+            raw.isLive -> autoSummary
+            else -> raw.marketSentimentNote.ifBlank { autoSummary }
+        }
+
         return MarketSentimentInfo(
             level = level,
             score = blendedScore,
             favoredSide = favoredSide,
-            summary = if (raw.isLive) autoSummary else raw.marketSentimentNote.ifBlank { autoSummary }
+            summary = resolvedSummary
         )
     }
 
@@ -708,17 +782,18 @@ object QuantEngine {
     }
 
     /**
-     * Probability-First + Market-Sentiment 3-Slip Portfolio Builder.
-     * STRICTLY forbids raw DRAW (X) spam — focuses on high-probability Betclic markets
-     * (1X, X2, Over 1.5, Under 3.5, Strong Favorites 1/2, Over 2.5, BTTS) backed by market consensus.
+     * Probability-First + Market-Sentiment + Self-Learning Adaptive 3-Slip Portfolio Builder.
+     * Automatically adapts leg selection, market-family weights, and minimum Betclic odds margin
+     * from [adaptiveProfile] whenever historical settled slips miss or excel.
      */
     fun buildAnalysisBundle(
         fetchResult: GroundedFetchResult,
         stakeMode: StakeMode,
-        totalBudget: Double
+        totalBudget: Double,
+        adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT
     ): AnalysisBundle {
         val safeBudget = totalBudget.coerceAtLeast(1.0)
-        val analyzedMatches = fetchResult.matches.map { analyzeMatch(it) }
+        val analyzedMatches = fetchResult.matches.map { analyzeMatch(it, adaptiveProfile) }
         val (stake1, stake2, stake3, protectedCash) = computeStakeAllocation(stakeMode, safeBudget)
 
         val highProbMarkets = setOf(
@@ -731,10 +806,14 @@ object QuantEngine {
             MarketType.DOUBLE_CHANCE_12
         )
 
-        // BOLETIM 1: Alta Probabilidade & Consenso (2-3 jogos, Prob individual >= 68%, ZERO Empates X)
+        fun famReliability(eval: MarketEvaluation): Double {
+            val fam = AdaptiveQuantCalibrator.classifyFootballMarketFamily(eval.market.name)
+            return adaptiveProfile.reliabilityFor(fam)
+        }
+
         // Anti-Trap & Live-Playability Pool: exclude late live matches (>=78') and CAUTION traps
-        // from Safe Anchor (Boletim 1) & Solid Base (Boletim 2) whenever enough healthy matches exist.
         fun isLateLockedLive(m: MatchQuantAnalysis): Boolean {
+            if (m.rawMatch.isKickoffElapsedNoFeed) return true
             if (!m.rawMatch.isLive) return false
             val minMatch = Regex("(\\d{1,3})\\s*['+]").find(m.rawMatch.liveScoreText)
             val minute = minMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 35
@@ -745,26 +824,33 @@ object QuantEngine {
         val nonCautionPool = playablePool.filter { it.sentiment.level != SentimentLevel.CAUTION }
             .let { if (it.size >= 2) it else playablePool }
 
+        // Adaptive hit-probability floor & odd margin floors
+        val slip1ProbFloor = (0.68 + (adaptiveProfile.minSelectionProbFloor - 0.50).coerceAtLeast(0.0) * 0.50).coerceIn(0.66, 0.74)
+        val slip2OddMin = adaptiveProfile.minOddMargin.coerceIn(1.30, 1.50)
+        val slip2ProbFloor = adaptiveProfile.minSelectionProbFloor.coerceIn(0.52, 0.62)
+
+        // BOLETIM 1: Alta Probabilidade & Consenso (2-3 jogos, ZERO Empates X)
         val slip1Candidates = nonCautionPool.mapNotNull { m ->
             val pool = m.markets.filter {
                 it.market in highProbMarkets &&
-                    it.trueProbability >= 0.68 &&
-                    it.odd >= 1.16
+                    it.trueProbability >= slip1ProbFloor &&
+                    it.odd >= 1.18
             }.ifEmpty {
-                m.markets.filter { it.market != MarketType.DRAW && it.trueProbability >= 0.65 && it.odd >= 1.14 }
+                m.markets.filter { it.market != MarketType.DRAW && it.trueProbability >= 0.64 && it.odd >= 1.16 }
             }.ifEmpty {
                 m.markets.filter { it.market != MarketType.DRAW && it.odd >= 1.12 }
             }
             pool.maxByOrNull { eval ->
-                val antiJuiceBonus = if (eval.edge >= 0.0) eval.edge * 1.15 else eval.edge * 1.60
-                (eval.trueProbability * 1.38) + (m.sentiment.score / 100.0) * 0.35 + antiJuiceBonus
+                val antiJuiceBonus = if (eval.edge >= 0.0) eval.edge * 1.25 else eval.edge * 1.65
+                ((eval.trueProbability * 1.38) + (m.sentiment.score / 100.0) * 0.38 * adaptiveProfile.sentimentWeight + antiJuiceBonus) * famReliability(eval)
             }
-        }.sortedByDescending { it.trueProbability * 1.32 + (it.sentimentScore / 100.0) * 0.35 + (it.edge * 0.85) }
+        }.sortedByDescending {
+            (it.trueProbability * 1.32 + (it.sentimentScore / 100.0) * 0.36 + (it.edge * 0.95)) * famReliability(it)
+        }
         val slip1Legs = slip1Candidates.take(min(3, max(2, slip1Candidates.size)))
         val slip1MatchIds = slip1Legs.map { it.matchId }.toSet()
 
-        // BOLETIM 2: Consenso de Mercado & Valor (3 jogos, Prob individual >= 56%, Odd 1.30..2.30, ZERO Empates X)
-        // Diversify primary legs away from Boletim 1 when >= 5 healthy matches exist so 1 upset doesn't sink both tickets.
+        // BOLETIM 2: Valor +EV & Margem de Odd Betclic (garante margem de odd >= slip2OddMin)
         val slip2BasePool = if (nonCautionPool.size >= 5) {
             val fresh = nonCautionPool.filter { it.rawMatch.id !in slip1MatchIds }
             if (fresh.size >= 3) fresh else nonCautionPool
@@ -774,42 +860,50 @@ object QuantEngine {
         val slip2Candidates = slip2BasePool.mapNotNull { m ->
             val pool = m.markets.filter {
                 it.market != MarketType.DRAW &&
-                    it.trueProbability >= 0.56 &&
-                    it.odd in 1.30..2.30
+                    it.trueProbability >= slip2ProbFloor &&
+                    it.odd in slip2OddMin..2.40
             }.ifEmpty {
-                m.markets.filter { it.market != MarketType.DRAW && it.trueProbability >= 0.50 }
+                m.markets.filter { it.market != MarketType.DRAW && it.trueProbability >= 0.48 && it.odd >= 1.28 }
             }.ifEmpty {
                 m.markets.filter { it.market != MarketType.DRAW }
             }
             pool.maxByOrNull { eval ->
                 val directFavBonus = if (eval.market == MarketType.HOME_WIN || eval.market == MarketType.AWAY_WIN) 0.05 else 0.0
                 val freshMatchBonus = if (m.rawMatch.id !in slip1MatchIds) 0.06 else 0.0
-                (eval.trueProbability * 1.08) + (m.sentiment.score / 100.0) * 0.30 + (eval.edge * 1.35) + directFavBonus + freshMatchBonus
+                val valueBonus = if (eval.isValueOdd) 0.09 else 0.0
+                ((eval.trueProbability * 1.05) + (m.sentiment.score / 100.0) * 0.32 * adaptiveProfile.sentimentWeight + (eval.edge * 1.55) + directFavBonus + freshMatchBonus + valueBonus) * famReliability(eval)
             }
-        }.sortedByDescending { it.trueProbability * 1.02 + (it.sentimentScore / 100.0) * 0.30 + it.edge * 1.25 }
+        }.sortedByDescending {
+            (it.trueProbability * 1.02 + (it.sentimentScore / 100.0) * 0.30 + it.edge * 1.45) * famReliability(it)
+        }
         val slip2Legs = slip2Candidates.take(min(3, max(2, slip2Candidates.size)))
 
-        // BOLETIM 3: Múltipla Otimizada (Base 4 jogos / Completa Todos) — Prob >= 48%, ZERO Empates X
+        // BOLETIM 3: Múltipla Otimizada (Base 4 jogos / Completa) — Prioriza +EV com margem de odd rentável
         val slip3Candidates = analyzedMatches.mapNotNull { m ->
             val pool = m.markets.filter {
                 it.market != MarketType.DRAW &&
                     it.trueProbability >= 0.48 &&
-                    it.odd in 1.32..2.65
+                    it.odd in slip2OddMin..2.75
             }.ifEmpty {
-                m.markets.filter { it.market != MarketType.DRAW && it.odd >= 1.22 }
+                m.markets.filter { it.market != MarketType.DRAW && it.odd >= 1.25 }
             }
             pool.maxByOrNull { eval ->
-                (eval.trueProbability * 0.88) + (m.sentiment.score / 100.0) * 0.25 + (eval.edge * 1.40)
+                val valueBonus = if (eval.isValueOdd) 0.08 else 0.0
+                ((eval.trueProbability * 0.88) + (m.sentiment.score / 100.0) * 0.28 + (eval.edge * 1.50) + valueBonus) * famReliability(eval)
             } ?: m.markets.firstOrNull { it.market != MarketType.DRAW }
-        }.sortedByDescending { it.trueProbability + (it.sentimentScore / 100.0) * 0.25 + it.edge * 1.20 }
+        }.sortedByDescending {
+            (it.trueProbability + (it.sentimentScore / 100.0) * 0.26 + it.edge * 1.30) * famReliability(it)
+        }
 
         val slip3BaseLegs = slip3Candidates.take(min(4, max(3, slip3Candidates.size)))
         val slip3FullLegs = slip3Candidates
 
+        val adaptiveTag = if (adaptiveProfile.settledCount >= 2) " • ${adaptiveProfile.modeBadge}" else ""
+
         val slip1 = buildSlip(
             type = BetSlipType.VALUE_EV,
-            title = "Boletim 1 • Âncora Anti-Margem (Segurança)",
-            subtitle = "Seleções ≥68% sem armadilhas de sentimento nem jogos fechados • foco em liquidez Betclic",
+            title = "Boletim 1 • Âncora Anti-Margem$adaptiveTag",
+            subtitle = "Seleções ≥${(slip1ProbFloor * 100).toInt()}% calibradas por Sentimento & histórico real • sem armadilhas",
             selections = slip1Legs,
             stake = stake1,
             stakeMode = stakeMode,
@@ -818,8 +912,8 @@ object QuantEngine {
 
         val slip2 = buildSlip(
             type = BetSlipType.SOLID_BASE,
-            title = "Boletim 2 • Valor +EV & Diversificação",
-            subtitle = "Prioriza edge positivo contra a margem Betclic com jogos diversificados (sem empates)",
+            title = "Boletim 2 • Valor +EV & Margem Betclic",
+            subtitle = "Odds ≥ @${String.format(Locale.US, "%.2f", slip2OddMin)} com edge positivo real e jogos diversificados",
             selections = slip2Legs,
             stake = stake2,
             stakeMode = stakeMode,
@@ -829,7 +923,7 @@ object QuantEngine {
         val slip3Base = buildSlip(
             type = BetSlipType.ALL_IN_LEVERAGE,
             title = "Boletim 3 • Múltipla Valor (Base)",
-            subtitle = "Acumulada realista de ${slip3BaseLegs.size} jogos otimizada para Edge real (vê Resultados na Matriz)",
+            subtitle = "Acumulada realista de ${slip3BaseLegs.size} jogos otimizada para Edge +EV & Sentimento",
             selections = slip3BaseLegs,
             stake = stake3,
             stakeMode = stakeMode,
@@ -839,7 +933,7 @@ object QuantEngine {
         val slip3Full = buildSlip(
             type = BetSlipType.ALL_IN_LEVERAGE,
             title = "Boletim 3 • Múltipla Completa",
-            subtitle = "Acumulada alargada com os ${slip3FullLegs.size} jogos filtrados por probabilidade e sentimento",
+            subtitle = "Acumulada alargada com os ${slip3FullLegs.size} jogos filtrados por probabilidade, valor e sentimento",
             selections = slip3FullLegs,
             stake = stake3,
             stakeMode = stakeMode,
@@ -879,7 +973,8 @@ object QuantEngine {
             monteCarloFull = mcFull,
             groundingSources = fetchResult.sources,
             searchQueries = fetchResult.searchQueries,
-            modelSummaryNote = fetchResult.modelSummaryNote
+            modelSummaryNote = fetchResult.modelSummaryNote,
+            adaptiveProfile = adaptiveProfile
         )
     }
 

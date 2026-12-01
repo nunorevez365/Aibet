@@ -73,21 +73,24 @@ class EspnProSportsDataSource {
         val effectiveCycleInfo: TemporalCycleInfo,
         val matches: List<RawProSportMatchData>,
         val sources: List<GroundingSource>,
-        val diagnosticError: String? = null
+        val diagnosticError: String? = null,
+        val expandedUpcomingWindow: Boolean = false
     )
 
     private val standingsCache = ConcurrentHashMap<String, Map<String, TeamStats>>()
 
     private fun endpointsFor(sport: SportMode): List<EndpointConfig> = when (sport) {
         SportMode.HOCKEY -> listOf(
-            EndpointConfig("hockey", "nhl", "NHL", 3.05, 0.24, 3, 20, "limit=100")
+            EndpointConfig("hockey", "nhl", "NHL", 3.05, 0.24, 3, 20, "limit=100"),
+            EndpointConfig("hockey", "mens-college-hockey", "NCAA Hóquei", 2.95, 0.28, 3, 20, "limit=150")
         )
         SportMode.AMERICAN_FOOTBALL -> listOf(
             EndpointConfig("football", "nfl", "NFL", 22.8, 2.2, 4, 15, "limit=100"),
             EndpointConfig("football", "college-football", "NCAA Football", 27.5, 3.0, 4, 15, "groups=80&limit=200")
         )
         SportMode.BASEBALL -> listOf(
-            EndpointConfig("baseball", "mlb", "MLB", 4.40, 0.28, 9, 1, "limit=100")
+            EndpointConfig("baseball", "mlb", "MLB", 4.40, 0.28, 9, 1, "limit=100"),
+            EndpointConfig("baseball", "college-baseball", "NCAA Basebol", 5.20, 0.35, 9, 1, "limit=150")
         )
         SportMode.MMA -> listOf(
             EndpointConfig("mma", "ufc", "UFC", 2.5, 0.0, 3, 5, "limit=60")
@@ -110,19 +113,28 @@ class EspnProSportsDataSource {
 
         val successHttp = AtomicInteger(0)
         val failedHttp = AtomicInteger(0)
-        val semaphore = Semaphore(8)
+        val semaphore = Semaphore(10)
 
-        val perEndpointResults = coroutineScope {
+        data class EndpointFetchBundle(
+            val cfg: EndpointConfig,
+            val priority: Int,
+            val events: List<JSONObject>,
+            val standings: Map<String, TeamStats>,
+            val strictParsed: List<DatedProMatch>,
+            val observedDates: Set<String>
+        )
+
+        val perEndpointRaw = coroutineScope {
             configs.mapIndexed { idx, cfg ->
                 async {
                     runCatching {
                         val uniqueEvents = LinkedHashMap<String, JSONObject>()
                         val observedDates = LinkedHashSet<String>()
 
+                        // ALWAYS query default `/scoreboard` (gives live + active upcoming slate/week/card!)
+                        // AND expanded D-1/D/D+1 date buckets concurrently.
                         val urls = buildList {
-                            if (includesToday || sport == SportMode.MMA) {
-                                add("https://site.api.espn.com/apis/site/v2/sports/${cfg.sportPath}/${cfg.leagueSlug}/scoreboard?${cfg.extraParams}&_t=$cacheBuster")
-                            }
+                            add("https://site.api.espn.com/apis/site/v2/sports/${cfg.sportPath}/${cfg.leagueSlug}/scoreboard?${cfg.extraParams}&_t=$cacheBuster")
                             if (sport != SportMode.MMA) {
                                 for (d in queryDays) {
                                     add("https://site.api.espn.com/apis/site/v2/sports/${cfg.sportPath}/${cfg.leagueSlug}/scoreboard?dates=$d&${cfg.extraParams}&_t=$cacheBuster")
@@ -152,20 +164,14 @@ class EspnProSportsDataSource {
                             }
                         }
 
-                        val parsed = if (sport == SportMode.MMA) {
-                            parseMmaEvents(uniqueEvents.values.toList(), cfg, allowedDatesWet, includesToday, uncappedToday, idx)
+                        val eventList = uniqueEvents.values.toList()
+                        val strictParsed = if (sport == SportMode.MMA) {
+                            parseMmaEvents(eventList, cfg, allowedDatesWet, includesToday, allowUpcomingFallback = false, priority = idx)
                         } else {
-                            parseTeamSportEvents(uniqueEvents.values.toList(), sport, cfg, standings, allowedDatesWet, includesToday, idx)
+                            parseTeamSportEvents(eventList, sport, cfg, standings, allowedDatesWet, includesToday, allowUpcomingFallback = false, priority = idx)
                         }
 
-                        val source = if (parsed.isNotEmpty()) {
-                            GroundingSource(
-                                title = "ESPN • ${cfg.displayName}",
-                                uri = "https://www.espn.com/${cfg.leagueSlug}/scoreboard"
-                            )
-                        } else null
-
-                        Triple(parsed, source, observedDates.toSet())
+                        EndpointFetchBundle(cfg, idx, eventList, standings, strictParsed, observedDates.toSet())
                     }.onFailure { err ->
                         Log.w(TAG, "ProSport fetch failed for ${cfg.leagueSlug}: ${err.message}")
                     }.getOrNull()
@@ -173,9 +179,65 @@ class EspnProSportsDataSource {
             }.awaitAll().filterNotNull()
         }
 
-        val cap = if (uncappedToday) 120 else 16
-        val sorted = perEndpointResults
-            .flatMap { it.first }
+        var usedUpcomingFallback = false
+        val allParsed = mutableListOf<DatedProMatch>()
+        val allSources = mutableListOf<GroundingSource>()
+
+        val strictTotal = perEndpointRaw.sumOf { it.strictParsed.size }
+        if (strictTotal >= 2 || (uncappedToday && strictTotal >= 1)) {
+            for (b in perEndpointRaw) {
+                allParsed.addAll(b.strictParsed)
+                if (b.strictParsed.isNotEmpty()) {
+                    allSources.add(GroundingSource("ESPN • ${b.cfg.displayName}", "https://www.espn.com/${b.cfg.leagueSlug}/scoreboard"))
+                }
+            }
+        } else {
+            // Automatic upcoming-slate recovery:
+            // Hockey/NFL/MLB/UFC often play on adjacent days or weekly cards (e.g. UFC Sat, NFL Sun/Mon/Thu,
+            // NHL next evening). Rather than returning empty data, pull the next confirmed official ESPN slate!
+            val extraFutureDays = if (!fastLivePulse && sport != SportMode.MMA) {
+                buildUpcomingCompactDays(todayWetIso, countDays = 4)
+            } else emptyList()
+
+            for (b in perEndpointRaw) {
+                val combinedEvents = LinkedHashMap<String, JSONObject>()
+                for (ev in b.events) {
+                    val id = ev.optString("id", "")
+                    if (id.isNotBlank()) combinedEvents[id] = ev
+                }
+                if (combinedEvents.size < 4 && extraFutureDays.isNotEmpty()) {
+                    val extraBodies = coroutineScope {
+                        extraFutureDays.map { d ->
+                            async {
+                                val u = "https://site.api.espn.com/apis/site/v2/sports/${b.cfg.sportPath}/${b.cfg.leagueSlug}/scoreboard?dates=$d&${b.cfg.extraParams}&_t=$cacheBuster"
+                                semaphore.withPermit { httpGet(u, successHttp, failedHttp, 6_000) }
+                            }
+                        }.awaitAll().filterNotNull()
+                    }
+                    for (eb in extraBodies) {
+                        collectEvents(eb, combinedEvents, LinkedHashSet())
+                    }
+                }
+                val fallbackParsed = if (sport == SportMode.MMA) {
+                    parseMmaEvents(combinedEvents.values.toList(), b.cfg, allowedDatesWet, includesToday, allowUpcomingFallback = true, priority = b.priority)
+                } else {
+                    parseTeamSportEvents(combinedEvents.values.toList(), sport, b.cfg, b.standings, allowedDatesWet, includesToday, allowUpcomingFallback = true, priority = b.priority)
+                }
+                if (fallbackParsed.isNotEmpty()) {
+                    usedUpcomingFallback = true
+                    allParsed.addAll(fallbackParsed)
+                    allSources.add(
+                        GroundingSource(
+                            "ESPN • ${b.cfg.displayName} (Próxima Jornada)",
+                            "https://www.espn.com/${b.cfg.leagueSlug}/scoreboard"
+                        )
+                    )
+                }
+            }
+        }
+
+        val cap = if (uncappedToday) 120 else 18
+        val sorted = allParsed
             .sortedWith(
                 compareByDescending<DatedProMatch> { it.isLive }
                     .thenBy { it.priority }
@@ -185,22 +247,19 @@ class EspnProSportsDataSource {
             .distinctBy { "${it.competicao}_${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
             .take(cap)
 
-        val sources = perEndpointResults.mapNotNull { it.second }.distinctBy { it.uri }
-        val observed = perEndpointResults.flatMap { it.third }.distinct().sorted()
+        val observed = perEndpointRaw.flatMap { it.observedDates }.distinct().sorted()
 
         val diag = when {
-            sorted.size >= 2 || uncappedToday -> null
+            sorted.isNotEmpty() || uncappedToday -> null
             successHttp.get() == 0 && failedHttp.get() > 0 ->
                 "Falha de ligação ao consultar ${sport.label} na ESPN. Verifica a internet."
-            sorted.size == 1 ->
-                "Apenas 1 evento oficial de ${sport.label} (${sorted.first().equipaCasa} vs ${sorted.first().equipaFora}). Marca mais dias para gerar combinadas."
             else -> {
                 val hint = if (observed.isNotEmpty()) {
                     " Próximas datas confirmadas: ${observed.take(4).joinToString(", ") { formatIsoToShortPt(it) }}."
                 } else {
-                    ""
+                    " (Modalidade possivelmente em pausa de época oficial)."
                 }
-                "Sem jogos oficiais de ${sport.label} nos dias selecionados.$hint"
+                "Sem jogos oficiais de ${sport.label} no calendário ESPN atual.$hint"
             }
         }
 
@@ -208,9 +267,28 @@ class EspnProSportsDataSource {
             sport = sport,
             effectiveCycleInfo = cycleInfo,
             matches = sorted,
-            sources = sources,
-            diagnosticError = diag
+            sources = allSources.distinctBy { it.uri },
+            diagnosticError = diag,
+            expandedUpcomingWindow = usedUpcomingFallback
         )
+    }
+
+    internal fun shouldReplaceEvent(existing: JSONObject, candidate: JSONObject): Boolean {
+        fun rank(ev: JSONObject): Int {
+            val st = ev.optJSONArray("competitions")?.optJSONObject(0)
+                ?.optJSONObject("status")?.optJSONObject("type")
+                ?.optString("state", "").orEmpty().lowercase(Locale.ROOT)
+            return when (st) {
+                "post" -> 3
+                "in" -> 2
+                else -> 1
+            }
+        }
+        val rOld = rank(existing)
+        val rNew = rank(candidate)
+        if (rNew != rOld) return rNew > rOld
+        if (rNew == 2) return true // prefer freshest live snapshot
+        return false
     }
 
     private fun collectEvents(
@@ -223,7 +301,10 @@ class EspnProSportsDataSource {
         for (i in 0 until events.length()) {
             val ev = events.optJSONObject(i) ?: continue
             val id = ev.optString("id", "").ifBlank { "ev_${target.size}_$i" }
-            target[id] = ev
+            val existing = target[id]
+            if (existing == null || shouldReplaceEvent(existing, ev)) {
+                target[id] = ev
+            }
             val comp = ev.optJSONArray("competitions")?.optJSONObject(0)
             val state = comp?.optJSONObject("status")?.optJSONObject("type")?.optString("state", "")
                 .orEmpty().lowercase(Locale.ROOT)
@@ -324,6 +405,7 @@ class EspnProSportsDataSource {
         standings: Map<String, TeamStats>,
         allowedDatesWet: Set<String>,
         includesToday: Boolean,
+        allowUpcomingFallback: Boolean,
         priority: Int
     ): List<DatedProMatch> {
         val out = mutableListOf<DatedProMatch>()
@@ -333,14 +415,15 @@ class EspnProSportsDataSource {
         events.forEachIndexed { idx, event ->
             val eventId = event.optString("id", "p_$idx")
             val comp = event.optJSONArray("competitions")?.optJSONObject(0) ?: return@forEachIndexed
-            val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state", "")
-                .orEmpty().lowercase(Locale.ROOT)
-            if (state == "post") return@forEachIndexed
+            val statusType = comp.optJSONObject("status")?.optJSONObject("type")
+            val state = statusType?.optString("state", "").orEmpty().lowercase(Locale.ROOT)
+            val completed = statusType?.optBoolean("completed", false) == true
+            if (state == "post" || completed) return@forEachIndexed
 
             val utcStr = comp.optString("date", event.optString("date", ""))
             val parsedDate = parseUtcDate(utcStr) ?: return@forEachIndexed
             val wetIso = formatDateToPortugalIso(parsedDate)
-            if (!(includesToday && state == "in") && wetIso !in allowedDatesWet) return@forEachIndexed
+            if (!allowUpcomingFallback && !(includesToday && state == "in") && wetIso !in allowedDatesWet) return@forEachIndexed
 
             val competitors = comp.optJSONArray("competitors") ?: return@forEachIndexed
             var homeObj: JSONObject? = null
@@ -503,7 +586,7 @@ class EspnProSportsDataSource {
         cfg: EndpointConfig,
         allowedDatesWet: Set<String>,
         includesToday: Boolean,
-        uncappedToday: Boolean,
+        allowUpcomingFallback: Boolean,
         priority: Int
     ): List<DatedProMatch> {
         val out = mutableListOf<DatedProMatch>()
@@ -513,18 +596,15 @@ class EspnProSportsDataSource {
             for (i in 0 until competitions.length()) {
                 val comp = competitions.optJSONObject(i) ?: continue
                 val compId = comp.optString("id", "${event.optString("id", "ufc")}_$i")
-                val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state", "")
-                    .orEmpty().lowercase(Locale.ROOT)
-                if (state == "post") continue
+                val statusType = comp.optJSONObject("status")?.optJSONObject("type")
+                val state = statusType?.optString("state", "").orEmpty().lowercase(Locale.ROOT)
+                val completed = statusType?.optBoolean("completed", false) == true
+                if (state == "post" || completed) continue
 
                 val utcStr = comp.optString("date", event.optString("date", ""))
                 val parsedDate = parseUtcDate(utcStr) ?: continue
                 val wetIso = formatDateToPortugalIso(parsedDate)
-                if (uncappedToday) {
-                    if (!(includesToday && state == "in") && wetIso !in allowedDatesWet) continue
-                } else {
-                    if (!(includesToday && state == "in") && wetIso !in allowedDatesWet) continue
-                }
+                if (!allowUpcomingFallback && !(includesToday && state == "in") && wetIso !in allowedDatesWet) continue
 
                 val competitors = comp.optJSONArray("competitors") ?: continue
                 if (competitors.length() < 2) continue
@@ -656,21 +736,36 @@ class EspnProSportsDataSource {
         return round2(raw.coerceIn(1.04, 22.0))
     }
 
-    private fun expandCompactDaysForUsTimezone(isoDates: List<String>): List<String> {
+    internal fun expandCompactDaysForUsTimezone(isoDates: List<String>): List<String> {
         val lisbonTz = TimeZone.getTimeZone("Europe/Lisbon")
         val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = lisbonTz }
         val compactFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = lisbonTz }
         val set = LinkedHashSet<String>()
         for (iso in isoDates) {
             val d = runCatching { isoFmt.parse(iso) }.getOrNull() ?: continue
-            val prev = Calendar.getInstance(lisbonTz).apply {
-                time = d
-                add(Calendar.DAY_OF_MONTH, -1)
+            for (delta in listOf(-1, 0, 1)) {
+                val cal = Calendar.getInstance(lisbonTz).apply {
+                    time = d
+                    add(Calendar.DAY_OF_MONTH, delta)
+                }
+                set.add(compactFmt.format(cal.time))
             }
-            set.add(compactFmt.format(prev.time))
-            set.add(compactFmt.format(d))
         }
         return set.toList()
+    }
+
+    private fun buildUpcomingCompactDays(todayIso: String, countDays: Int): List<String> {
+        val lisbonTz = TimeZone.getTimeZone("Europe/Lisbon")
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = lisbonTz }
+        val compactFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = lisbonTz }
+        val base = runCatching { isoFmt.parse(todayIso) }.getOrNull() ?: Date()
+        return (1..countDays).map { offset ->
+            val cal = Calendar.getInstance(lisbonTz).apply {
+                time = base
+                add(Calendar.DAY_OF_MONTH, offset)
+            }
+            compactFmt.format(cal.time)
+        }
     }
 
     private fun parseUtcDate(isoUtc: String): Date? {

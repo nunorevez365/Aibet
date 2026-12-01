@@ -1252,23 +1252,40 @@ private fun HourlyMatchAnalysisCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val isNoFeedLive = entry is HourlyMatchEntry.Football && entry.analysis.rawMatch.isKickoffElapsedNoFeed
+                val pillBg = when {
+                    isNoFeedLive -> MaterialTheme.colorScheme.tertiaryContainer
+                    entry.isLive -> MaterialTheme.colorScheme.errorContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                }
+                val pillTextColor = when {
+                    isNoFeedLive -> MaterialTheme.colorScheme.tertiary
+                    entry.isLive -> MaterialTheme.colorScheme.error
+                    else -> accent
+                }
+                val pillBorder = when {
+                    isNoFeedLive -> BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f))
+                    entry.isLive -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                    else -> null
+                }
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (entry.isLive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                    border = if (entry.isLive) BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)) else null
+                    color = pillBg,
+                    border = pillBorder
                 ) {
                     Text(
-                        text = if (entry.isLive) {
-                            "LIVE ${entry.liveScoreText.ifBlank { "" }}".trim()
-                        } else {
-                            "PRÉ ${extractShortHourLabel(entry.kickoffLabel)}"
+                        text = when {
+                            isNoFeedLive -> entry.liveScoreText.ifBlank { "EM CURSO (s/ placar ESPN)" }
+                            entry.isLive -> "LIVE ${entry.liveScoreText.ifBlank { "" }}".trim()
+                            else -> "PRÉ ${extractShortHourLabel(entry.kickoffLabel)}"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (entry.isLive) MaterialTheme.colorScheme.error else accent,
+                        color = pillTextColor,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -1277,6 +1294,25 @@ private fun HourlyMatchAnalysisCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    val topValueOdd = (entry as? HourlyMatchEntry.Football)?.analysis?.valueOddsMarkets?.firstOrNull()
+                    if (topValueOdd != null) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = "+EV @${QuantFormatters.odd(topValueOdd.odd)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                     SentimentCompactChip(sentiment = sentiment)
                     WatchMatchBellButton(
                         isWatched = isWatched,

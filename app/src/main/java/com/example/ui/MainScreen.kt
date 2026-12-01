@@ -407,6 +407,8 @@ fun MainScreen(
                                     onSelectProSportMatch = viewModel::selectProSportMatch,
                                     onToggleFullMatrix = viewModel::toggleFull12x12Matrix,
                                     onUpdateMatchOdds = viewModel::updateMatchOdds,
+                                    onUpdateFootballLiveScore = viewModel::updateFootballManualLiveScore,
+                                    onClearFootballLiveScore = viewModel::clearFootballManualLiveScore,
                                     onUpdateBasketballOdds = viewModel::updateBasketballLinesAndOdds,
                                     onUpdateTennisOdds = viewModel::updateTennisLinesAndOdds,
                                     onUpdateProSportOdds = viewModel::updateProSportLinesAndOdds,
@@ -419,7 +421,11 @@ fun MainScreen(
                                 else -> HistoryRoiTab(
                                     slips = savedSlips,
                                     roiSummary = roiSummary,
+                                    adaptiveProfile = uiState.adaptiveProfile,
+                                    isAutoSettling = uiState.isAutoSettlingSlips,
+                                    lastAutoSettleMessage = uiState.lastAutoSettleMessage,
                                     activeFilter = uiState.historyFilter,
+                                    onAutoSettleNow = { viewModel.autoSettlePendingSlips(userInitiated = true) },
                                     onFilterChange = viewModel::setHistoryFilter,
                                     onMarkOutcome = viewModel::markSlipOutcome,
                                     onDeleteSlip = viewModel::deleteSavedSlip

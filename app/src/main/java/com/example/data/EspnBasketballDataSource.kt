@@ -324,11 +324,23 @@ class EspnBasketballDataSource {
         for (i in 0 until events.length()) {
             val ev = events.optJSONObject(i) ?: continue
             val id = ev.optString("id", "").ifBlank { "bk_${target.size}_$i" }
-            target.putIfAbsent(id, ev)
-
             val comp = ev.optJSONArray("competitions")?.optJSONObject(0)
             val state = comp?.optJSONObject("status")?.optJSONObject("type")?.optString("state", "")
                 .orEmpty().lowercase(Locale.ROOT)
+            val existing = target[id]
+            if (existing == null) {
+                target[id] = ev
+            } else {
+                val oldState = existing.optJSONArray("competitions")?.optJSONObject(0)
+                    ?.optJSONObject("status")?.optJSONObject("type")?.optString("state", "")
+                    .orEmpty().lowercase(Locale.ROOT)
+                val newRank = when (state) { "post" -> 3; "in" -> 2; else -> 1 }
+                val oldRank = when (oldState) { "post" -> 3; "in" -> 2; else -> 1 }
+                if (newRank > oldRank || (newRank == 2 && oldRank == 2)) {
+                    target[id] = ev
+                }
+            }
+
             if (state != "post") {
                 val utc = comp?.optString("date", ev.optString("date", "")) ?: ev.optString("date", "")
                 extractPortugalIsoDate(utc)?.let { observedDates.add(it) }

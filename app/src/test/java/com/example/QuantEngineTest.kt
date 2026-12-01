@@ -713,4 +713,262 @@ class QuantEngineTest {
             antiTrapBundle.slip1.selections.none { it.matchId == "late_trap" }
         )
     }
+
+    @Test
+    fun v211_espnLivePriorityMergeClockFallbackAndLeaguePrettifier_workAccurately() {
+        val espn = com.example.data.EspnLiveDataSource()
+
+        // 1. Live-state priority: "in" event must ALWAYS replace stale "pre" event for same match ID
+        val stalePreEvent = org.json.JSONObject(
+            """{
+                "id": "777001",
+                "date": "2026-12-01T07:00Z",
+                "competitions": [{
+                    "date": "2026-12-01T07:00Z",
+                    "status": { "clock": 0.0, "type": { "state": "pre", "name": "STATUS_SCHEDULED", "shortDetail": "07:00" } },
+                    "competitors": [
+                        { "homeAway": "home", "score": "0", "team": { "id": "1", "displayName": "Thailand" } },
+                        { "homeAway": "away", "score": "0", "team": { "id": "2", "displayName": "Malawi" } }
+                    ]
+                }]
+            }"""
+        )
+        val freshLiveEvent = org.json.JSONObject(
+            """{
+                "id": "777001",
+                "date": "2026-12-01T07:00Z",
+                "competitions": [{
+                    "date": "2026-12-01T07:00Z",
+                    "status": { "clock": 2640.0, "displayClock": "44'", "type": { "state": "in", "name": "STATUS_FIRST_HALF", "shortDetail": "44'" } },
+                    "competitors": [
+                        { "homeAway": "home", "score": "1", "team": { "id": "1", "displayName": "Thailand" } },
+                        { "homeAway": "away", "score": "0", "team": { "id": "2", "displayName": "Malawi" } }
+                    ]
+                }]
+            }"""
+        )
+        assertTrue("Fresh live event must override stale pre event", espn.shouldReplaceEvent(stalePreEvent, freshLiveEvent))
+        assertTrue("Stale pre event must never downgrade live event", !espn.shouldReplaceEvent(freshLiveEvent, stalePreEvent))
+
+        // 2. Clock-aware elapsed kickoff fallback (exact screenshot case: 07:00 kickoff at 07:44 with no ESPN feed)
+        val kickoffMs = espn.parseUtcDate("2026-12-01T07:00Z")!!.time
+        val at44MinLater = kickoffMs + 44L * 60_000L
+        val at140MinLater = kickoffMs + 140L * 60_000L
+        val bodySinglePre = """{"events": [${stalePreEvent}]}"""
+
+        val parsedAt44 = espn.parseScoreboardJsonForTest(
+            body = bodySinglePre,
+            slug = "2026-womens-international-friendly",
+            displayName = "2026-WOMENS-INTERNATIONAL-FRIENDLY",
+            allowedDatesWet = setOf("2026-12-01"),
+            includesToday = true,
+            nowMillis = at44MinLater
+        )
+        assertEquals(1, parsedAt44.size)
+        assertTrue("Match 44 min past kickoff must be flagged as live", parsedAt44[0].isLive)
+        assertTrue("Match without ESPN ticker must set isKickoffElapsedNoFeed", parsedAt44[0].isKickoffElapsedNoFeed)
+        assertTrue("Live text must show estimated ~44' minute", parsedAt44[0].liveScoreText.contains("~44'"))
+        assertEquals("Amigáveis Internacionais F.", parsedAt44[0].competicao)
+
+        // 3. Match >125 min past kickoff still stuck in "pre" must be dropped as zombie finished match
+        val parsedAt140 = espn.parseScoreboardJsonForTest(
+            body = bodySinglePre,
+            slug = "2026-womens-international-friendly",
+            displayName = "2026-WOMENS-INTERNATIONAL-FRIENDLY",
+            allowedDatesWet = setOf("2026-12-01"),
+            includesToday = true,
+            nowMillis = at140MinLater
+        )
+        assertEquals(0, parsedAt140.size)
+
+        // 4. QuantEngine never pretends 0-0 when isKickoffElapsedNoFeed == true, and warns user
+        val noFeedAnalysis = QuantEngine.analyzeMatch(parsedAt44[0])
+        assertTrue(
+            "No-feed live match must warn user to sync Betclic score",
+            noFeedAnalysis.sentiment.summary.contains("Betclic")
+        )
+    }
+
+    @Test
+    fun v220_adaptiveAiCalibrator_slipAutoSettler_activeSentiment_exactScores_andHalfTimeWinDraw() {
+        // 1. AdaptiveQuantCalibrator: Losing history triggers Defensive auto-adaptation & protects min odd margin
+        val lostLegsJson = com.example.quant.AdaptiveQuantCalibrator.encodeLegsJson(
+            listOf(
+                com.example.quant.TrackedLegRecord(
+                    sport = "FOOTBALL",
+                    matchId = "espn_por.1_9001",
+                    competition = "Liga Portugal",
+                    homeTeam = "Benfica",
+                    awayTeam = "Porto",
+                    marketCode = "OVER_25",
+                    marketLabel = "Mais de 2.5 Golos",
+                    numericLine = 2.5,
+                    odd = 1.85,
+                    predictedProb = 0.62,
+                    kickoffIsoDate = "2026-12-01",
+                    marketFamily = com.example.quant.AdaptiveQuantCalibrator.FAMILY_FOOTBALL_GOALS
+                )
+            )
+        )
+        val wonLegsJson = com.example.quant.AdaptiveQuantCalibrator.encodeLegsJson(
+            listOf(
+                com.example.quant.TrackedLegRecord(
+                    sport = "FOOTBALL",
+                    matchId = "espn_eng.1_9002",
+                    competition = "Premier League",
+                    homeTeam = "Arsenal",
+                    awayTeam = "Chelsea",
+                    marketCode = "DC_1X",
+                    marketLabel = "Dupla Hipótese 1X",
+                    numericLine = Double.NaN,
+                    odd = 1.32,
+                    predictedProb = 0.78,
+                    kickoffIsoDate = "2026-12-01",
+                    marketFamily = com.example.quant.AdaptiveQuantCalibrator.FAMILY_FOOTBALL_DC
+                )
+            )
+        )
+        val losingSlips = listOf(
+            com.example.data.BetSlipEntity(
+                id = 1, createdAtMillis = 1000L, cycleLabel = "CICLO", slipCategory = "S1",
+                title = "Boletim 1", selectionsSummary = "Benfica vs Porto • Mais de 2.5 Golos @ 1.85",
+                combinedOdd = 1.85, stake = 5.0, isFreebet = true, expectedValue = 1.2,
+                trueProbability = 0.62, status = "LOST", netProfit = 0.0, legsJson = lostLegsJson
+            ),
+            com.example.data.BetSlipEntity(
+                id = 2, createdAtMillis = 2000L, cycleLabel = "CICLO", slipCategory = "S2",
+                title = "Boletim 2", selectionsSummary = "Benfica vs Porto • Mais de 2.5 Golos @ 1.85",
+                combinedOdd = 1.85, stake = 5.0, isFreebet = true, expectedValue = 1.2,
+                trueProbability = 0.62, status = "LOST", netProfit = 0.0, legsJson = lostLegsJson
+            ),
+            com.example.data.BetSlipEntity(
+                id = 3, createdAtMillis = 3000L, cycleLabel = "CICLO", slipCategory = "S3",
+                title = "Boletim 3", selectionsSummary = "Benfica vs Porto • Mais de 2.5 Golos @ 1.85",
+                combinedOdd = 1.85, stake = 5.0, isFreebet = true, expectedValue = 1.2,
+                trueProbability = 0.62, status = "LOST", netProfit = 0.0, legsJson = lostLegsJson
+            ),
+            com.example.data.BetSlipEntity(
+                id = 4, createdAtMillis = 4000L, cycleLabel = "CICLO", slipCategory = "S1",
+                title = "Boletim 1", selectionsSummary = "Arsenal vs Chelsea • Dupla Hipótese 1X @ 1.32",
+                combinedOdd = 1.32, stake = 5.0, isFreebet = true, expectedValue = 0.9,
+                trueProbability = 0.78, status = "WON", netProfit = 1.60, legsJson = wonLegsJson
+            )
+        )
+        val defensiveProfile = com.example.quant.AdaptiveQuantCalibrator.buildProfile(losingSlips, "12:00")
+        assertEquals("AUTO-DEFESA", defensiveProfile.modeBadge)
+        assertTrue("Defensive mode must increase shrinkage to curb overconfidence", defensiveProfile.probabilityShrinkage >= 0.08)
+        assertTrue("Defensive mode must preserve odd margin >= 1.30", defensiveProfile.minOddMargin >= 1.30)
+        assertTrue(
+            "Double chance reliability must exceed penalized Over/Under reliability",
+            defensiveProfile.reliabilityFor(com.example.quant.AdaptiveQuantCalibrator.FAMILY_FOOTBALL_DC) >
+                defensiveProfile.reliabilityFor(com.example.quant.AdaptiveQuantCalibrator.FAMILY_FOOTBALL_GOALS)
+        )
+
+        // 2. SlipAutoSettler deterministic grading (Football 1X2, 1X, Over 2.5, BTTS, 1P Win, 2P Draw, Exact Score)
+        val settler = com.example.data.SlipAutoSettler()
+        val finishedFb = com.example.data.FinishedEventScore(
+            eventId = "9001",
+            sport = com.example.quant.SportMode.FOOTBALL,
+            homeTeam = "SL Benfica",
+            awayTeam = "FC Porto",
+            homeScore = 2,
+            awayScore = 1,
+            homeHalfScore = 1,
+            awayHalfScore = 0,
+            homePeriodScores = listOf(1, 1),
+            awayPeriodScores = listOf(0, 1),
+            statusDetail = "FT"
+        )
+        assertEquals(
+            com.example.data.LegOutcome.WON,
+            settler.gradeLeg(
+                com.example.quant.TrackedLegRecord("FOOTBALL", "espn_por.1_9001", "Liga Portugal", "Benfica", "Porto", "HOME_WIN", "Vitória Casa (1)", Double.NaN, 1.95, 0.56, "2026-12-01", "FOOTBALL_1X2"),
+                finishedFb
+            )
+        )
+        assertEquals(
+            com.example.data.LegOutcome.WON,
+            settler.gradeLeg(
+                com.example.quant.TrackedLegRecord("FOOTBALL", "espn_por.1_9001", "Liga Portugal", "Benfica", "Porto", "EXACT", "Resultado Certo 2-1", Double.NaN, 8.50, 0.13, "2026-12-01", "FOOTBALL_EXACT"),
+                finishedFb
+            )
+        )
+        assertEquals(
+            com.example.data.LegOutcome.WON,
+            settler.gradeLeg(
+                com.example.quant.TrackedLegRecord("FOOTBALL", "espn_por.1_9001", "Liga Portugal", "Benfica", "Porto", "1P_1", "1.ª Parte Casa (1P 1)", Double.NaN, 2.30, 0.45, "2026-12-01", "FOOTBALL_HALFTIME"),
+                finishedFb
+            )
+        )
+        assertEquals(
+            com.example.data.LegOutcome.WON,
+            settler.gradeLeg(
+                com.example.quant.TrackedLegRecord("FOOTBALL", "espn_por.1_9001", "Liga Portugal", "Benfica", "Porto", "2P_X", "2.ª Parte Empate (2P X)", Double.NaN, 2.60, 0.40, "2026-12-01", "FOOTBALL_HALFTIME"),
+                finishedFb
+            )
+        )
+        assertEquals(
+            com.example.data.LegOutcome.LOST,
+            settler.gradeLeg(
+                com.example.quant.TrackedLegRecord("FOOTBALL", "espn_por.1_9001", "Liga Portugal", "Benfica", "Porto", "UNDER_25", "Menos de 2.5 Golos", 2.5, 1.80, 0.55, "2026-12-01", "FOOTBALL_GOALS"),
+                finishedFb
+            )
+        )
+        val legacyEntity = com.example.data.BetSlipEntity(
+            id = 99, createdAtMillis = 5000L, cycleLabel = "CICLO", slipCategory = "S1",
+            title = "Boletim Legado",
+            selectionsSummary = "Benfica vs Porto • Mais de 2.5 Golos @ 1.85\nArsenal vs Chelsea → Dupla Hipótese 1X @ 1.32",
+            combinedOdd = 2.44, stake = 5.0, isFreebet = true, expectedValue = 1.5, trueProbability = 0.50
+        )
+        val parsedLegacy = settler.parseLegacySummaryToLegs(legacyEntity)
+        assertEquals(2, parsedLegacy.size)
+        assertEquals("Benfica", parsedLegacy[0].homeTeam)
+        assertEquals("Porto", parsedLegacy[0].awayTeam)
+
+        // 3. Active Market Sentiment + Value Odds (+EV) + Top-6 Exact Scorelines + 1P/2P Win/Draw
+        val valueMatch = RawMatchData(
+            id = "val_1", dataHoraWet = "2026-12-01 20:00 WET", competicao = "Liga Portugal",
+            equipaCasa = "Sporting CP", equipaFora = "Estoril",
+            xgCasaEstimado = 2.35, xgForaEstimado = 0.75, lesoesChave = "Sem baixas relevantes",
+            eloCasaEstimado = 1830.0, eloForaEstimado = 1520.0,
+            odd1 = 1.68, oddX = 4.20, odd2 = 6.20, oddOver25 = 1.92, oddUnder35 = 1.55, oddBtts = 2.05,
+            marketSentimentNote = "Consenso forte a favor do Sporting CP com momento ofensivo alto."
+        )
+        val cautionMatch = valueMatch.copy(
+            id = "val_2",
+            marketSentimentNote = "Cautela: armadilha de mercado com várias lesões e rotação no onze."
+        )
+        val valAnalysis = QuantEngine.analyzeMatch(valueMatch)
+        val cautAnalysis = QuantEngine.analyzeMatch(cautionMatch)
+        assertEquals("Top exact scorelines must include Top 6", 6, valAnalysis.topScorelines.size)
+        assertTrue("Top-3 exact score coverage must be positive", valAnalysis.exactScoreTop3CoverageProb in 0.15..0.65)
+        assertTrue("Value odds scanner must flag mispriced +EV markets", valAnalysis.valueOddsMarkets.isNotEmpty())
+        assertTrue(
+            "Active sentiment must adjust Home λ higher on strong consensus than on caution trap",
+            valAnalysis.adjustedLambdaHome > cautAnalysis.adjustedLambdaHome
+        )
+
+        val halfProfile = com.example.quant.ProTipsterEngine.computeFootballHalfTimeProfile(valAnalysis)
+        val sum1H = halfProfile.prob1HHome + halfProfile.prob1HDraw + halfProfile.prob1HAway
+        val sum2H = halfProfile.prob2HHome + halfProfile.prob2HDraw + halfProfile.prob2HAway
+        assertEquals("1P 1X2 probabilities must sum to 1.0", 1.0, sum1H, 0.02)
+        assertEquals("2P 1X2 probabilities must sum to 1.0", 1.0, sum2H, 0.02)
+        assertTrue("1P best pick recommendation must be populated", halfProfile.best1HResultLabel.isNotBlank())
+        assertTrue("2P best pick recommendation must be populated", halfProfile.best2HResultLabel.isNotBlank())
+        assertTrue("1P 1X probability must equal 1+X", halfProfile.prob1H1X >= halfProfile.prob1HHome)
+        assertEquals("Top HT/FT combos must return Top 4", 4, halfProfile.topHtFtCombos.size)
+
+        // 4. Tennis & ProSports D-1/D/D+1 date expansion & live-priority merge
+        val tennisDs = com.example.data.EspnTennisDataSource()
+        val expandedTennisDays = tennisDs.expandCompactDaysAround(listOf("2026-12-01"))
+        assertTrue("Tennis date expansion must include D-1, D, and D+1", expandedTennisDays.size >= 3)
+
+        val proDs = com.example.data.EspnProSportsDataSource()
+        val expandedUsDays = proDs.expandCompactDaysForUsTimezone(listOf("2026-12-01"))
+        assertTrue("US ProSports date expansion must include D-1, D, and D+1", expandedUsDays.size >= 3)
+        val preNhl = org.json.JSONObject("""{"id":"nhl1","competitions":[{"status":{"type":{"state":"pre"}}}]}""")
+        val liveNhl = org.json.JSONObject("""{"id":"nhl1","competitions":[{"status":{"type":{"state":"in"}}}]}""")
+        assertTrue("Live NHL event must override pre NHL event", proDs.shouldReplaceEvent(preNhl, liveNhl))
+        assertTrue("Pre NHL event must never override live NHL event", !proDs.shouldReplaceEvent(liveNhl, preNhl))
+    }
 }

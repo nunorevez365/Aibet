@@ -39,10 +39,15 @@ class ProSportsRepository(
             uncappedToday = false,
             fastLivePulse = false
         )
-        if (payload.matches.size < 2) {
+        if (payload.matches.isEmpty()) {
             throw IllegalStateException(
-                payload.diagnosticError ?: "Sem jogos suficientes de ${sport.label} nos dias escolhidos."
+                payload.diagnosticError ?: "Sem jogos oficiais de ${sport.label} disponíveis no calendário ESPN atual."
             )
+        }
+        val windowHint = if (payload.expandedUpcomingWindow) {
+            " (próxima jornada oficial ESPN carregada automaticamente)"
+        } else {
+            ""
         }
         return ProSportFetchResult(
             sport = sport,
@@ -50,7 +55,7 @@ class ProSportsRepository(
             matches = payload.matches,
             sources = payload.sources,
             searchQueries = listOf("ESPN • ${sport.label}"),
-            modelSummaryNote = "${payload.matches.size} eventos oficiais de ${sport.label} analisados com dados reais ESPN."
+            modelSummaryNote = "${payload.matches.size} eventos oficiais de ${sport.label} analisados com dados reais ESPN$windowHint."
         )
     }
 
