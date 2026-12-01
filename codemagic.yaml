@@ -40,12 +40,14 @@ workflows:
       - name: Verify app/google-services.json (required for default_web_client_id)
         script: |
           set -e
-          if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+          if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          elif [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
             echo "$GOOGLE_SERVICES_JSON_BASE64" | (base64 -D 2>/dev/null || base64 -d) > app/google-services.json
           fi
           if [ ! -s app/google-services.json ]; then
             echo "ERROR: app/google-services.json is missing from the GitHub repo!"
-            echo "Download app/google-services.json from Firebase Console (or AI Studio explorer) and commit it to app/google-services.json (or set GOOGLE_SERVICES_JSON_BASE64 in Codemagic)."
+            echo "Upload app/google-services.json to the app/ folder in GitHub, or set GOOGLE_SERVICES_JSON (raw JSON) / GOOGLE_SERVICES_JSON_BASE64 in Codemagic Environment Variables."
             exit 1
           fi
           if ! grep -q '"client_type": 3' app/google-services.json && ! grep -q '"client_type":3' app/google-services.json; then
