@@ -5,22 +5,37 @@ workflows:
     instance_type: mac_mini_m2
     environment:
       java: 21
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
+        - $HOME/.gradle-dist
+        - $HOME/.android/build-cache
+        - $ANDROID_SDK_ROOT/platforms/android-36.1
+        - $ANDROID_SDK_ROOT/build-tools/36.0.0
     scripts:
-      - name: Configure Android SDK and accept licenses
+      - name: Configure Android SDK and licenses
         script: |
           SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           echo "sdk.dir=$SDK_DIR" > "$CM_BUILD_DIR/local.properties"
-          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          else
-            yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          if [ ! -f "$SDK_DIR/licenses/android-sdk-license" ]; then
+            if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+              yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+            else
+              yes | sdkmanager --licenses > /dev/null 2>&1 || true
+            fi
           fi
 
-      - name: Install Gradle 9.3.1
+      - name: Ensure Gradle 9.3.1 (cached)
         script: |
-          curl -fsSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle-9.3.1.zip
-          unzip -qo /tmp/gradle-9.3.1.zip -d /tmp
-          /tmp/gradle-9.3.1/bin/gradle --version
+          GRADLE_HOME="$HOME/.gradle-dist/gradle-9.3.1"
+          if [ ! -x "$GRADLE_HOME/bin/gradle" ]; then
+            mkdir -p "$HOME/.gradle-dist"
+            curl -fsSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle-9.3.1.zip
+            unzip -qo /tmp/gradle-9.3.1.zip -d "$HOME/.gradle-dist"
+            rm -f /tmp/gradle-9.3.1.zip
+          fi
+          "$GRADLE_HOME/bin/gradle" --version
 
       - name: Ensure debug keystore exists on runner
         script: |
@@ -39,11 +54,20 @@ workflows:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build BetQuant AI Debug APK
+      - name: Build BetQuant AI Debug APK (fast cached build)
         script: |
-          /tmp/gradle-9.3.1/bin/gradle :app:assembleDebug --no-daemon --stacktrace
+          "$HOME/.gradle-dist/gradle-9.3.1/bin/gradle" :app:assembleDebug \
+            --no-daemon \
+            --build-cache \
+            --parallel \
+            --no-watch-fs \
+            --console=plain \
+            -Dorg.gradle.vfs.watch=false \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
+            -x lint -x test
           cp app/build/outputs/apk/debug/app-debug.apk BetQuantAI.apk
+          rm -f "$HOME/.gradle/caches/modules-2/modules-2.lock"
+          rm -rf "$HOME/.gradle/caches/"*/plugin-resolution/ "$HOME/.gradle/caches/journal-1/"
 
     artifacts:
       - BetQuantAI.apk
-      - app/build/outputs/apk/debug/app-debug.apk

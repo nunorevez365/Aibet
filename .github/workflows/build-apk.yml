@@ -49,7 +49,7 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug --no-daemon --build-cache --parallel --no-watch-fs --console=plain -x lint -x test
 
       - name: Rename APK for direct mobile install
         run: cp app/build/outputs/apk/debug/app-debug.apk BetQuantAI.apk
