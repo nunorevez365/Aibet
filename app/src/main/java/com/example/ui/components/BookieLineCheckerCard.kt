@@ -20,17 +20,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GppGood
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.Warning
@@ -67,6 +71,7 @@ import com.example.quant.LiveTennisTelemetry
 import com.example.quant.MatchQuantAnalysis
 import com.example.quant.ProTipsterEngine
 import com.example.quant.SecondHalf1X2Result
+import com.example.quant.SportMode
 import com.example.quant.TennisMatchAnalysis
 import com.example.quant.TennisQuantEngine
 import com.example.ui.QuantFormatters
@@ -107,6 +112,7 @@ fun BasketballBookieLineCheckerCard(
     },
     modifier: Modifier = Modifier
 ) {
+    val whatsAppPublisher = LocalWhatsAppTipPublisher.current
     var selectedTab by remember(analysis.rawMatch.id) { mutableStateOf(BasketballCheckerTab.TOTAL_POINTS) }
 
     val defaultTotalLine = remember(analysis.rawMatch.id, live.isLive, live.liveProjectedTotal) {
@@ -311,7 +317,30 @@ fun BasketballBookieLineCheckerCard(
                     BookieEvaluationResultPanel(
                         eval = eval,
                         overLabel = "${tr("MAIS", "OVER")} ${String.format(Locale.US, "%.1f", eval.line)}",
-                        underLabel = "${tr("MENOS", "UNDER")} ${String.format(Locale.US, "%.1f", eval.line)}"
+                        underLabel = "${tr("MENOS", "UNDER")} ${String.format(Locale.US, "%.1f", eval.line)}",
+                        onSharePick = if (whatsAppPublisher != null) {
+                            {
+                                val pickOver = eval.probOver >= eval.probUnder
+                                val lineStr = String.format(Locale.US, "%.1f", eval.line)
+                                val prob = if (pickOver) eval.probOver else eval.probUnder
+                                val fairOdd = if (pickOver) eval.fairOddOver else eval.fairOddUnder
+                                whatsAppPublisher(
+                                    WhatsAppTipDraft(
+                                        sport = SportMode.BASKETBALL,
+                                        matchId = analysis.rawMatch.id,
+                                        competition = analysis.rawMatch.competicao,
+                                        matchTitle = "${analysis.rawMatch.equipaCasa} vs ${analysis.rawMatch.equipaFora}",
+                                        selectionLabel = if (pickOver) "Total Pontos: Mais $lineStr" else "Total Pontos: Menos $lineStr",
+                                        odd = parsedOdd ?: fairOdd,
+                                        fairMinOdd = fairOdd,
+                                        probability = prob,
+                                        isLive = analysis.rawMatch.isLive,
+                                        liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                        stake = 0.0
+                                    )
+                                )
+                            }
+                        } else null
                     )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -684,7 +713,31 @@ fun BasketballBookieLineCheckerCard(
                     BookieEvaluationResultPanel(
                         eval = teamTotalEval,
                         overLabel = "${tr("MAIS", "OVER")} ${String.format(Locale.US, "%.1f", teamTotalEval.line)}",
-                        underLabel = "${tr("MENOS", "UNDER")} ${String.format(Locale.US, "%.1f", teamTotalEval.line)}"
+                        underLabel = "${tr("MENOS", "UNDER")} ${String.format(Locale.US, "%.1f", teamTotalEval.line)}",
+                        onSharePick = if (whatsAppPublisher != null) {
+                            {
+                                val pickOver = teamTotalEval.probOver >= teamTotalEval.probUnder
+                                val teamName = if (teamTotalIsHome) analysis.rawMatch.equipaCasa else analysis.rawMatch.equipaFora
+                                val lineStr = String.format(Locale.US, "%.1f", teamTotalEval.line)
+                                val prob = if (pickOver) teamTotalEval.probOver else teamTotalEval.probUnder
+                                val fairOdd = if (pickOver) teamTotalEval.fairOddOver else teamTotalEval.fairOddUnder
+                                whatsAppPublisher(
+                                    WhatsAppTipDraft(
+                                        sport = SportMode.BASKETBALL,
+                                        matchId = analysis.rawMatch.id,
+                                        competition = analysis.rawMatch.competicao,
+                                        matchTitle = "${analysis.rawMatch.equipaCasa} vs ${analysis.rawMatch.equipaFora}",
+                                        selectionLabel = if (pickOver) "$teamName • Mais $lineStr pts" else "$teamName • Menos $lineStr pts",
+                                        odd = parsedOdd ?: fairOdd,
+                                        fairMinOdd = fairOdd,
+                                        probability = prob,
+                                        isLive = analysis.rawMatch.isLive,
+                                        liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                        stake = 0.0
+                                    )
+                                )
+                            }
+                        } else null
                     )
                 }
             }
@@ -700,7 +753,27 @@ fun BasketballBookieLineCheckerCard(
                         alt.marketTag.contains("Handicap Final", ignoreCase = true) -> BasketballCheckerTab.FULL_HANDICAP
                         else -> BasketballCheckerTab.TOTAL_POINTS
                     }
-                }
+                },
+                onShareAlternative = if (whatsAppPublisher != null) {
+                    { alt ->
+                        whatsAppPublisher(
+                            WhatsAppTipDraft(
+                                sport = SportMode.BASKETBALL,
+                                matchId = analysis.rawMatch.id,
+                                competition = analysis.rawMatch.competicao,
+                                matchTitle = "${analysis.rawMatch.equipaCasa} vs ${analysis.rawMatch.equipaFora}",
+                                selectionLabel = "${alt.marketTag}: ${alt.pickLabel}",
+                                odd = alt.fairOdd,
+                                fairMinOdd = alt.fairOdd,
+                                probability = alt.probability,
+                                isLive = analysis.rawMatch.isLive,
+                                liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                stake = 0.0,
+                                note = alt.reason
+                            )
+                        )
+                    }
+                } else null
             )
         }
     }
@@ -938,7 +1011,8 @@ private fun BasketballHandicapResultPanel(
 @Composable
 private fun BetclicPlanoBAlternativesSection(
     alternatives: List<BetclicLiveAlternative>,
-    onSelectAlternative: (BetclicLiveAlternative) -> Unit
+    onSelectAlternative: (BetclicLiveAlternative) -> Unit,
+    onShareAlternative: ((BetclicLiveAlternative) -> Unit)? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -950,8 +1024,8 @@ private fun BetclicPlanoBAlternativesSection(
             )
             Text(
                 text = tr(
-                    "Quando a casa fecha os Totais de Pontos, usa estes mercados abertos (toca para abrir):",
-                    "When the bookie locks Point Totals, use these open markets (tap to open):"
+                    "Toca para testar no verificador ou no ícone de envio para copiar/WhatsApp:",
+                    "Tap to test in checker or tap the send icon to copy/WhatsApp:"
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -973,7 +1047,7 @@ private fun BetclicPlanoBAlternativesSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(start = 12.dp, end = if (onShareAlternative != null) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1016,6 +1090,21 @@ private fun BetclicPlanoBAlternativesSection(
                             fontFamily = MonoFontFamily,
                             color = MaterialTheme.colorScheme.secondary
                         )
+                    }
+                    if (onShareAlternative != null) {
+                        IconButton(
+                            onClick = { onShareAlternative(alt) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("planob_share_alt_$idx")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = tr("Copiar / WhatsApp", "Copy / WhatsApp"),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1065,6 +1154,7 @@ fun FootballBookieLineCheckerCard(
     live: LiveFootballTelemetry,
     modifier: Modifier = Modifier
 ) {
+    val whatsAppPublisher = LocalWhatsAppTipPublisher.current
     var checkerMode by remember(analysis.rawMatch.id) { mutableStateOf(FootballCheckerMode.GOALS) }
     val defaultScope = remember(analysis.rawMatch.id, live.isLive, live.isFirstHalf) {
         if (live.isLive && live.isFirstHalf) FootballLineScope.FIRST_HALF else FootballLineScope.FULL_MATCH
@@ -1270,7 +1360,37 @@ fun FootballBookieLineCheckerCard(
                 BookieEvaluationResultPanel(
                     eval = eval,
                     overLabel = "${tr("ACIMA", "OVER")} ${String.format(Locale.US, "%.1f", eval.line)}",
-                    underLabel = "${tr("ABAIXO", "UNDER")} ${String.format(Locale.US, "%.1f", eval.line)}"
+                    underLabel = "${tr("ABAIXO", "UNDER")} ${String.format(Locale.US, "%.1f", eval.line)}",
+                    onSharePick = if (whatsAppPublisher != null) {
+                        {
+                            val pickOver = eval.probOver >= eval.probUnder
+                            val lineStr = String.format(Locale.US, "%.1f", eval.line)
+                            val scopeLabel = when (selectedScope) {
+                                FootballLineScope.FULL_MATCH -> "Jogo Todo"
+                                FootballLineScope.FIRST_HALF -> "1.ª Parte"
+                                FootballLineScope.SECOND_HALF -> "2.ª Parte"
+                                FootballLineScope.HOME_TEAM -> analysis.rawMatch.equipaCasa
+                                FootballLineScope.AWAY_TEAM -> analysis.rawMatch.equipaFora
+                            }
+                            val prob = if (pickOver) eval.probOver else eval.probUnder
+                            val fairOdd = if (pickOver) eval.fairOddOver else eval.fairOddUnder
+                            whatsAppPublisher(
+                                WhatsAppTipDraft(
+                                    sport = SportMode.FOOTBALL,
+                                    matchId = analysis.rawMatch.id,
+                                    competition = analysis.rawMatch.competicao,
+                                    matchTitle = "${analysis.rawMatch.equipaCasa} vs ${analysis.rawMatch.equipaFora}",
+                                    selectionLabel = "$scopeLabel • ${if (pickOver) "Mais" else "Menos"} $lineStr Golos",
+                                    odd = parsedOdd ?: fairOdd,
+                                    fairMinOdd = fairOdd,
+                                    probability = prob,
+                                    isLive = analysis.rawMatch.isLive,
+                                    liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                    stake = 0.0
+                                )
+                            )
+                        }
+                    } else null
                 )
             } else {
                 // Football Handicap Mode (±0.5, ±1.5, ±2.5)
@@ -1306,7 +1426,32 @@ fun FootballBookieLineCheckerCard(
                     testTag = "football_hc_odd_input"
                 )
 
-                GenericHandicapResultPanel(eval = hcEval)
+                GenericHandicapResultPanel(
+                    eval = hcEval,
+                    onSharePick = if (whatsAppPublisher != null) {
+                        {
+                            val pickA = hcEval.probSideA >= hcEval.probSideB
+                            val sideLabel = if (pickA) hcEval.sideALabel else hcEval.sideBLabel
+                            val prob = if (pickA) hcEval.probSideA else hcEval.probSideB
+                            val fairOdd = if (pickA) hcEval.fairOddA else hcEval.fairOddB
+                            whatsAppPublisher(
+                                WhatsAppTipDraft(
+                                    sport = SportMode.FOOTBALL,
+                                    matchId = analysis.rawMatch.id,
+                                    competition = analysis.rawMatch.competicao,
+                                    matchTitle = "${analysis.rawMatch.equipaCasa} vs ${analysis.rawMatch.equipaFora}",
+                                    selectionLabel = "Handicap: $sideLabel",
+                                    odd = parsedOdd ?: fairOdd,
+                                    fairMinOdd = fairOdd,
+                                    probability = prob,
+                                    isLive = analysis.rawMatch.isLive,
+                                    liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                    stake = 0.0
+                                )
+                            )
+                        }
+                    } else null
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1319,7 +1464,27 @@ fun FootballBookieLineCheckerCard(
                     } else {
                         FootballCheckerMode.GOALS
                     }
-                }
+                },
+                onShareAlternative = if (whatsAppPublisher != null) {
+                    { alt ->
+                        whatsAppPublisher(
+                            WhatsAppTipDraft(
+                                sport = SportMode.FOOTBALL,
+                                matchId = analysis.rawMatch.id,
+                                competition = analysis.rawMatch.competicao,
+                                matchTitle = "${analysis.rawMatch.equipaCasa} vs ${analysis.rawMatch.equipaFora}",
+                                selectionLabel = "${alt.marketTag}: ${alt.pickLabel}",
+                                odd = alt.fairOdd,
+                                fairMinOdd = alt.fairOdd,
+                                probability = alt.probability,
+                                isLive = analysis.rawMatch.isLive,
+                                liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                stake = 0.0,
+                                note = alt.reason
+                            )
+                        )
+                    }
+                } else null
             )
         }
     }
@@ -1338,6 +1503,7 @@ fun TennisBookieLineCheckerCard(
     live: LiveTennisTelemetry,
     modifier: Modifier = Modifier
 ) {
+    val whatsAppPublisher = LocalWhatsAppTipPublisher.current
     var selectedTab by remember(analysis.rawMatch.id) { mutableStateOf(TennisCheckerTab.TOTAL_GAMES) }
     val playedLiveGames = remember(analysis.rawMatch.id, analysis.rawMatch.liveScoreText, live.isLive) {
         if (live.isLive) ProTipsterEngine.livePlayedTennisGames(analysis.rawMatch.liveScoreText) else 0
@@ -1539,7 +1705,30 @@ fun TennisBookieLineCheckerCard(
                     BookieEvaluationResultPanel(
                         eval = gamesEval,
                         overLabel = "${tr("MAIS", "OVER")} ${String.format(Locale.US, "%.1f", gamesEval.line)}",
-                        underLabel = "${tr("MENOS", "UNDER")} ${String.format(Locale.US, "%.1f", gamesEval.line)}"
+                        underLabel = "${tr("MENOS", "UNDER")} ${String.format(Locale.US, "%.1f", gamesEval.line)}",
+                        onSharePick = if (whatsAppPublisher != null) {
+                            {
+                                val pickOver = gamesEval.probOver >= gamesEval.probUnder
+                                val lineStr = String.format(Locale.US, "%.1f", gamesEval.line)
+                                val prob = if (pickOver) gamesEval.probOver else gamesEval.probUnder
+                                val fairOdd = if (pickOver) gamesEval.fairOddOver else gamesEval.fairOddUnder
+                                whatsAppPublisher(
+                                    WhatsAppTipDraft(
+                                        sport = SportMode.TENNIS,
+                                        matchId = analysis.rawMatch.id,
+                                        competition = analysis.rawMatch.torneio,
+                                        matchTitle = "${analysis.rawMatch.jogador1} vs ${analysis.rawMatch.jogador2}",
+                                        selectionLabel = if (pickOver) "Total Jogos: Mais $lineStr" else "Total Jogos: Menos $lineStr",
+                                        odd = parsedOdd ?: fairOdd,
+                                        fairMinOdd = fairOdd,
+                                        probability = prob,
+                                        isLive = analysis.rawMatch.isLive,
+                                        liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                        stake = 0.0
+                                    )
+                                )
+                            }
+                        } else null
                     )
                 }
 
@@ -1595,7 +1784,32 @@ fun TennisBookieLineCheckerCard(
                         testTag = "tennis_hc_odd_input"
                     )
 
-                    GenericHandicapResultPanel(eval = gameHcEval)
+                    GenericHandicapResultPanel(
+                        eval = gameHcEval,
+                        onSharePick = if (whatsAppPublisher != null) {
+                            {
+                                val pickA = gameHcEval.probSideA >= gameHcEval.probSideB
+                                val sideLabel = if (pickA) gameHcEval.sideALabel else gameHcEval.sideBLabel
+                                val prob = if (pickA) gameHcEval.probSideA else gameHcEval.probSideB
+                                val fairOdd = if (pickA) gameHcEval.fairOddA else gameHcEval.fairOddB
+                                whatsAppPublisher(
+                                    WhatsAppTipDraft(
+                                        sport = SportMode.TENNIS,
+                                        matchId = analysis.rawMatch.id,
+                                        competition = analysis.rawMatch.torneio,
+                                        matchTitle = "${analysis.rawMatch.jogador1} vs ${analysis.rawMatch.jogador2}",
+                                        selectionLabel = "Handicap Jogos: $sideLabel",
+                                        odd = parsedOdd ?: fairOdd,
+                                        fairMinOdd = fairOdd,
+                                        probability = prob,
+                                        isLive = analysis.rawMatch.isLive,
+                                        liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                        stake = 0.0
+                                    )
+                                )
+                            }
+                        } else null
+                    )
                 }
 
                 TennisCheckerTab.SET_HANDICAP -> {
@@ -1631,7 +1845,32 @@ fun TennisBookieLineCheckerCard(
                         testTag = "tennis_set_hc_odd_input"
                     )
 
-                    GenericHandicapResultPanel(eval = setHcEval)
+                    GenericHandicapResultPanel(
+                        eval = setHcEval,
+                        onSharePick = if (whatsAppPublisher != null) {
+                            {
+                                val pickA = setHcEval.probSideA >= setHcEval.probSideB
+                                val sideLabel = if (pickA) setHcEval.sideALabel else setHcEval.sideBLabel
+                                val prob = if (pickA) setHcEval.probSideA else setHcEval.probSideB
+                                val fairOdd = if (pickA) setHcEval.fairOddA else setHcEval.fairOddB
+                                whatsAppPublisher(
+                                    WhatsAppTipDraft(
+                                        sport = SportMode.TENNIS,
+                                        matchId = analysis.rawMatch.id,
+                                        competition = analysis.rawMatch.torneio,
+                                        matchTitle = "${analysis.rawMatch.jogador1} vs ${analysis.rawMatch.jogador2}",
+                                        selectionLabel = "Handicap Sets: $sideLabel",
+                                        odd = parsedOdd ?: fairOdd,
+                                        fairMinOdd = fairOdd,
+                                        probability = prob,
+                                        isLive = analysis.rawMatch.isLive,
+                                        liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                        stake = 0.0
+                                    )
+                                )
+                            }
+                        } else null
+                    )
                 }
             }
 
@@ -1645,7 +1884,27 @@ fun TennisBookieLineCheckerCard(
                         alt.marketTag.contains("Jogos", ignoreCase = true) && alt.marketTag.contains("Handicap", ignoreCase = true) -> TennisCheckerTab.GAME_HANDICAP
                         else -> TennisCheckerTab.TOTAL_GAMES
                     }
-                }
+                },
+                onShareAlternative = if (whatsAppPublisher != null) {
+                    { alt ->
+                        whatsAppPublisher(
+                            WhatsAppTipDraft(
+                                sport = SportMode.TENNIS,
+                                matchId = analysis.rawMatch.id,
+                                competition = analysis.rawMatch.torneio,
+                                matchTitle = "${analysis.rawMatch.jogador1} vs ${analysis.rawMatch.jogador2}",
+                                selectionLabel = "${alt.marketTag}: ${alt.pickLabel}",
+                                odd = alt.fairOdd,
+                                fairMinOdd = alt.fairOdd,
+                                probability = alt.probability,
+                                isLive = analysis.rawMatch.isLive,
+                                liveScoreOrTime = if (analysis.rawMatch.isLive) "LIVE ${analysis.rawMatch.liveScoreText}".trim() else analysis.rawMatch.dataHoraWet,
+                                stake = 0.0,
+                                note = alt.reason
+                            )
+                        )
+                    }
+                } else null
             )
         }
     }
@@ -1653,7 +1912,8 @@ fun TennisBookieLineCheckerCard(
 
 @Composable
 private fun GenericHandicapResultPanel(
-    eval: HandicapLineEvaluation
+    eval: HandicapLineEvaluation,
+    onSharePick: (() -> Unit)? = null
 ) {
     val fracA = eval.probSideA.toFloat().coerceIn(0.05f, 0.95f)
     val verdictAccent = if (eval.isTrap) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -1666,7 +1926,7 @@ private fun GenericHandicapResultPanel(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "${loc(eval.sideALabel)}: ${QuantFormatters.percent(eval.probSideA)} (≥@${QuantFormatters.odd(eval.fairOddA)})",
@@ -1674,19 +1934,20 @@ private fun GenericHandicapResultPanel(
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "${loc(eval.sideBLabel)}: ${QuantFormatters.percent(eval.probSideB)} (≥@${QuantFormatters.odd(eval.fairOddB)})",
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.secondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
         }
         Row(
@@ -1755,6 +2016,34 @@ private fun GenericHandicapResultPanel(
                         fontWeight = FontWeight.Bold,
                         color = if (edgePct >= 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
+                }
+                if (onSharePick != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    OutlinedButton(
+                        onClick = onSharePick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("checker_handicap_share_whatsapp"),
+                        border = BorderStroke(1.dp, verdictAccent.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                            contentColor = verdictAccent
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = tr("Copiar / Enviar Tip no WhatsApp", "Copy / Send Tip to WhatsApp"),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -1844,7 +2133,8 @@ private fun BookieOddOptionalInput(
 private fun BookieEvaluationResultPanel(
     eval: BookieLineEvaluation,
     overLabel: String,
-    underLabel: String
+    underLabel: String,
+    onSharePick: (() -> Unit)? = null
 ) {
     val overFrac = eval.probOver.toFloat().coerceIn(0.05f, 0.95f)
     val verdictAccent = when (eval.verdict) {
@@ -1859,24 +2149,31 @@ private fun BookieEvaluationResultPanel(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Dual Over vs Under probability bar
+        // Dual Over vs Under probability bar (spaced cleanly so labels never collide)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "$overLabel: ${QuantFormatters.percent(eval.probOver)} (≥@${QuantFormatters.odd(eval.fairOddOver)})",
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = "$underLabel: ${QuantFormatters.percent(eval.probUnder)} (≥@${QuantFormatters.odd(eval.fairOddUnder)})",
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.secondary
+                color = MaterialTheme.colorScheme.secondary,
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
         }
         Row(
@@ -1950,6 +2247,34 @@ private fun BookieEvaluationResultPanel(
                         fontWeight = FontWeight.Bold,
                         color = if (edgePct >= 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
+                }
+                if (onSharePick != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    OutlinedButton(
+                        onClick = onSharePick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("checker_line_share_whatsapp"),
+                        border = BorderStroke(1.dp, verdictAccent.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                            contentColor = verdictAccent
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = tr("Copiar / Enviar Tip no WhatsApp", "Copy / Send Tip to WhatsApp"),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

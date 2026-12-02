@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -223,12 +224,6 @@ fun CommunityVipTab(
                 }
             }
             else -> {
-                if (state.settings.globalAnnouncement.isNotBlank()) {
-                    item(key = "vip_announcement") {
-                        GlobalAnnouncementCard(text = state.settings.globalAnnouncement)
-                    }
-                }
-
                 item(key = "vip_tips_header") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -290,31 +285,139 @@ fun CommunityVipTab(
     }
 }
 
+fun openExternalContactOrLink(context: Context, raw: String): Boolean {
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return false
+    val resolvedUrl = when {
+        trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true) -> trimmed
+        trimmed.startsWith("wa.me/", ignoreCase = true) || trimmed.startsWith("chat.whatsapp.com/", ignoreCase = true) || trimmed.startsWith("t.me/", ignoreCase = true) -> "https://$trimmed"
+        trimmed.startsWith("@") && trimmed.length > 2 -> "https://t.me/${trimmed.removePrefix("@")}"
+        trimmed.contains("@") && trimmed.contains(".") && !trimmed.contains(" ") -> "mailto:$trimmed"
+        else -> {
+            val digits = trimmed.filter { it.isDigit() }
+            if (digits.length >= 9) "https://wa.me/$digits" else ""
+        }
+    }
+    if (resolvedUrl.isBlank()) return false
+    return runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(resolvedUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        true
+    }.getOrDefault(false)
+}
+
+fun resolveCommunityGroupLabel(url: String, isEn: Boolean): String {
+    val lower = url.lowercase()
+    return when {
+        lower.contains("whatsapp") || lower.contains("wa.me") ->
+            if (isEn) "Join WhatsApp Group" else "Entrar no Grupo WhatsApp"
+        lower.contains("t.me") || lower.contains("telegram") ->
+            if (isEn) "Open Telegram Channel" else "Abrir Canal Telegram"
+        else ->
+            if (isEn) "Open Community Group" else "Abrir Grupo da Comunidade"
+    }
+}
+
 @Composable
-fun GlobalAnnouncementCard(text: String, modifier: Modifier = Modifier) {
+fun GlobalAnnouncementCard(
+    text: String,
+    supportContact: String = "",
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val hasAnnouncement = text.isNotBlank()
+    val hasSupport = supportContact.isNotBlank()
+    if (!hasAnnouncement && !hasSupport) return
+
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("global_announcement_banner"),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f))
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = Icons.Filled.Campaign,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
-            )
+            if (hasAnnouncement) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Campaign,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
+            }
+            if (hasSupport) {
+                Surface(
+                    onClick = {
+                        if (!openExternalContactOrLink(context, supportContact)) {
+                            clipboard.setText(AnnotatedString(supportContact))
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("topbar_private_chat_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Forum,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = tr(
+                                    "Chat Privado • Pedir Código / Suporte",
+                                    "Private Chat • Request Code / Support"
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.OpenInNew,
+                            contentDescription = tr("Abrir chat privado", "Open private chat"),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -878,6 +981,60 @@ fun AccountAndLicenseSection(
                     }
                 }
 
+                val accountContext = LocalContext.current
+                val accountClipboard = LocalClipboardManager.current
+                val isEnAccount = s.language == com.example.ui.AppLanguage.EN
+                val supportUrl = state.settings.supportContact.trim()
+                val groupUrl = state.settings.telegramJoinUrl.trim()
+
+                if (supportUrl.isNotBlank() || groupUrl.isNotBlank()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    if (supportUrl.isNotBlank()) {
+                        Button(
+                            onClick = {
+                                if (!openExternalContactOrLink(accountContext, supportUrl)) {
+                                    accountClipboard.setText(AnnotatedString(supportUrl))
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("account_private_chat_button")
+                        ) {
+                            Icon(Icons.Filled.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = tr("Falar no Chat Privado (Pedir Código)", "Open Private Chat (Get Code)"),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (groupUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                if (!openExternalContactOrLink(accountContext, groupUrl)) {
+                                    accountClipboard.setText(AnnotatedString(groupUrl))
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("account_group_link_button")
+                        ) {
+                            Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = resolveCommunityGroupLabel(groupUrl, isEnAccount),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
                 OutlinedButton(
                     onClick = onSignOut,
                     modifier = Modifier
@@ -900,8 +1057,11 @@ fun LicenseLockOverlay(
     onRefresh: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val isEn = s.language == com.example.ui.AppLanguage.EN
     val context = LocalContext.current
-    val telegramUrl = state.settings.telegramJoinUrl
+    val clipboard = LocalClipboardManager.current
+    val groupUrl = state.settings.telegramJoinUrl.trim()
+    val supportUrl = state.settings.supportContact.trim()
 
     Column(
         modifier = Modifier
@@ -951,11 +1111,35 @@ fun LicenseLockOverlay(
             onRedeemKey = onRedeemKey
         )
 
-        if (telegramUrl.startsWith("https://", ignoreCase = true) || telegramUrl.startsWith("http://", ignoreCase = true)) {
+        if (supportUrl.isNotBlank()) {
             Button(
                 onClick = {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(telegramUrl)))
+                    if (!openExternalContactOrLink(context, supportUrl)) {
+                        clipboard.setText(AnnotatedString(supportUrl))
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("license_private_chat_button")
+            ) {
+                Icon(Icons.Filled.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = tr("Falar Privado no WhatsApp • Pedir Código", "Private WhatsApp Chat • Request Code"),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (groupUrl.isNotBlank()) {
+            Button(
+                onClick = {
+                    if (!openExternalContactOrLink(context, groupUrl)) {
+                        clipboard.setText(AnnotatedString(groupUrl))
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
@@ -966,7 +1150,12 @@ fun LicenseLockOverlay(
             ) {
                 Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(s.openTelegramChannel, fontWeight = FontWeight.Bold)
+                Text(
+                    text = resolveCommunityGroupLabel(groupUrl, isEn),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 

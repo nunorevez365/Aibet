@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridOn
@@ -62,11 +63,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.quant.AdaptiveQuantCalibrator
 import com.example.quant.MarketEvaluation
 import com.example.quant.MatchQuantAnalysis
 import com.example.quant.ProTipsterEngine
 import com.example.quant.QuantEngine
 import com.example.quant.SportMode
+import com.example.quant.TrackedLegRecord
 import com.example.ui.AnalysisUiState
 import com.example.ui.BetUiState
 import com.example.ui.QuantFormatters
@@ -373,7 +376,7 @@ fun QuantMatrixTab(
                         } else {
                             selectedMatch.rawMatch.dataHoraWet
                         },
-                        stake = uiState.budgetAmount.coerceAtLeast(1.0),
+                        stake = 0.0,
                         recommendedUnits = proTriple.third.recommendedUnits,
                         gradeLabel = "${proTriple.third.grade.badge} (${proTriple.third.grade.label})"
                     )
@@ -384,7 +387,8 @@ fun QuantMatrixTab(
                     rawMatch = selectedMatch.rawMatch
                 )
                 FootballTeamGoalsLiveCard(
-                    profile = teamGoalsProfile
+                    profile = teamGoalsProfile,
+                    rawMatch = selectedMatch.rawMatch
                 )
                 FootballBookieLineCheckerCard(
                     analysis = selectedMatch,
@@ -404,6 +408,7 @@ fun QuantMatrixTab(
 
         item(key = "market_valuation_${selectedMatch.rawMatch.id}") {
             MarketValuationTableCard(
+                match = selectedMatch,
                 markets = selectedMatch.markets,
                 valueOddsMarkets = selectedMatch.valueOddsMarkets,
                 onEditOddsClick = { showOddsDialog = true }
@@ -952,6 +957,7 @@ private fun DixonColesHeatmapCard(
             }
 
             // Top 6 Most Probable Exact Scorelines (Resultados Corretos Betclic + Cobertura Top-3)
+            val whatsAppPublisher = LocalWhatsAppTipPublisher.current
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -960,8 +966,8 @@ private fun DixonColesHeatmapCard(
                 ) {
                     Text(
                         text = tr(
-                            "Resultados Certos • Top ${match.topScorelines.size} (Odd Justa)",
-                            "Exact Scores • Top ${match.topScorelines.size} (Fair Odd)"
+                            "Resultados Certos • Top ${match.topScorelines.size} (toca p/ WhatsApp)",
+                            "Exact Scores • Top ${match.topScorelines.size} (tap for WhatsApp)"
                         ),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
@@ -992,7 +998,44 @@ private fun DixonColesHeatmapCard(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(match.topScorelines) { rank, score ->
                         val isTopPick = rank == 0
+                        val raw = match.rawMatch
+                        val scoreLabel = "Resultado Certo ${score.homeGoals}-${score.awayGoals}"
                         Surface(
+                            onClick = {
+                                whatsAppPublisher?.invoke(
+                                    WhatsAppTipDraft(
+                                        sport = SportMode.FOOTBALL,
+                                        matchId = raw.id,
+                                        competition = raw.competicao,
+                                        matchTitle = "${raw.equipaCasa} vs ${raw.equipaFora}",
+                                        selectionLabel = scoreLabel,
+                                        odd = score.fairBetclicOdd,
+                                        fairMinOdd = score.fairBetclicOdd,
+                                        probability = score.probability,
+                                        isLive = raw.isLive,
+                                        liveScoreOrTime = if (raw.isLive) "LIVE ${raw.liveScoreText}".trim() else raw.dataHoraWet,
+                                        stake = 0.0,
+                                        trackedLegs = listOf(
+                                            TrackedLegRecord(
+                                                sport = SportMode.FOOTBALL.name,
+                                                matchId = raw.id,
+                                                competition = raw.competicao,
+                                                homeTeam = raw.equipaCasa,
+                                                awayTeam = raw.equipaFora,
+                                                marketCode = "EXACT_${score.homeGoals}_${score.awayGoals}",
+                                                marketLabel = scoreLabel,
+                                                odd = score.fairBetclicOdd,
+                                                predictedProb = score.probability,
+                                                kickoffIsoDate = raw.dataHoraWet.take(10),
+                                                marketFamily = "EXACT_SCORE"
+                                            )
+                                        )
+                                    )
+                                )
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("matrix_exact_score_${score.homeGoals}_${score.awayGoals}"),
                             shape = RoundedCornerShape(8.dp),
                             color = if (isTopPick) {
                                 MaterialTheme.colorScheme.primaryContainer
@@ -1013,13 +1056,26 @@ private fun DixonColesHeatmapCard(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Text(
-                                    text = if (isTopPick) "#1 • ${score.homeGoals} - ${score.awayGoals}" else "${score.homeGoals} - ${score.awayGoals}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontFamily = MonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isTopPick) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = if (isTopPick) "#1 • ${score.homeGoals} - ${score.awayGoals}" else "${score.homeGoals} - ${score.awayGoals}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isTopPick) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (whatsAppPublisher != null) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Send,
+                                            contentDescription = tr("Copiar / WhatsApp", "Copy / WhatsApp"),
+                                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "${QuantFormatters.percent(score.probability)} • @${QuantFormatters.odd(score.fairBetclicOdd)}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -1114,10 +1170,47 @@ private fun DixonColesHeatmapCard(
 
 @Composable
 private fun MarketValuationTableCard(
+    match: MatchQuantAnalysis,
     markets: List<MarketEvaluation>,
     valueOddsMarkets: List<MarketEvaluation> = emptyList(),
     onEditOddsClick: () -> Unit
 ) {
+    val whatsAppPublisher = LocalWhatsAppTipPublisher.current
+    val raw = match.rawMatch
+
+    fun shareFootballMarket(eval: MarketEvaluation) {
+        whatsAppPublisher?.invoke(
+            WhatsAppTipDraft(
+                sport = SportMode.FOOTBALL,
+                matchId = raw.id,
+                competition = raw.competicao,
+                matchTitle = "${raw.equipaCasa} vs ${raw.equipaFora}",
+                selectionLabel = eval.effectiveDisplayName,
+                odd = eval.odd,
+                fairMinOdd = (1.0 / eval.trueProbability.coerceIn(0.05, 0.99)).coerceIn(1.02, 50.0),
+                probability = eval.trueProbability,
+                isLive = raw.isLive,
+                liveScoreOrTime = if (raw.isLive) "LIVE ${raw.liveScoreText}".trim() else raw.dataHoraWet,
+                stake = 0.0,
+                trackedLegs = listOf(
+                    TrackedLegRecord(
+                        sport = SportMode.FOOTBALL.name,
+                        matchId = raw.id,
+                        competition = raw.competicao,
+                        homeTeam = raw.equipaCasa,
+                        awayTeam = raw.equipaFora,
+                        marketCode = eval.market.name,
+                        marketLabel = eval.effectiveDisplayName,
+                        odd = eval.odd,
+                        predictedProb = eval.trueProbability,
+                        kickoffIsoDate = raw.dataHoraWet.take(10),
+                        marketFamily = AdaptiveQuantCalibrator.classifyFootballMarketFamily(eval.market.name)
+                    )
+                )
+            )
+        )
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -1142,11 +1235,23 @@ private fun MarketValuationTableCard(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
                     )
-                    Text(
-                        text = tr("Odds de Valor (+EV) & Gestão", "Value Odds (+EV) & Sizing"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr("Odds de Valor (+EV) & Gestão", "Value Odds (+EV) & Sizing"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (whatsAppPublisher != null) {
+                            Text(
+                                text = tr(
+                                    "Toca em qualquer valor ou mercado para copiar/WhatsApp com o teu risco.",
+                                    "Tap any value chip or market row to copy/WhatsApp using your risk."
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
 
                 if (valueOddsMarkets.isNotEmpty()) {
@@ -1161,39 +1266,54 @@ private fun MarketValuationTableCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = tr("Odds de Valor Detetadas (${valueOddsMarkets.size}):", "Value Odds Detected (${valueOddsMarkets.size}):"),
+                                text = tr("Odds de Valor Detetadas (${valueOddsMarkets.size}) • Toca p/ WhatsApp:", "Value Odds Detected (${valueOddsMarkets.size}) • Tap for WhatsApp:"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                itemsIndexed(valueOddsMarkets) { _, ev ->
+                                itemsIndexed(valueOddsMarkets) { idx, ev ->
                                     Surface(
+                                        onClick = { shareFootballMarket(ev) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("matrix_value_chip_$idx"),
                                         shape = RoundedCornerShape(8.dp),
                                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
                                     ) {
-                                        Column(
+                                        Row(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Text(
-                                                text = "${loc(ev.effectiveCode)} • @${QuantFormatters.odd(ev.odd)}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontFamily = MonoFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                            Text(
-                                                text = "${loc(ev.valueOddBadge ?: "+EV")} • Edge ${QuantFormatters.signedPercentFraction(ev.edge)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontFamily = MonoFontFamily,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
+                                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                Text(
+                                                    text = "${loc(ev.effectiveCode)} • @${QuantFormatters.odd(ev.odd)}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontFamily = MonoFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                                Text(
+                                                    text = "${loc(ev.valueOddBadge ?: "+EV")} • Edge ${QuantFormatters.signedPercentFraction(ev.edge)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = MonoFontFamily,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                            if (whatsAppPublisher != null) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                                    contentDescription = tr("Publicar Tip no WhatsApp", "Publish Tip to WhatsApp"),
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1230,10 +1350,13 @@ private fun MarketValuationTableCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(tr("Mercado", "Market"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.25f))
-                Text(tr("Odd", "Odd"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.75f))
-                Text(tr("Real/Casa", "Real/Book"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.30f))
-                Text("Edge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.95f))
-                Text("Stake", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.85f))
+                Text(tr("Odd", "Odd"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.70f))
+                Text(tr("Real/Casa", "Real/Book"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.20f))
+                Text("Edge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.90f))
+                Text("Stake", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.80f))
+                if (whatsAppPublisher != null) {
+                    Spacer(modifier = Modifier.width(22.dp))
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -1245,6 +1368,11 @@ private fun MarketValuationTableCard(
                     MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
                 }
                 Surface(
+                    onClick = { shareFootballMarket(eval) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("matrix_market_row_${eval.market.name}"),
                     shape = RoundedCornerShape(8.dp),
                     color = rowBg
                 ) {
@@ -1269,7 +1397,7 @@ private fun MarketValuationTableCard(
                             textAlign = TextAlign.End,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.weight(0.75f)
+                            modifier = Modifier.weight(0.70f)
                         )
                         Text(
                             text = "${QuantFormatters.percent(eval.trueProbability)}/${QuantFormatters.percent(eval.impliedProbability)}",
@@ -1278,7 +1406,7 @@ private fun MarketValuationTableCard(
                             textAlign = TextAlign.End,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.weight(1.30f)
+                            modifier = Modifier.weight(1.20f)
                         )
                         Text(
                             text = QuantFormatters.signedPercentFraction(eval.edge),
@@ -1288,7 +1416,7 @@ private fun MarketValuationTableCard(
                             textAlign = TextAlign.End,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.weight(0.95f)
+                            modifier = Modifier.weight(0.90f)
                         )
                         Text(
                             text = if (eval.quarterKellyFraction > 0.0) {
@@ -1301,8 +1429,17 @@ private fun MarketValuationTableCard(
                             textAlign = TextAlign.End,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.weight(0.85f)
+                            modifier = Modifier.weight(0.80f)
                         )
+                        if (whatsAppPublisher != null) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = tr("Copiar / WhatsApp", "Copy / WhatsApp"),
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

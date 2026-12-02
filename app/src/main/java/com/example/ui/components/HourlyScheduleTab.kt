@@ -1558,7 +1558,7 @@ private fun HourlyMatchAnalysisCard(
                                 probability = tipProb,
                                 isLive = entry.isLive,
                                 liveScoreOrTime = liveOrTime,
-                                stake = 10.0,
+                                stake = 0.0,
                                 recommendedUnits = tipsterSummary.first.recommendedUnits,
                                 gradeLabel = "${tipsterSummary.first.grade.badge} (${tipsterSummary.first.grade.label})"
                             )

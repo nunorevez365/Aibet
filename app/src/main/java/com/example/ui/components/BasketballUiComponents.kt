@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.quant.AdaptiveQuantCalibrator
 import com.example.quant.BasketballAnalysisBundle
 import com.example.quant.BasketballMarketEvaluation
 import com.example.quant.BasketballMarketType
@@ -73,6 +75,7 @@ import com.example.quant.BasketballMatchAnalysis
 import com.example.quant.BasketballQuantEngine
 import com.example.quant.BasketballSlip
 import com.example.quant.LiveBasketballPeriodBreakdown
+import com.example.quant.TrackedLegRecord
 import com.example.quant.LiveBasketballTelemetry
 import com.example.quant.LivePeriodRow
 import com.example.quant.LivePeriodStatus
@@ -750,7 +753,7 @@ fun BasketballMatrixContent(
                         } else {
                             selectedMatch.rawMatch.dataHoraWet
                         },
-                        stake = uiState.budgetAmount.coerceAtLeast(1.0),
+                        stake = 0.0,
                         recommendedUnits = proInsight.recommendedUnits,
                         gradeLabel = "${proInsight.grade.badge} (${proInsight.grade.label})"
                     )
@@ -785,6 +788,7 @@ fun BasketballMatrixContent(
 
         item(key = "basket_markets_${selectedMatch.rawMatch.id}") {
             BasketballMarketTableCard(
+                match = selectedMatch,
                 markets = selectedMatch.markets,
                 onEditOddsClick = { showOddsDialog = true }
             )
@@ -1419,9 +1423,12 @@ private fun MarginDistributionCard(match: BasketballMatchAnalysis) {
 
 @Composable
 private fun BasketballMarketTableCard(
+    match: BasketballMatchAnalysis,
     markets: List<BasketballMarketEvaluation>,
     onEditOddsClick: () -> Unit
 ) {
+    val whatsAppPublisher = LocalWhatsAppTipPublisher.current
+    val raw = match.rawMatch
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -1446,11 +1453,20 @@ private fun BasketballMarketTableCard(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.tertiary
                     )
-                    Text(
-                        text = tr("Mercados • Valor & Gestão", "Markets • Value & Sizing"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr("Mercados • Valor & Gestão", "Markets • Value & Sizing"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (whatsAppPublisher != null) {
+                            Text(
+                                text = tr("Toca em qualquer mercado para copiar/WhatsApp com o teu risco.", "Tap any market row to copy/WhatsApp using your risk."),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
                 OutlinedButton(
                     onClick = onEditOddsClick,
@@ -1475,10 +1491,13 @@ private fun BasketballMarketTableCard(
             }
 
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text(tr("Mercado / Linha", "Market / Line"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.55f))
-                Text("Odd", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.65f))
-                Text(tr("Real", "True"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.75f))
-                Text("Edge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.85f))
+                Text(tr("Mercado / Linha", "Market / Line"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.50f))
+                Text("Odd", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.60f))
+                Text(tr("Real", "True"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.70f))
+                Text("Edge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.80f))
+                if (whatsAppPublisher != null) {
+                    Spacer(modifier = Modifier.width(22.dp))
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -1489,7 +1508,47 @@ private fun BasketballMarketTableCard(
                 } else {
                     MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
                 }
-                Surface(shape = RoundedCornerShape(8.dp), color = rowBg) {
+                Surface(
+                    onClick = {
+                        whatsAppPublisher?.invoke(
+                            WhatsAppTipDraft(
+                                sport = com.example.quant.SportMode.BASKETBALL,
+                                matchId = raw.id,
+                                competition = raw.competicao,
+                                matchTitle = "${raw.equipaCasa} vs ${raw.equipaFora}",
+                                selectionLabel = eval.lineLabel,
+                                odd = eval.odd,
+                                fairMinOdd = (1.0 / eval.trueProbability.coerceIn(0.05, 0.99)).coerceIn(1.02, 50.0),
+                                probability = eval.trueProbability,
+                                isLive = raw.isLive,
+                                liveScoreOrTime = if (raw.isLive) "LIVE ${raw.liveScoreText}".trim() else raw.dataHoraWet,
+                                stake = 0.0,
+                                trackedLegs = listOf(
+                                    TrackedLegRecord(
+                                        sport = com.example.quant.SportMode.BASKETBALL.name,
+                                        matchId = raw.id,
+                                        competition = raw.competicao,
+                                        homeTeam = raw.equipaCasa,
+                                        awayTeam = raw.equipaFora,
+                                        marketCode = eval.market.name,
+                                        marketLabel = eval.lineLabel,
+                                        numericLine = eval.numericLine,
+                                        odd = eval.odd,
+                                        predictedProb = eval.trueProbability,
+                                        kickoffIsoDate = raw.dataHoraWet.take(10),
+                                        marketFamily = AdaptiveQuantCalibrator.FAMILY_BASKETBALL
+                                    )
+                                )
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("basket_market_row_${eval.market.name}"),
+                    shape = RoundedCornerShape(8.dp),
+                    color = rowBg
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1503,7 +1562,7 @@ private fun BasketballMarketTableCard(
                             color = if (isPositive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1.55f)
+                            modifier = Modifier.weight(1.50f)
                         )
                         Text(
                             text = QuantFormatters.odd(eval.odd),
@@ -1513,7 +1572,7 @@ private fun BasketballMarketTableCard(
                             textAlign = TextAlign.End,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.weight(0.65f)
+                            modifier = Modifier.weight(0.60f)
                         )
                         Text(
                             text = QuantFormatters.percent(eval.trueProbability),
@@ -1522,7 +1581,7 @@ private fun BasketballMarketTableCard(
                             textAlign = TextAlign.End,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.weight(0.75f)
+                            modifier = Modifier.weight(0.70f)
                         )
                         Text(
                             text = QuantFormatters.signedPercentFraction(eval.edge),
@@ -1532,8 +1591,17 @@ private fun BasketballMarketTableCard(
                             textAlign = TextAlign.End,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.weight(0.85f)
+                            modifier = Modifier.weight(0.80f)
                         )
+                        if (whatsAppPublisher != null) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = tr("Copiar / WhatsApp", "Copy / WhatsApp"),
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

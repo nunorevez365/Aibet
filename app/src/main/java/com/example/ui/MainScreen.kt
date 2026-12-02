@@ -408,9 +408,14 @@ fun MainScreen(
                                 onVersionClick = { showVersionDialog = true }
                             )
 
-                            if (communityState.settings.globalAnnouncement.isNotBlank() && !hideNavChrome) {
+                            val showTopAnnouncementOrSupport =
+                                (communityState.settings.globalAnnouncement.isNotBlank() ||
+                                    communityState.settings.supportContact.isNotBlank()) &&
+                                    !communityState.isProfileLoading
+                            if (showTopAnnouncementOrSupport) {
                                 GlobalAnnouncementCard(
                                     text = communityState.settings.globalAnnouncement,
+                                    supportContact = communityState.settings.supportContact,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                                 )
                             }
@@ -649,11 +654,10 @@ fun MainScreen(
                 Text(
                     text = tr(
                         stringResource(R.string.app_version_changelog),
-                        "• Default Real Bankroll & Auto Risk Control (v2.5.0): opens in Real Bankroll mode with automatic 3% stake per bet (2%/3%/5%/10% quick presets + editable stake when sharing).\n" +
-                            "• 3 Extra Basketball & Tennis Multiples: dedicated Safe Basketball, Elite Tennis, and Hybrid Combo slips with auto risk stake and ROI auto-settlement.\n" +
-                            "• Betclic.pt Match Finder: every slip leg shows Sport › Competition › Kickoff › Market and a 1-tap search keyword copy pill, prioritizing major Betclic leagues.\n" +
-                            "• Community Tip Sharing: all licensed members can copy or share any slip, live pick, or Official VIP Tip to WhatsApp in 1 tap, plus GREEN/RED result copying in ROI.\n" +
-                            "• Includes Cloud VIP Licenses, Admin Panel, Telegram publishing, bilingual PT/EN UI, Live Radar, and Auto-Adaptive Quant Engine."
+                        "• 1-Tap WhatsApp Copy on Every Matrix Market (v2.5.1): tap any Team Goal Over/Under tile, Bookie Checker verdict, Plan B alternative, Top-6 Exact Score, +EV Value chip, or market row across all sports to copy/send to WhatsApp.\n" +
+                            "• Strict Risk-Based ROI Stake: all single tips and Matrix picks automatically save using your configured risk % (e.g. 3% of bankroll) unless you manually edit the stake.\n" +
+                            "• Top Private Chat Link for Codes: direct private WhatsApp link pinned at the top banner (including the license screen) alongside automatic WhatsApp Group / Telegram button detection.\n" +
+                            "• Includes Real Bankroll default, 3 Extra Basketball/Tennis Multiples, Betclic.pt Match Finder, Cloud VIP Licenses, Admin Panel, bilingual PT/EN UI, Live Radar, and Auto-Adaptive Quant Engine."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -481,7 +481,7 @@ private fun RadarSignalCard(
                                         probability = signal.probability,
                                         isLive = signal.isLive,
                                         liveScoreOrTime = signal.liveScoreOrTime,
-                                        stake = 10.0,
+                                        stake = 0.0,
                                         note = signal.summary
                                     )
                                 )

@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
@@ -69,10 +70,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.quant.AdaptiveQuantCalibrator
 import com.example.quant.BetclicLiveAlternative
 import com.example.quant.BookieLineVerdict
 import com.example.quant.LivePeriodStatus
 import com.example.quant.ProSportAnalysisBundle
+import com.example.quant.TrackedLegRecord
 import com.example.quant.ProSportCheckerScope
 import com.example.quant.ProSportLiveTelemetry
 import com.example.quant.ProSportMarketEvaluation
@@ -697,7 +700,7 @@ fun ProSportMatrixContent(
                     } else {
                         selectedMatch.rawMatch.dataHoraWet
                     },
-                    stake = uiState.budgetAmount.coerceAtLeast(1.0),
+                    stake = 0.0,
                     recommendedUnits = tipsterInsight.recommendedUnits,
                     gradeLabel = "${tipsterInsight.grade.badge} (${tipsterInsight.grade.label})"
                 )
@@ -1335,6 +1338,8 @@ private fun ProSportMarketsTableCard(
     match: ProSportMatchAnalysis,
     accent: Color
 ) {
+    val whatsAppPublisher = LocalWhatsAppTipPublisher.current
+    val raw = match.rawMatch
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1357,17 +1362,64 @@ private fun ProSportMarketsTableCard(
                     tint = accent,
                     modifier = Modifier.size(18.dp)
                 )
-                Text(
-                    text = tr("Todos os Mercados Betclic (${match.markets.size})", "All Betclic Markets (${match.markets.size})"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tr("Todos os Mercados Betclic (${match.markets.size})", "All Betclic Markets (${match.markets.size})"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (whatsAppPublisher != null) {
+                        Text(
+                            text = tr("Toca em qualquer mercado para copiar/WhatsApp com o teu risco.", "Tap any market to copy/WhatsApp using your risk."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 match.markets.forEach { m ->
-                    ProSportMarketRow(eval = m, accent = accent)
+                    ProSportMarketRow(
+                        eval = m,
+                        accent = accent,
+                        onShare = if (whatsAppPublisher != null) {
+                            {
+                                whatsAppPublisher(
+                                    WhatsAppTipDraft(
+                                        sport = raw.sport,
+                                        matchId = raw.id,
+                                        competition = raw.competicao,
+                                        matchTitle = "${raw.equipaCasa} vs ${raw.equipaFora}",
+                                        selectionLabel = m.lineLabel,
+                                        odd = m.odd,
+                                        fairMinOdd = ProSportQuantEngine.fairBetclicOdd(m.trueProbability),
+                                        probability = m.trueProbability,
+                                        isLive = raw.isLive,
+                                        liveScoreOrTime = if (raw.isLive) "LIVE ${raw.liveScoreText}".trim() else raw.dataHoraWet,
+                                        stake = 0.0,
+                                        trackedLegs = listOf(
+                                            TrackedLegRecord(
+                                                sport = raw.sport.name,
+                                                matchId = raw.id,
+                                                competition = raw.competicao,
+                                                homeTeam = raw.equipaCasa,
+                                                awayTeam = raw.equipaFora,
+                                                marketCode = m.market.name,
+                                                marketLabel = m.lineLabel,
+                                                numericLine = m.numericLine,
+                                                odd = m.odd,
+                                                predictedProb = m.trueProbability,
+                                                kickoffIsoDate = raw.dataHoraWet.take(10),
+                                                marketFamily = AdaptiveQuantCalibrator.FAMILY_PRO_SPORTS
+                                            )
+                                        )
+                                    )
+                                )
+                            }
+                        } else null
+                    )
                 }
             }
         }
@@ -1377,13 +1429,19 @@ private fun ProSportMarketsTableCard(
 @Composable
 private fun ProSportMarketRow(
     eval: ProSportMarketEvaluation,
-    accent: Color
+    accent: Color,
+    onShare: (() -> Unit)? = null
 ) {
     val edgeColor = if (eval.edge >= 0.015) MaterialTheme.colorScheme.primary
     else if (eval.edge >= 0.0) MaterialTheme.colorScheme.secondary
     else MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
+        onClick = { onShare?.invoke() },
+        enabled = onShare != null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
     ) {
@@ -1424,6 +1482,15 @@ private fun ProSportMarketRow(
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = MonoFontFamily,
                     color = edgeColor
+                )
+            }
+            if (onShare != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = tr("Copiar / WhatsApp", "Copy / WhatsApp"),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

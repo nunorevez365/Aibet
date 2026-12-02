@@ -64,6 +64,7 @@ import com.example.quant.RawBasketballMatchData
 import com.example.quant.RawMatchData
 import com.example.quant.RawTennisMatchData
 import com.example.quant.SharpGrade
+import com.example.quant.SportMode
 import com.example.quant.StakeMode
 import com.example.quant.TennisQuantEngine
 import com.example.ui.QuantFormatters
@@ -637,6 +638,25 @@ fun FootballHalfTimeAnalysisCard(
             }
 
             // Side-by-side 1.ª Parte vs 2.ª Parte Betclic Markets (Golos + Quem Ganha ou Empata 1X2 / 1X / X2)
+            val whatsAppPublisher = LocalWhatsAppTipPublisher.current
+            fun shareHalfPick(label: String, prob: Double, odd: Double) {
+                whatsAppPublisher?.invoke(
+                    WhatsAppTipDraft(
+                        sport = SportMode.FOOTBALL,
+                        matchId = rawMatch.id,
+                        competition = rawMatch.competicao,
+                        matchTitle = "${rawMatch.equipaCasa} vs ${rawMatch.equipaFora}",
+                        selectionLabel = label,
+                        odd = odd,
+                        fairMinOdd = odd,
+                        probability = prob,
+                        isLive = rawMatch.isLive,
+                        liveScoreOrTime = if (rawMatch.isLive) "LIVE ${rawMatch.liveScoreText}".trim() else rawMatch.dataHoraWet,
+                        stake = 0.0
+                    )
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -662,6 +682,9 @@ fun FootballHalfTimeAnalysisCard(
                     bestPickProb = halfProfile.best1HResultProb,
                     bestPickOdd = halfProfile.best1HResultFairOdd,
                     accent = accent1H,
+                    onShareBestPick = if (whatsAppPublisher != null && halfProfile.best1HResultLabel.isNotBlank()) {
+                        { shareHalfPick("1.ª Parte • ${halfProfile.best1HResultLabel}", halfProfile.best1HResultProb, halfProfile.best1HResultFairOdd) }
+                    } else null,
                     modifier = Modifier.weight(1f)
                 )
                 HalfMarketsColumnCard(
@@ -685,6 +708,9 @@ fun FootballHalfTimeAnalysisCard(
                     bestPickProb = halfProfile.best2HResultProb,
                     bestPickOdd = halfProfile.best2HResultFairOdd,
                     accent = accent2H,
+                    onShareBestPick = if (whatsAppPublisher != null && halfProfile.best2HResultLabel.isNotBlank()) {
+                        { shareHalfPick("2.ª Parte • ${halfProfile.best2HResultLabel}", halfProfile.best2HResultProb, halfProfile.best2HResultFairOdd) }
+                    } else null,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -746,7 +772,7 @@ fun FootballHalfTimeAnalysisCard(
             if (halfProfile.topHtFtCombos.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = tr("Intervalo / Final (HT/FT • Top 4):", "Half-Time / Full-Time (HT/FT • Top 4):"),
+                        text = tr("Intervalo / Final (HT/FT • Top 4 — toca p/ WhatsApp):", "Half-Time / Full-Time (HT/FT • Top 4 — tap for WhatsApp):"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -758,13 +784,17 @@ fun FootballHalfTimeAnalysisCard(
                         halfProfile.topHtFtCombos.take(4).forEach { (combo, prob) ->
                             val fairHtFt = (1.0 / prob.coerceAtLeast(0.03) * 0.94).coerceAtLeast(1.05)
                             Surface(
-                                modifier = Modifier.weight(1f),
+                                onClick = { shareHalfPick("Intervalo/Final (HT/FT): $combo", prob, fairHtFt) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
                                 ) {
                                     Text(
                                         text = combo,
@@ -815,6 +845,7 @@ private fun HalfMarketsColumnCard(
     bestPickProb: Double,
     bestPickOdd: Double,
     accent: Color,
+    onShareBestPick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -835,32 +866,50 @@ private fun HalfMarketsColumnCard(
             )
             if (bestPickLabel.isNotBlank()) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onShareBestPick?.invoke() },
+                    enabled = onShareBestPick != null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
                     shape = RoundedCornerShape(6.dp),
                     color = accent.copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = loc(bestPickLabel),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = accent,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${QuantFormatters.percent(bestPickProb)} • ≥@${QuantFormatters.odd(bestPickOdd)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = MonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = loc(bestPickLabel),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = accent,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${QuantFormatters.percent(bestPickProb)} • ≥@${QuantFormatters.odd(bestPickOdd)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        if (onShareBestPick != null) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = tr("Copiar / WhatsApp", "Copy / WhatsApp"),
+                                tint = accent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1243,9 +1292,35 @@ private fun entryTimingColor(timing: EntryTiming): Color = when (timing) {
 @Composable
 fun FootballTeamGoalsLiveCard(
     profile: FootballTeamGoalsLiveProfile,
+    rawMatch: RawMatchData? = null,
     modifier: Modifier = Modifier
 ) {
     val headerAccent = if (profile.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val whatsAppPublisher = LocalWhatsAppTipPublisher.current
+    val matchTitle = rawMatch?.let { "${it.equipaCasa} vs ${it.equipaFora}" }
+        ?: "${profile.home.teamName} vs ${profile.away.teamName}"
+
+    fun shareTeamGoalPick(selectionLabel: String, prob: Double, fairOdd: Double) {
+        whatsAppPublisher?.invoke(
+            WhatsAppTipDraft(
+                sport = SportMode.FOOTBALL,
+                matchId = rawMatch?.id.orEmpty(),
+                competition = rawMatch?.competicao.orEmpty(),
+                matchTitle = matchTitle,
+                selectionLabel = selectionLabel,
+                odd = fairOdd,
+                fairMinOdd = fairOdd,
+                probability = prob,
+                isLive = profile.isLive,
+                liveScoreOrTime = if (profile.isLive) {
+                    rawMatch?.liveScoreText?.takeIf { it.isNotBlank() }?.let { "LIVE $it" } ?: profile.clockLabel
+                } else {
+                    rawMatch?.dataHoraWet.orEmpty().ifBlank { profile.clockLabel }
+                },
+                stake = 0.0
+            )
+        )
+    }
 
     Card(
         modifier = modifier
@@ -1325,24 +1400,50 @@ fun FootballTeamGoalsLiveCard(
                 )
             }
 
+            if (whatsAppPublisher != null) {
+                Text(
+                    text = tr(
+                        "Toca em qualquer linha Acima/Abaixo ou na Melhor Entrada para copiar/WhatsApp com o teu risco.",
+                        "Tap any Over/Under line or Best Entry to copy/WhatsApp using your risk."
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
             // Home Team Goals Panel
             TeamGoalsSidePanel(
                 side = profile.home,
                 isLive = profile.isLive,
-                accent = MaterialTheme.colorScheme.primary
+                accent = MaterialTheme.colorScheme.primary,
+                onShareLine = if (whatsAppPublisher != null) {
+                    { selection, prob, fairOdd -> shareTeamGoalPick(selection, prob, fairOdd) }
+                } else null
             )
 
             // Away Team Goals Panel
             TeamGoalsSidePanel(
                 side = profile.away,
                 isLive = profile.isLive,
-                accent = MaterialTheme.colorScheme.secondary
+                accent = MaterialTheme.colorScheme.secondary,
+                onShareLine = if (whatsAppPublisher != null) {
+                    { selection, prob, fairOdd -> shareTeamGoalPick(selection, prob, fairOdd) }
+                } else null
             )
 
             // Top Team-Goal Recommendation Highlight
             Surface(
+                onClick = {
+                    shareTeamGoalPick(
+                        selectionLabel = profile.topRecommendationLabel,
+                        prob = profile.topRecommendationProb,
+                        fairOdd = profile.topRecommendationFairOdd
+                    )
+                },
+                enabled = whatsAppPublisher != null,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .testTag("football_team_goals_top_pick"),
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -1387,6 +1488,15 @@ fun FootballTeamGoalsLiveCard(
                             color = MaterialTheme.colorScheme.secondary
                         )
                     }
+                    if (whatsAppPublisher != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = tr("Copiar / WhatsApp", "Copy / WhatsApp"),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1397,7 +1507,8 @@ fun FootballTeamGoalsLiveCard(
 private fun TeamGoalsSidePanel(
     side: FootballTeamGoalsSide,
     isLive: Boolean,
-    accent: Color
+    accent: Color,
+    onShareLine: ((selection: String, prob: Double, fairOdd: Double) -> Unit)? = null
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1485,15 +1596,24 @@ private fun TeamGoalsSidePanel(
             }
 
             side.lines.forEach { item ->
-                TeamGoalBetclicLineRow(item = item)
+                TeamGoalBetclicLineRow(
+                    teamName = side.teamName,
+                    item = item,
+                    onShareLine = onShareLine
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TeamGoalBetclicLineRow(item: TeamGoalLineItem) {
+private fun TeamGoalBetclicLineRow(
+    teamName: String,
+    item: TeamGoalLineItem,
+    onShareLine: ((selection: String, prob: Double, fairOdd: Double) -> Unit)? = null
+) {
     val lineText = String.format(Locale.US, "%.1f", item.line).replace('.', ',')
+    val lineDot = String.format(Locale.US, "%.1f", item.line)
     val overStrong = !item.isTrap && item.isBestEdgeOver
     val underStrong = !item.isTrap && !item.isBestEdgeOver
 
@@ -1503,7 +1623,14 @@ private fun TeamGoalBetclicLineRow(item: TeamGoalLineItem) {
     ) {
         // Acima de X,5
         Surface(
-            modifier = Modifier.weight(1f),
+            onClick = {
+                onShareLine?.invoke("$teamName • Mais $lineDot Golos", item.probOver, item.fairOddOver)
+            },
+            enabled = onShareLine != null,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .testTag("team_goal_over_${teamName.take(8)}_$lineDot"),
             shape = RoundedCornerShape(8.dp),
             color = if (overStrong) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
@@ -1536,19 +1663,39 @@ private fun TeamGoalBetclicLineRow(item: TeamGoalLineItem) {
                         color = if (overStrong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Text(
-                    text = "≥@${QuantFormatters.odd(item.fairOddOver)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = MonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "≥@${QuantFormatters.odd(item.fairOddOver)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    if (onShareLine != null) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = tr("Copiar / WhatsApp", "Copy / WhatsApp"),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
             }
         }
 
         // Abaixo de X,5
         Surface(
-            modifier = Modifier.weight(1f),
+            onClick = {
+                onShareLine?.invoke("$teamName • Menos $lineDot Golos", item.probUnder, item.fairOddUnder)
+            },
+            enabled = onShareLine != null,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .testTag("team_goal_under_${teamName.take(8)}_$lineDot"),
             shape = RoundedCornerShape(8.dp),
             color = if (underStrong) {
                 MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
@@ -1581,13 +1728,26 @@ private fun TeamGoalBetclicLineRow(item: TeamGoalLineItem) {
                         color = if (underStrong) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Text(
-                    text = "≥@${QuantFormatters.odd(item.fairOddUnder)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = MonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "≥@${QuantFormatters.odd(item.fairOddUnder)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    if (onShareLine != null) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = tr("Copiar / WhatsApp", "Copy / WhatsApp"),
+                            tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
             }
         }
     }
