@@ -587,10 +587,9 @@ fun MainScreen(
             },
             title = {
                 Text(
-                    text = stringResource(
-                        R.string.app_version_dialog_title,
-                        BuildConfig.VERSION_NAME,
-                        BuildConfig.VERSION_CODE
+                    text = tr(
+                        "BetQuant AI v${BuildConfig.VERSION_NAME} (Build #${BuildConfig.VERSION_CODE})",
+                        "BetQuant AI v${BuildConfig.VERSION_NAME} (Build #${BuildConfig.VERSION_CODE})"
                     ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
@@ -598,7 +597,14 @@ fun MainScreen(
             },
             text = {
                 Text(
-                    text = stringResource(R.string.app_version_changelog),
+                    text = tr(
+                        stringResource(R.string.app_version_changelog),
+                        "• VIP System, Google Account & Cloud Licenses (v2.4.0): native sign-in, real-time license validation, single-use redeemable keys, and automatic expiration lock.\n" +
+                            "• Exclusive Admin Panel: manage users (+7d/+30d/+90d/Revoke/Block), generate license keys in 1 tap, publish Official VIP Tips to all apps, post global banners, and moderate VIP Chat.\n" +
+                            "• Direct Telegram Channel Publishing: configure your Bot Token and Channel ID in the Admin Panel and send any slip or VIP tip in 1 tap.\n" +
+                            "• Bilingual Portuguese & English (PT / EN): switch language anytime from the top bar.\n" +
+                            "• Includes BetQuant AI Auto-Adaptive Engine, automatic result checking, Live Radar, Top-6 Exact Scores, and full 1st/2nd Half analysis."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -608,7 +614,7 @@ fun MainScreen(
                     onClick = { showVersionDialog = false },
                     modifier = Modifier.testTag("app_version_dialog_close_button")
                 ) {
-                    Text(text = stringResource(R.string.app_version_dialog_close))
+                    Text(text = appStrings.versionDialogClose)
                 }
             }
         )

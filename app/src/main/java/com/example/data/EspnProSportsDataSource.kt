@@ -523,20 +523,24 @@ class EspnProSportsDataSource {
             val oddOver = parseAmericanField(firstOdds, "overOdds") ?: 1.88
             val oddUnder = parseAmericanField(firstOdds, "underOdds") ?: 1.88
 
-            val isLive = state == "in"
+            val homePeriods = parseLinescores(homeObj.optJSONArray("linescores"))
+            val awayPeriods = parseLinescores(awayObj.optJSONArray("linescores"))
+            val hs = homeObj.optString("score", "0").ifBlank { "0" }
+            val aScore = awayObj.optString("score", "0").ifBlank { "0" }
+            val msUntilKickoff = parsedDate.time - System.currentTimeMillis()
+            val prematureFakeLive = msUntilKickoff > 15L * 60_000L &&
+                (hs.toIntOrNull() ?: 0) == 0 &&
+                (aScore.toIntOrNull() ?: 0) == 0 &&
+                homePeriods.isEmpty() && awayPeriods.isEmpty()
+            val isLive = state == "in" && !prematureFakeLive
             val liveScoreText = if (isLive) {
-                val hs = homeObj.optString("score", "0").ifBlank { "0" }
-                val aScore = awayObj.optString("score", "0").ifBlank { "0" }
                 val clock = comp.optJSONObject("status")?.optJSONObject("type")?.optString("shortDetail", "").orEmpty().trim()
                 if (clock.isNotBlank()) "$hs-$aScore ($clock)" else "$hs-$aScore (Ao Vivo)"
             } else ""
 
-            val homePeriods = parseLinescores(homeObj.optJSONArray("linescores"))
-            val awayPeriods = parseLinescores(awayObj.optJSONArray("linescores"))
-
             val notes = buildString {
                 append(String.format(Locale.US, "%s (%.0f%% V) vs %s (%.0f%% V)", homeName.take(15), hWin * 100, awayName.take(15), aWin * 100))
-                if (providerName != null) append(" • Linhas ao vivo ($providerName)")
+                if (providerName != null) append(" • Linhas ao vivo")
                 else append(" • Linhas calibradas • Editável para Betclic.pt")
             }
 
@@ -626,7 +630,8 @@ class EspnProSportsDataSource {
                 val isMain = i == 0 || comp.optJSONObject("format")?.optJSONObject("regulation")?.optInt("periods", 3) == 5
                 val scheduledRounds = if (isMain) 5 else 3
                 val roundsLine = if (scheduledRounds == 5) 2.5 else 2.5
-                val isLive = state == "in"
+                val msUntilFight = parsedDate.time - System.currentTimeMillis()
+                val isLive = state == "in" && msUntilFight <= 15L * 60_000L
                 val clock = comp.optJSONObject("status")?.optJSONObject("type")?.optString("shortDetail", "").orEmpty().trim()
                 val liveScore = if (isLive) clock.ifBlank { "Ao Vivo" } else ""
 

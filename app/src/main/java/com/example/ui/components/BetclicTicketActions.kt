@@ -49,6 +49,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.runtime.compositionLocalOf
 import com.example.ui.LocalAppStrings
+import com.example.ui.tr
 
 /**
  * Optional callback provided only when the current user is logged in as ADMIN.
@@ -91,10 +92,10 @@ fun BetclicTicketFooterActions(
     val safeProb = combinedTrueProb.coerceIn(0.01, 0.99)
     val fairMinOdd = (1.0 / safeProb).coerceIn(1.02, 99.0)
     val qualityLabel = when {
-        edgePercent >= 2.0 -> "VALOR +EV"
-        combinedTrueProb >= 0.48 && edgePercent >= -2.5 -> "BASE FORTE"
-        edgePercent >= -5.0 -> "EQUILIBRADO"
-        else -> "MARGEM ALTA"
+        edgePercent >= 2.0 -> tr("VALOR +EV", "+EV VALUE")
+        combinedTrueProb >= 0.48 && edgePercent >= -2.5 -> tr("BASE FORTE", "STRONG BASE")
+        edgePercent >= -5.0 -> tr("EQUILIBRADO", "BALANCED")
+        else -> tr("MARGEM ALTA", "HIGH MARGIN")
     }
     val qualityColor = when {
         edgePercent >= 2.0 -> MaterialTheme.colorScheme.primary
@@ -159,7 +160,10 @@ fun BetclicTicketFooterActions(
                     }
                 }
                 Text(
-                    text = "Odd Justa Mín: @${QuantFormatters.odd(fairMinOdd)} vs Ticket @${QuantFormatters.odd(combinedOdd)} (só apostar na Betclic ≥ @${QuantFormatters.odd(fairMinOdd)})",
+                    text = tr(
+                        "Odd Justa Mín: @${QuantFormatters.odd(fairMinOdd)} vs Ticket @${QuantFormatters.odd(combinedOdd)} (só apostar na Betclic ≥ @${QuantFormatters.odd(fairMinOdd)})",
+                        "Min. Fair Odd: @${QuantFormatters.odd(fairMinOdd)} vs Ticket @${QuantFormatters.odd(combinedOdd)} (only bet at ≥ @${QuantFormatters.odd(fairMinOdd)})"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -233,7 +237,7 @@ fun BetclicTicketFooterActions(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (isSaved) stringResource(R.string.label_saved) else stringResource(R.string.label_save_slip),
+                    text = if (isSaved) tr("Guardado", "Saved") else tr("Guardar Boletim", "Save Slip"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

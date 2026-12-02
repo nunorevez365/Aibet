@@ -55,12 +55,14 @@ import androidx.compose.ui.unit.dp
 import com.example.quant.RadarSignal
 import com.example.quant.SportMode
 import com.example.ui.QuantFormatters
+import com.example.ui.loc
+import com.example.ui.tr
 import com.example.ui.theme.MonoFontFamily
 
-private enum class RadarStripFilter(val label: String, val tag: String) {
-    LIVE("Ao Vivo", "radar_filter_live"),
-    PRE_LIVE("Pré-Live Top", "radar_filter_pre"),
-    WATCHED("Marcados", "radar_filter_watched")
+private enum class RadarStripFilter(val labelPt: String, val labelEn: String, val tag: String) {
+    LIVE("Ao Vivo", "Live", "radar_filter_live"),
+    PRE_LIVE("Pré-Live Top", "Top Pre-Live", "radar_filter_pre"),
+    WATCHED("Marcados", "Watched", "radar_filter_watched")
 }
 
 @Composable
@@ -79,7 +81,7 @@ fun WatchMatchBellButton(
     ) {
         Icon(
             imageVector = if (isWatched) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone,
-            contentDescription = if (isWatched) "Remover alerta do jogo" else "Marcar jogo para notificação Live",
+            contentDescription = if (isWatched) tr("Remover alerta do jogo", "Remove match alert") else tr("Marcar jogo para notificação Live", "Watch match for Live alerts"),
             tint = accent,
             modifier = Modifier.size(22.dp)
         )
@@ -122,9 +124,9 @@ fun WatchMatchActionPill(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (isWatched) {
-                    "Jogo Marcado no Radar • Notificações Live ATIVAS"
+                    tr("Jogo Marcado no Radar • Notificações Live ATIVAS", "Match Watched on Radar • Live Alerts ACTIVE")
                 } else {
-                    "Marcar Jogo para Alerta Imediato (Live & Pré)"
+                    tr("Marcar Jogo para Alerta Imediato (Live & Pré)", "Watch Match for Instant Alerts (Live & Pre)")
                 },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
@@ -174,7 +176,7 @@ fun RadarInstantAlertBanner(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "ALERTA RADAR • ${signal.signalType.badge}",
+                        text = "${tr("ALERTA RADAR", "RADAR ALERT")} • ${loc(signal.signalType.badge)}",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = accent,
@@ -190,20 +192,20 @@ fun RadarInstantAlertBanner(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Fechar alerta",
+                        contentDescription = tr("Fechar alerta", "Dismiss alert"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
             Text(
-                text = "${signal.matchTitle} • ${signal.liveScoreOrTime}",
+                text = "${signal.matchTitle} • ${loc(signal.liveScoreOrTime)}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "${signal.betclicActionLabel} (${QuantFormatters.percent(signal.probability)} • ≥@${QuantFormatters.odd(signal.fairOdd)}) — ${signal.summary}",
+                text = "${loc(signal.betclicActionLabel)} (${QuantFormatters.percent(signal.probability)} • ≥@${QuantFormatters.odd(signal.fairOdd)}) — ${loc(signal.summary)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -220,7 +222,7 @@ fun RadarInstantAlertBanner(
                 )
             ) {
                 Text(
-                    text = "Abrir Jogo & Testar Linha Betclic →",
+                    text = tr("Abrir Jogo & Testar Linha Betclic →", "Open Match & Check Line →"),
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -293,13 +295,16 @@ fun MultiSportRadarStrip(
                     )
                     Column {
                         Text(
-                            text = "Radar Live & Pré-Live (7 Desportos)",
+                            text = tr("Radar Live & Pré-Live (7 Desportos)", "Live & Pre-Live Radar (7 Sports)"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Futebol • Basquet • Ténis • NHL • NFL • MLB • UFC",
+                            text = tr(
+                                "Futebol • Basquet • Ténis • NHL • NFL • MLB • UFC",
+                                "Football • Basket • Tennis • NHL • NFL • MLB • UFC"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -328,7 +333,7 @@ fun MultiSportRadarStrip(
                             .testTag(tab.tag),
                         label = {
                             Text(
-                                text = "${tab.label} ($count)",
+                                text = "${tr(tab.labelPt, tab.labelEn)} ($count)",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -352,12 +357,18 @@ fun MultiSportRadarStrip(
             if (displayed.isEmpty()) {
                 Text(
                     text = when (activeFilter) {
-                        RadarStripFilter.LIVE ->
-                            "Sem sinais quentes ao vivo neste segundo — o Radar continua a vigiar a cada 12–15s nos 7 desportos Betclic. Vê os sinais Pré-Live Top!"
-                        RadarStripFilter.WATCHED ->
-                            "Ainda não marcaste nenhum jogo. Toca no sino (🔔) em qualquer jogo abaixo para receberes notificação imediata."
-                        RadarStripFilter.PRE_LIVE ->
-                            "Carrega os jogos de hoje para o Radar detetar as entradas Pré-Live Grau S / A+."
+                        RadarStripFilter.LIVE -> tr(
+                            "Sem sinais quentes ao vivo neste segundo — o Radar continua a vigiar a cada 12–15s nos 7 desportos. Vê os sinais Pré-Live Top!",
+                            "No hot live signals right now — Radar keeps scanning every 12–15s across all 7 sports. Check Top Pre-Live signals!"
+                        )
+                        RadarStripFilter.WATCHED -> tr(
+                            "Ainda não marcaste nenhum jogo. Toca no sino (🔔) em qualquer jogo abaixo para receberes notificação imediata.",
+                            "No watched matches yet. Tap the bell (🔔) on any match below for instant alerts."
+                        )
+                        RadarStripFilter.PRE_LIVE -> tr(
+                            "Carrega os jogos de hoje para o Radar detetar as entradas Pré-Live Grau S / A+.",
+                            "Load today's matches so Radar can detect Grade S / A+ Pre-Live picks."
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -439,7 +450,7 @@ private fun RadarSignalCard(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "${if (signal.isLive) "BETCLIC LIVE" else "BETCLIC PRÉ"} • ${signal.liveScoreOrTime}",
+                        text = "${if (signal.isLive) "BETCLIC LIVE" else tr("BETCLIC PRÉ", "BETCLIC PRE")} • ${loc(signal.liveScoreOrTime)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -477,7 +488,7 @@ private fun RadarSignalCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = signal.betclicActionLabel,
+                        text = loc(signal.betclicActionLabel),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = accent,
@@ -485,7 +496,7 @@ private fun RadarSignalCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Prob. Real ${QuantFormatters.percent(signal.probability)} • Odd Justa ≥@${QuantFormatters.odd(signal.fairOdd)}",
+                        text = "${tr("Prob. Real", "Real Prob.")} ${QuantFormatters.percent(signal.probability)} • ${tr("Odd Justa", "Fair Odd")} ≥@${QuantFormatters.odd(signal.fairOdd)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -497,7 +508,7 @@ private fun RadarSignalCard(
             }
 
             Text(
-                text = signal.summary,
+                text = loc(signal.summary),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,

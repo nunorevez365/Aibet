@@ -53,12 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.quant.SportMode
 import com.example.quant.StakeMode
 import com.example.quant.TennisAnalysisBundle
@@ -68,8 +66,11 @@ import com.example.quant.TennisMatchAnalysis
 import com.example.quant.TennisQuantEngine
 import com.example.quant.TennisSlip
 import com.example.ui.BetUiState
+import com.example.ui.LocalAppStrings
 import com.example.ui.QuantFormatters
 import com.example.ui.TennisUiState
+import com.example.ui.loc
+import com.example.ui.tr
 import com.example.ui.theme.MonoFontFamily
 import java.util.Locale
 
@@ -108,7 +109,7 @@ fun TennisSlipCard(
                     color = accentContainer
                 ) {
                     Text(
-                        text = slip.type.badge,
+                        text = loc(slip.type.badge),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
@@ -136,12 +137,12 @@ fun TennisSlipCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = slip.title,
+                    text = loc(slip.title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = slip.subtitle,
+                    text = loc(slip.subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -161,7 +162,7 @@ fun TennisSlipCard(
                             .testTag("tennis_slip3_base"),
                         label = {
                             Text(
-                                text = stringResource(R.string.label_variant_base),
+                                text = tr("Base (3 Jogos)", "Base (3 Picks)"),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -181,7 +182,7 @@ fun TennisSlipCard(
                             .testTag("tennis_slip3_full"),
                         label = {
                             Text(
-                                text = stringResource(R.string.label_variant_full),
+                                text = tr("Máxima (4–5)", "Max (4–5)"),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -228,7 +229,7 @@ fun TennisSlipCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${leg.competition} • ${leg.kickoffWet}",
+                                    text = "${loc(leg.competition)} • ${leg.kickoffWet}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -239,7 +240,7 @@ fun TennisSlipCard(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = leg.lineLabel,
+                                        text = loc(leg.lineLabel),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = accentColor,
@@ -290,13 +291,13 @@ fun TennisSlipCard(
             ) {
                 TennisKpiTile("Stake", QuantFormatters.euro(slip.stake), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
                 TennisKpiTile(
-                    label = if (slip.stakeMode == StakeMode.FREEBET) "Lucro Líquido" else "Retorno Bruto",
+                    label = if (slip.stakeMode == StakeMode.FREEBET) tr("Lucro Líquido", "Net Profit") else tr("Retorno Bruto", "Gross Return"),
                     value = QuantFormatters.euro(slip.potentialGrossReturn),
                     accent = accentColor,
                     modifier = Modifier.weight(1f)
                 )
                 TennisKpiTile(
-                    label = "EV Estimado",
+                    label = tr("EV Estimado", "Est. EV"),
                     value = QuantFormatters.signedEuro(slip.expectedValue),
                     accent = if (slip.expectedValue >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
@@ -304,7 +305,7 @@ fun TennisSlipCard(
             }
 
             BetclicTicketFooterActions(
-                title = "Ténis • ${slip.title}",
+                title = "${tr("Ténis", "Tennis")} • ${loc(slip.title)}",
                 combinedOdd = slip.combinedOdd,
                 combinedTrueProb = slip.combinedTrueProb,
                 edgePercent = slip.edgePercent,
@@ -403,13 +404,16 @@ fun TennisMatrixContent(
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            text = "Matriz BetQuant AI • Ténis",
+                            text = tr("Matriz BetQuant AI • Ténis", "BetQuant AI Matrix • Tennis"),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Executa a análise de Ténis no separador Boletins para ver distribuição exata de sets (2-0 / 2-1), hold de serviço, total de jogos e mercados Betclic.",
+                            text = tr(
+                                "Executa a análise de Ténis no separador Boletins para ver distribuição exata de sets (2-0 / 2-1), hold de serviço, total de jogos e mercados Betclic.",
+                                "Run the Tennis analysis in the Slips tab to view exact set distribution (2-0 / 2-1), service hold, total games, and Betclic markets."
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -420,7 +424,7 @@ fun TennisMatrixContent(
                                 .heightIn(min = 48.dp)
                                 .testTag("empty_tennis_matrix_go_boletins")
                         ) {
-                            Text(text = stringResource(R.string.tab_slips))
+                            Text(text = LocalAppStrings.current.tabSlips)
                         }
                     }
                 }
@@ -481,14 +485,17 @@ fun TennisMatrixContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Projeção Ténis ATP/WTA",
+                            text = tr("Projeção Ténis ATP/WTA", "ATP/WTA Tennis Projection"),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Jogo ${safeIndex + 1} de ${matches.size} • toca num jogo para alternar",
+                            text = tr(
+                                "Jogo ${safeIndex + 1} de ${matches.size} • toca num jogo para alternar",
+                                "Match ${safeIndex + 1} of ${matches.size} • tap a match to switch"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -503,7 +510,7 @@ fun TennisMatrixContent(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Jogo anterior"
+                                contentDescription = tr("Jogo anterior", "Previous match")
                             )
                         }
                         IconButton(
@@ -513,7 +520,7 @@ fun TennisMatrixContent(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Próximo jogo"
+                                contentDescription = tr("Próximo jogo", "Next match")
                             )
                         }
                     }
@@ -657,7 +664,7 @@ private fun TennisIntelCard(match: TennisMatchAnalysis) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${raw.circuito} • ${raw.torneio} • ${raw.superficie.label}",
+                    text = "${raw.circuito} • ${raw.torneio} • ${loc(raw.superficie.label)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
@@ -666,7 +673,7 @@ private fun TennisIntelCard(match: TennisMatchAnalysis) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (raw.isLive && raw.liveScoreText.isNotBlank()) "AO VIVO • ${raw.liveScoreText}" else raw.dataHoraWet,
+                    text = if (raw.isLive && raw.liveScoreText.isNotBlank()) "${tr("AO VIVO", "LIVE")} • ${raw.liveScoreText}" else raw.dataHoraWet,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (raw.isLive) FontWeight.Bold else FontWeight.Normal,
                     color = if (raw.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -679,13 +686,13 @@ private fun TennisIntelCard(match: TennisMatchAnalysis) {
             val r2 = raw.ranking2?.let { " (#$it)" } ?: ""
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "J1: ${raw.jogador1}$r1",
+                    text = "${tr("J1", "P1")}: ${raw.jogador1}$r1",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "J2: ${raw.jogador2}$r2",
+                    text = "${tr("J2", "P2")}: ${raw.jogador2}$r2",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -698,19 +705,19 @@ private fun TennisIntelCard(match: TennisMatchAnalysis) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TennisKpiTile(
-                    label = "Total Jogos",
+                    label = tr("Total Jogos", "Total Games"),
                     value = String.format(Locale.US, "%.1f", match.expectedTotalGames),
                     accent = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)
                 )
                 TennisKpiTile(
-                    label = "Hold J1 / J2",
+                    label = tr("Hold J1 / J2", "Hold P1 / P2"),
                     value = "${(raw.serveHoldProb1 * 100).toInt()}%/${(raw.serveHoldProb2 * 100).toInt()}%",
                     accent = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
                 )
                 TennisKpiTile(
-                    label = "P(J1)",
+                    label = tr("P(J1)", "P(P1)"),
                     value = QuantFormatters.percent(match.probP1Win),
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
@@ -723,7 +730,7 @@ private fun TennisIntelCard(match: TennisMatchAnalysis) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Text(
-                    text = raw.surfaceNotes,
+                    text = loc(raw.surfaceNotes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -768,7 +775,7 @@ private fun TennisSetScoreDistributionCard(match: TennisMatchAnalysis) {
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Probabilidade de Sets (Bo${raw.bestOfSets})",
+                        text = tr("Probabilidade de Sets (Bo${raw.bestOfSets})", "Set Probabilities (Bo${raw.bestOfSets})"),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -776,7 +783,7 @@ private fun TennisSetScoreDistributionCard(match: TennisMatchAnalysis) {
                     )
                 }
                 Text(
-                    text = "${String.format(Locale.US, "%.1f", match.expectedGamesPerSet)} jg/set",
+                    text = "${String.format(Locale.US, "%.1f", match.expectedGamesPerSet)} ${tr("jg/set", "gm/set")}",
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = MonoFontFamily,
                     color = MaterialTheme.colorScheme.secondary,
@@ -803,7 +810,7 @@ private fun TennisSetScoreDistributionCard(match: TennisMatchAnalysis) {
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = eval.lineLabel,
+                                    text = loc(eval.lineLabel),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.secondary,
@@ -876,7 +883,7 @@ private fun TennisSetScoreDistributionCard(match: TennisMatchAnalysis) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TennisKpiTile(
-                    label = "Set 1 (J1)",
+                    label = tr("Set 1 (J1)", "Set 1 (P1)"),
                     value = QuantFormatters.percent(match.probP1Set),
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
@@ -928,7 +935,7 @@ private fun TennisMarketTableCard(
                         tint = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = "Mercados • Valor & Gestão",
+                        text = tr("Mercados • Valor & Gestão", "Markets • Value & Sizing"),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -947,7 +954,7 @@ private fun TennisMarketTableCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Ajustar Linhas & Odds Betclic.pt",
+                        text = tr("Ajustar Linhas & Odds Betclic.pt", "Adjust Betclic.pt Lines & Odds"),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -956,9 +963,9 @@ private fun TennisMarketTableCard(
             }
 
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text("Mercado / Linha", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.55f))
+                Text(tr("Mercado / Linha", "Market / Line"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.55f))
                 Text("Odd", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.65f))
-                Text("Real", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.75f))
+                Text(tr("Real", "True"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.75f))
                 Text("Edge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.85f))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -978,7 +985,7 @@ private fun TennisMarketTableCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = eval.lineLabel,
+                            text = loc(eval.lineLabel),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = if (isPositive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

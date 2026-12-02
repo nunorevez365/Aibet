@@ -228,3 +228,211 @@ fun stringsFor(language: AppLanguage): AppStrings = when (language) {
 }
 
 val LocalAppStrings = compositionLocalOf { stringsFor(AppLanguage.PT) }
+
+@androidx.compose.runtime.Composable
+fun tr(pt: String, en: String): String =
+    if (LocalAppStrings.current.language == AppLanguage.EN) en else pt
+
+@androidx.compose.runtime.Composable
+fun loc(text: String): String =
+    localizeBetText(text, LocalAppStrings.current.language)
+
+fun localizedSportLabel(sport: com.example.quant.SportMode, language: AppLanguage): String {
+    if (language == AppLanguage.PT) return sport.label
+    return when (sport) {
+        com.example.quant.SportMode.FOOTBALL -> "Football"
+        com.example.quant.SportMode.BASKETBALL -> "Basketball"
+        com.example.quant.SportMode.TENNIS -> "Tennis"
+        com.example.quant.SportMode.HOCKEY -> "Hockey (NHL)"
+        com.example.quant.SportMode.AMERICAN_FOOTBALL -> "NFL / NCAA"
+        com.example.quant.SportMode.BASEBALL -> "Baseball (MLB)"
+        com.example.quant.SportMode.MMA -> "UFC / MMA"
+    }
+}
+
+fun localizedSportShortLabel(sport: com.example.quant.SportMode, language: AppLanguage): String {
+    if (language == AppLanguage.PT) return sport.shortLabel
+    return when (sport) {
+        com.example.quant.SportMode.FOOTBALL -> "Football"
+        com.example.quant.SportMode.BASKETBALL -> "Basket"
+        com.example.quant.SportMode.TENNIS -> "Tennis"
+        com.example.quant.SportMode.HOCKEY -> "NHL"
+        com.example.quant.SportMode.AMERICAN_FOOTBALL -> "NFL"
+        com.example.quant.SportMode.BASEBALL -> "MLB"
+        com.example.quant.SportMode.MMA -> "UFC"
+    }
+}
+
+private val PT_TO_EN_REPLACEMENTS: List<Pair<String, String>> = listOf(
+    // Multi-word phrases first (longest match priority)
+    "Tendência favorável e alinhada com o momento atual em" to "Favorable trend aligned with current form in",
+    "Tendência equilibrada — confirma valor antes de entrar" to "Balanced trend — verify odds value before entering",
+    "Tendência favorável" to "Favorable trend",
+    "Janela quente na 1.ª parte:" to "Hot 1st Half window:",
+    "Janela quente na 2.ª parte:" to "Hot 2nd Half window:",
+    "Toca para Matriz &" to "Tap for Matrix &",
+    "Toca para Matriz" to "Tap for Matrix",
+    "Toca para abrir" to "Tap to open",
+    "Amigáveis Internacionais F." to "Women's Int. Friendlies",
+    "Amigáveis Internacionais" to "Int. Friendlies",
+    "Amigáveis" to "Friendlies",
+    "Liga dos Campeões" to "Champions League",
+    "Liga Europa" to "Europa League",
+    "Liga Conferência" to "Conference League",
+    "Ambas Marcam — Sim" to "BTTS — Yes",
+    "Ambas Marcam — Não" to "BTTS — No",
+    "Ambas Marcam (Sim)" to "BTTS (Yes)",
+    "Ambas Marcam (Não)" to "BTTS (No)",
+    "Ambas Marcam" to "Both Teams Score",
+    "Dupla Hipótese" to "Double Chance",
+    "Empate Anula" to "Draw No Bet",
+    "Resultado Exato" to "Exact Score",
+    "Res. Exato" to "Exact Score",
+    "Vitória Casa" to "Home Win",
+    "Vitória Fora" to "Away Win",
+    "Vencedor Casa" to "Home Winner",
+    "Vencedor Fora" to "Away Winner",
+    "Casa ou Empate" to "Home or Draw",
+    "Fora ou Empate" to "Away or Draw",
+    "1.ª Parte" to "1st Half",
+    "2.ª Parte" to "2nd Half",
+    "1.º Tempo" to "1st Half",
+    "2.º Tempo" to "2nd Half",
+    "1.º Quarto" to "1st Quarter",
+    "Intervalo" to "Halftime",
+    "PRÉ-LIVE FORTE" to "STRONG PRE-LIVE",
+    "LIVE QUENTE" to "HOT LIVE",
+    "LIVE SEGURO" to "SAFE LIVE",
+    "Live Seguro" to "Safe Live",
+    "Seguro Live" to "Safe Live",
+    "ULTRA-SEGURO" to "ULTRA-SAFE",
+    "Ultra-Seguro" to "Ultra-Safe",
+    "PRÉ-LIVE" to "PRE-LIVE",
+    "Pré-Live" to "Pre-Live",
+    "PRÉ-JOGO" to "PRE-MATCH",
+    "Pré-Jogo" to "Pre-Match",
+    "EM CURSO" to "IN PLAY",
+    "a atualizar" to "updating",
+    "Ao Vivo" to "Live",
+    "ao vivo" to "live",
+    "Prob. Real" to "Real Prob.",
+    "Odd Justa" to "Fair Odd",
+    "Proj. Final" to "Final Proj.",
+    "Sentimento:" to "Sentiment:",
+    "Mais de " to "Over ",
+    "Menos de " to "Under ",
+    "Mais " to "Over ",
+    "Menos " to "Under ",
+    "Golos" to "Goals",
+    "Golo" to "Goal",
+    "Pontos" to "Points",
+    "Ponto" to "Point",
+    "Jogos Totais" to "Total Games",
+    "Jogos" to "Games",
+    "Rondas" to "Rounds",
+    "Ronda" to "Round",
+    "Sets Exatos" to "Exact Sets",
+    "Empate" to "Draw",
+    "Vitória " to "Win ",
+    "Vencedor" to "Winner",
+    "Vence " to "Wins ",
+    "Marca " to "Scores ",
+    "Grau " to "Grade ",
+    "Casa:" to "Home:",
+    "Fora:" to "Away:",
+    "Boletim " to "Slip ",
+    "Equilibrado" to "Balanced",
+    "Agressivo" to "Aggressive",
+    "Seguro" to "Safe",
+    "Valor" to "Value",
+    "Futebol" to "Football",
+    "Basquetebol" to "Basketball",
+    "Basquet" to "Basketball",
+    "Ténis" to "Tennis",
+    "Hóquei" to "Hockey",
+    "Fut. Americano" to "Am. Football",
+    "Basebol" to "Baseball",
+    "Hoje" to "Today",
+    "Amanhã" to "Tomorrow",
+    "de sair +1" to "chance of +1",
+    "sair golo" to "a goal",
+    "ritmo alto" to "high pace",
+    "ritmo forte" to "strong pace",
+    "ritmo lento" to "slow pace",
+    "margem segura" to "safe cushion",
+    "confiança alta" to "high confidence",
+    "Atualizado" to "Updated",
+    "Sem dados" to "No data",
+    "Passo " to "Step ",
+    "Consenso Forte" to "Strong Consensus",
+    "Favorável" to "Favorable",
+    "Cautela" to "Caution",
+    "Terra Batida" to "Clay",
+    "Piso Rápido" to "Hard Court",
+    "Relva" to "Grass",
+    "Jogo Todo" to "Full Match",
+    "Golos Casa" to "Home Goals",
+    "Golos Fora" to "Away Goals",
+    "1ª Parte" to "1st Half",
+    "2ª Parte" to "2nd Half",
+    "Final (Proj.)" to "Final (Proj.)",
+    "Segunda Parte" to "2nd Half",
+    "Primeira Parte" to "1st Half",
+    "ARMADILHA DA CASA" to "BOOKIE TRAP",
+    "EVITAR (ARMADILHA)" to "AVOID (TRAP)",
+    "ENTRAR MAIS" to "BET OVER",
+    "ENTRAR MENOS" to "BET UNDER",
+    "ENTRAR ACIMA" to "BET OVER",
+    "ENTRAR ABAIXO" to "BET UNDER",
+    "ENTRAR PRÉ-LIVE" to "ENTER PRE-LIVE",
+    "ESPERAR LIVE" to "WAIT LIVE",
+    "ESPERAR Q1" to "WAIT Q1",
+    "PASSAR / ARMADILHA" to "PASS / TRAP",
+    "PASSAR" to "PASS",
+    "Acima de " to "Over ",
+    "Abaixo de " to "Under ",
+    "Acima " to "Over ",
+    "Abaixo " to "Under ",
+    "Handicap Final" to "Full-Game Handicap",
+    "Handicap Casa" to "Home Handicap",
+    "Handicap Fora" to "Away Handicap",
+    "Handicap de Jogos" to "Games Handicap",
+    "Handicap de Sets" to "Sets Handicap",
+    "Total Pontos" to "Total Points",
+    "Total de Pontos" to "Total Points",
+    "Total de Jogos" to "Total Games",
+    "Total de Golos" to "Total Goals",
+    "Equipa Casa" to "Home Team",
+    "Equipa Fora" to "Away Team",
+    "Casa Cobre" to "Home Covers",
+    "Fora Cobre" to "Away Covers",
+    "Ritmo Acelerado" to "Fast Pace",
+    "Ritmo Alto" to "High Pace",
+    "Ritmo Lento" to "Slow Pace",
+    "Ritmo Equilibrado" to "Balanced Pace",
+    "Ritmo Normal" to "Normal Pace",
+    "Ritmo " to "Pace ",
+    "Intervalo / Final" to "Halftime / Fulltime",
+    "Mais Golos" to "More Goals",
+    "Margem " to "Margin ",
+    "Período" to "Period",
+    "Quarto" to "Quarter",
+    "Segurança" to "Safety",
+    "Alternativa" to "Alternative",
+    "Confirmado" to "Confirmed",
+    "Atenção" to "Warning",
+    "Risco" to "Risk",
+    "Valor Real" to "Real Value"
+)
+
+fun localizeBetText(raw: String, language: AppLanguage): String {
+    if (language == AppLanguage.PT || raw.isBlank()) return raw
+    var out = raw
+    for ((pt, en) in PT_TO_EN_REPLACEMENTS) {
+        if (out.contains(pt)) {
+            out = out.replace(pt, en)
+        }
+    }
+    return out
+}
+

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.quant.MatchQuantAnalysis
 import com.example.ui.QuantFormatters
+import com.example.ui.tr
 import com.example.ui.theme.MonoFontFamily
 
 @Composable
@@ -47,7 +48,7 @@ fun EditBetclicOddsDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Ajustar Odds Betclic.pt",
+                    text = tr("Ajustar Odds Betclic.pt", "Adjust Betclic.pt Odds"),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -66,8 +67,8 @@ fun EditBetclicOddsDialog(
                     OddInputField("Odd 2", odd2Text, { odd2Text = it }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OddInputField("Mais 2.5", oddO25Text, { oddO25Text = it }, Modifier.weight(1f))
-                    OddInputField("Menos 3.5", oddU35Text, { oddU35Text = it }, Modifier.weight(1f))
+                    OddInputField(tr("Mais 2.5", "Over 2.5"), oddO25Text, { oddO25Text = it }, Modifier.weight(1f))
+                    OddInputField(tr("Menos 3.5", "Under 3.5"), oddU35Text, { oddU35Text = it }, Modifier.weight(1f))
                     OddInputField("BTTS", oddBttsText, { oddBttsText = it }, Modifier.weight(1f))
                 }
             }
@@ -88,7 +89,7 @@ fun EditBetclicOddsDialog(
                     .heightIn(min = 48.dp)
                     .testTag("confirm_betclic_odds_button")
             ) {
-                Text("Recalcular")
+                Text(tr("Recalcular", "Recalculate"))
             }
         },
         dismissButton = {
@@ -96,7 +97,7 @@ fun EditBetclicOddsDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Cancelar")
+                Text(tr("Cancelar", "Cancel"))
             }
         }
     )

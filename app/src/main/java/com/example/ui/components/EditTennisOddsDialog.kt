@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.quant.TennisMatchAnalysis
+import com.example.ui.tr
 import java.util.Locale
 
 @Composable
@@ -72,7 +73,7 @@ fun EditTennisOddsDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Linhas & Odds Betclic Ténis",
+                text = tr("Linhas & Odds Betclic Ténis", "Betclic Tennis Lines & Odds"),
                 style = MaterialTheme.typography.titleLarge
             )
         },
@@ -89,36 +90,49 @@ fun EditTennisOddsDialog(
                     color = MaterialTheme.colorScheme.secondary
                 )
                 Text(
-                    text = "Atualiza as linhas e odds exatas da Betclic.pt para recalcular as probabilidades e recomendações BetQuant AI.",
+                    text = tr(
+                        "Atualiza as linhas e odds exatas da Betclic.pt para recalcular as probabilidades e recomendações BetQuant AI.",
+                        "Update exact Betclic.pt lines and odds to recalculate probabilities and BetQuant AI recommendations."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TennisField("Total Jogos", totalGamesStr, { totalGamesStr = it }, Modifier.weight(1f))
-                    TennisField("HC J1 (ex -2.5)", hcP1Str, { hcP1Str = it }, Modifier.weight(1f))
+                    TennisField(tr("Total Jogos", "Total Games"), totalGamesStr, { totalGamesStr = it }, Modifier.weight(1f))
+                    TennisField(tr("HC J1 (ex -2.5)", "P1 HC (e.g. -2.5)"), hcP1Str, { hcP1Str = it }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TennisField("ML J1", ml1Str, { ml1Str = it }, Modifier.weight(1f))
-                    TennisField("ML J2", ml2Str, { ml2Str = it }, Modifier.weight(1f))
+                    TennisField(tr("ML J1", "P1 ML"), ml1Str, { ml1Str = it }, Modifier.weight(1f))
+                    TennisField(tr("ML J2", "P2 ML"), ml2Str, { ml2Str = it }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TennisField("Set 1 J1", set1J1Str, { set1J1Str = it }, Modifier.weight(1f))
-                    TennisField("Set 1 J2", set1J2Str, { set1J2Str = it }, Modifier.weight(1f))
+                    TennisField(tr("Set 1 J1", "Set 1 P1"), set1J1Str, { set1J1Str = it }, Modifier.weight(1f))
+                    TennisField(tr("Set 1 J2", "Set 1 P2"), set1J2Str, { set1J2Str = it }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TennisField("Mais Jogos", gOverStr, { gOverStr = it }, Modifier.weight(1f))
-                    TennisField("Menos Jogos", gUnderStr, { gUnderStr = it }, Modifier.weight(1f))
+                    TennisField(tr("Mais Jogos", "Over Games"), gOverStr, { gOverStr = it }, Modifier.weight(1f))
+                    TennisField(tr("Menos Jogos", "Under Games"), gUnderStr, { gUnderStr = it }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TennisField("Odd HC J1", hc1OddStr, { hc1OddStr = it }, Modifier.weight(1f))
-                    TennisField("Odd HC J2", hc2OddStr, { hc2OddStr = it }, Modifier.weight(1f))
+                    TennisField(tr("Odd HC J1", "P1 HC Odd"), hc1OddStr, { hc1OddStr = it }, Modifier.weight(1f))
+                    TennisField(tr("Odd HC J2", "P2 HC Odd"), hc2OddStr, { hc2OddStr = it }, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TennisField(if (raw.bestOfSets == 5) "J1 3-0" else "J1 2-0", straightStr, { straightStr = it }, Modifier.weight(1f))
-                    TennisField(if (raw.bestOfSets == 5) "Mais 3.5 Sets" else "Mais 2.5 Sets", overSetsStr, { overSetsStr = it }, Modifier.weight(1f))
+                    TennisField(
+                        if (raw.bestOfSets == 5) tr("J1 3-0", "P1 3-0") else tr("J1 2-0", "P1 2-0"),
+                        straightStr,
+                        { straightStr = it },
+                        Modifier.weight(1f)
+                    )
+                    TennisField(
+                        if (raw.bestOfSets == 5) tr("Mais 3.5 Sets", "Over 3.5 Sets") else tr("Mais 2.5 Sets", "Over 2.5 Sets"),
+                        overSetsStr,
+                        { overSetsStr = it },
+                        Modifier.weight(1f)
+                    )
                 }
-                TennisField("Tie-Break (Sim)", tbStr, { tbStr = it }, Modifier.fillMaxWidth())
+                TennisField(tr("Tie-Break (Sim)", "Tie-Break (Yes)"), tbStr, { tbStr = it }, Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -144,7 +158,7 @@ fun EditTennisOddsDialog(
                     .heightIn(min = 48.dp)
                     .testTag("confirm_tennis_odds_button")
             ) {
-                Text("Recalcular")
+                Text(tr("Recalcular", "Recalculate"))
             }
         },
         dismissButton = {
@@ -152,7 +166,7 @@ fun EditTennisOddsDialog(
                 onClick = onDismiss,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Cancelar")
+                Text(tr("Cancelar", "Cancel"))
             }
         }
     )

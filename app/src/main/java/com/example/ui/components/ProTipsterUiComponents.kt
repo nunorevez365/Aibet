@@ -65,6 +65,8 @@ import com.example.quant.SharpGrade
 import com.example.quant.StakeMode
 import com.example.quant.TennisQuantEngine
 import com.example.ui.QuantFormatters
+import com.example.ui.loc
+import com.example.ui.tr
 import com.example.ui.theme.MonoFontFamily
 import java.util.Locale
 
@@ -118,7 +120,7 @@ fun LiveTurboControlBar(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isAutoRefreshEnabled) "LIVE AUTO 20s" else "AUTO PAUSADO",
+                            text = if (isAutoRefreshEnabled) "LIVE AUTO 20s" else tr("AUTO PAUSADO", "AUTO PAUSED"),
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -127,7 +129,7 @@ fun LiveTurboControlBar(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (lastUpdatedLabel.isNotBlank()) "Último: $lastUpdatedLabel" else "Pulso ultra-rápido",
+                            text = if (lastUpdatedLabel.isNotBlank()) tr("Último: $lastUpdatedLabel", "Last: $lastUpdatedLabel") else tr("Pulso ultra-rápido", "Ultra-fast pulse"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -163,13 +165,13 @@ fun LiveTurboControlBar(
                 } else {
                     Icon(
                         imageVector = Icons.Filled.Bolt,
-                        contentDescription = "Atualizar em tempo real agora",
+                        contentDescription = tr("Atualizar em tempo real agora", "Refresh live now"),
                         tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Live Agora",
+                        text = tr("Live Agora", "Live Now"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.tertiary,
@@ -227,13 +229,13 @@ fun ProTipsterRadarCard(
                     )
                     Column {
                         Text(
-                            text = "Radar Pro Tipster",
+                            text = tr("Radar Pro Tipster", "Pro Tipster Radar"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = insight.grade.label,
+                            text = loc(insight.grade.label),
                             style = MaterialTheme.typography.labelSmall,
                             color = gradeAccent,
                             maxLines = 1,
@@ -248,7 +250,7 @@ fun ProTipsterRadarCard(
                     border = BorderStroke(1.2.dp, gradeAccent)
                 ) {
                     Text(
-                        text = "GRAU ${insight.grade.badge}",
+                        text = "${tr("GRAU", "GRADE")} ${insight.grade.badge}",
                         style = MaterialTheme.typography.labelLarge,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.ExtraBold,
@@ -284,12 +286,12 @@ fun ProTipsterRadarCard(
                         )
                         Column {
                             Text(
-                                text = "Timing Ideal",
+                                text = tr("Timing Ideal", "Ideal Timing"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = insight.timing.badge,
+                                text = loc(insight.timing.badge),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = timingAccent,
@@ -310,7 +312,7 @@ fun ProTipsterRadarCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = "Gestão de Unidades",
+                            text = tr("Gestão de Unidades", "Unit Sizing"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -318,7 +320,7 @@ fun ProTipsterRadarCard(
                             text = if (insight.recommendedUnits > 0.0) {
                                 "${String.format(Locale.US, "%.1fu", insight.recommendedUnits)} • ${QuantFormatters.euro(euroStake)}"
                             } else {
-                                "0.0u • PASSAR"
+                                "0.0u • ${tr("PASSAR", "PASS")}"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = MonoFontFamily,
@@ -347,12 +349,12 @@ fun ProTipsterRadarCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Entrada Principal Tipster",
+                            text = tr("Entrada Principal Tipster", "Primary Tipster Pick"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = insight.primaryPickLabel,
+                            text = loc(insight.primaryPickLabel),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -387,12 +389,12 @@ fun ProTipsterRadarCard(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Warning,
-                            contentDescription = "Alerta de risco",
+                            contentDescription = tr("Alerta de risco", "Risk alert"),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = insight.trapAlert,
+                            text = loc(insight.trapAlert),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -401,7 +403,7 @@ fun ProTipsterRadarCard(
             }
 
             Text(
-                text = insight.proReasoning,
+                text = loc(insight.proReasoning),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -452,13 +454,13 @@ fun FootballHalfTimeAnalysisCard(
                     )
                     Column {
                         Text(
-                            text = "1.ª Parte vs 2.ª Parte (Pré & Live)",
+                            text = tr("1.ª Parte vs 2.ª Parte (Pré & Live)", "1st Half vs 2nd Half (Pre & Live)"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = halfProfile.tacticalHalfLabel,
+                            text = loc(halfProfile.tacticalHalfLabel),
                             style = MaterialTheme.typography.labelSmall,
                             color = accent1H,
                             maxLines = 1,
@@ -471,7 +473,7 @@ fun FootballHalfTimeAnalysisCard(
                     color = if (liveTelemetry.isLive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     Text(
-                        text = liveTelemetry.periodLabel,
+                        text = loc(liveTelemetry.periodLabel),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -506,7 +508,7 @@ fun FootballHalfTimeAnalysisCard(
                                     .background(MaterialTheme.colorScheme.error)
                             )
                             Text(
-                                text = "PULSO LIVE • ${rawMatch.equipaCasa.take(12)} ${liveTelemetry.homeGoals}-${liveTelemetry.awayGoals} ${rawMatch.equipaFora.take(12)} (${liveTelemetry.periodLabel})",
+                                text = "${tr("PULSO LIVE", "LIVE PULSE")} • ${rawMatch.equipaCasa.take(12)} ${liveTelemetry.homeGoals}-${liveTelemetry.awayGoals} ${rawMatch.equipaFora.take(12)} (${loc(liveTelemetry.periodLabel)})",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
@@ -522,20 +524,20 @@ fun FootballHalfTimeAnalysisCard(
                         ) {
                             if (liveTelemetry.isFirstHalf && liveTelemetry.probAnotherGoal1H != null) {
                                 HalfKpiPill(
-                                    label = "+1 Golo ainda na 1P",
+                                    label = tr("+1 Golo ainda na 1P", "+1 Goal still in 1H"),
                                     value = QuantFormatters.percent(liveTelemetry.probAnotherGoal1H),
                                     accent = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                             HalfKpiPill(
-                                label = "+1 Golo na 2.ª Parte",
+                                label = tr("+1 Golo na 2.ª Parte", "+1 Goal in 2nd Half"),
                                 value = QuantFormatters.percent(liveTelemetry.probAnotherGoal2H),
                                 accent = accent2H,
                                 modifier = Modifier.weight(1f)
                             )
                             HalfKpiPill(
-                                label = "+1 Golo no Jogo",
+                                label = tr("+1 Golo no Jogo", "+1 Goal in Match"),
                                 value = QuantFormatters.percent(liveTelemetry.probAnotherGoalMatch),
                                 accent = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.weight(1f)
@@ -543,7 +545,7 @@ fun FootballHalfTimeAnalysisCard(
                         }
 
                         Text(
-                            text = "Live 1X2 Ajustado: 1 (${QuantFormatters.percent(liveTelemetry.liveProb1)}) • X (${QuantFormatters.percent(liveTelemetry.liveProbX)}) • 2 (${QuantFormatters.percent(liveTelemetry.liveProb2)}) | 1X: ${QuantFormatters.percent(liveTelemetry.liveProb1X)} • X2: ${QuantFormatters.percent(liveTelemetry.liveProbX2)}",
+                            text = "${tr("Live 1X2 Ajustado", "Adjusted Live 1X2")}: 1 (${QuantFormatters.percent(liveTelemetry.liveProb1)}) • X (${QuantFormatters.percent(liveTelemetry.liveProbX)}) • 2 (${QuantFormatters.percent(liveTelemetry.liveProb2)}) | 1X: ${QuantFormatters.percent(liveTelemetry.liveProb1X)} • X2: ${QuantFormatters.percent(liveTelemetry.liveProbX2)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = MonoFontFamily,
                             color = MaterialTheme.colorScheme.onSurface
@@ -562,14 +564,14 @@ fun FootballHalfTimeAnalysisCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = String.format(Locale.US, "1.ª Parte: %.2f xG (%.0f%%)", xg1H, frac1H * 100f),
+                        text = String.format(Locale.US, "${tr("1.ª Parte", "1st Half")}: %.2f xG (%.0f%%)", xg1H, frac1H * 100f),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = accent1H
                     )
                     Text(
-                        text = String.format(Locale.US, "2.ª Parte: %.2f xG (%.0f%%)", xg2H, (1f - frac1H) * 100f),
+                        text = String.format(Locale.US, "${tr("2.ª Parte", "2nd Half")}: %.2f xG (%.0f%%)", xg2H, (1f - frac1H) * 100f),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -603,7 +605,7 @@ fun FootballHalfTimeAnalysisCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HalfMarketsColumnCard(
-                    title = "1.ª Parte (1P)",
+                    title = tr("1.ª Parte (1P)", "1st Half (1H)"),
                     over05Prob = halfProfile.prob1HOver05,
                     over05Odd = halfProfile.fairOdd1HOver05,
                     over15Prob = halfProfile.prob1HOver15,
@@ -626,7 +628,7 @@ fun FootballHalfTimeAnalysisCard(
                     modifier = Modifier.weight(1f)
                 )
                 HalfMarketsColumnCard(
-                    title = "2.ª Parte (2P)",
+                    title = tr("2.ª Parte (2P)", "2nd Half (2H)"),
                     over05Prob = halfProfile.prob2HOver05,
                     over05Odd = halfProfile.fairOdd2HOver05,
                     over15Prob = halfProfile.prob2HOver15,
@@ -656,13 +658,13 @@ fun FootballHalfTimeAnalysisCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HalfKpiPill(
-                    label = "Casa Marca 1P",
+                    label = tr("Casa Marca 1P", "Home Scores 1H"),
                     value = QuantFormatters.percent(halfProfile.prob1HHomeScores),
                     accent = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)
                 )
                 HalfKpiPill(
-                    label = "Fora Marca 1P",
+                    label = tr("Fora Marca 1P", "Away Scores 1H"),
                     value = QuantFormatters.percent(halfProfile.prob1HAwayScores),
                     accent = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)
@@ -674,7 +676,7 @@ fun FootballHalfTimeAnalysisCard(
             // Parte com Mais Golos + Top 4 HT/FT
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Parte com Mais Golos (Betclic)",
+                    text = tr("Parte com Mais Golos (Betclic)", "Highest Scoring Half (Betclic)"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -684,19 +686,19 @@ fun FootballHalfTimeAnalysisCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     HalfKpiPill(
-                        label = "1.ª Parte",
+                        label = tr("1.ª Parte", "1st Half"),
                         value = QuantFormatters.percent(halfProfile.probMoreGoals1H),
                         accent = accent1H,
                         modifier = Modifier.weight(1f)
                     )
                     HalfKpiPill(
-                        label = "Igual",
+                        label = tr("Igual", "Equal"),
                         value = QuantFormatters.percent(halfProfile.probEqualGoalsHalves),
                         accent = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
                     HalfKpiPill(
-                        label = "2.ª Parte",
+                        label = tr("2.ª Parte", "2nd Half"),
                         value = QuantFormatters.percent(halfProfile.probMoreGoals2H),
                         accent = accent2H,
                         modifier = Modifier.weight(1f)
@@ -707,7 +709,7 @@ fun FootballHalfTimeAnalysisCard(
             if (halfProfile.topHtFtCombos.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Intervalo / Final (HT/FT • Top 4):",
+                        text = tr("Intervalo / Final (HT/FT • Top 4):", "Half-Time / Full-Time (HT/FT • Top 4):"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -806,7 +808,7 @@ private fun HalfMarketsColumnCard(
                         verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         Text(
-                            text = bestPickLabel,
+                            text = loc(bestPickLabel),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = accent,
@@ -825,20 +827,20 @@ private fun HalfMarketsColumnCard(
                     }
                 }
             }
-            HalfStatRow("Mais 0.5", "${QuantFormatters.percent(over05Prob)} @${QuantFormatters.odd(over05Odd)}", accent)
-            HalfStatRow("Mais 1.5", "${QuantFormatters.percent(over15Prob)} @${QuantFormatters.odd(over15Odd)}", MaterialTheme.colorScheme.onSurface)
-            HalfStatRow("Ambas", QuantFormatters.percent(bttsProb), MaterialTheme.colorScheme.onSurfaceVariant)
+            HalfStatRow(tr("Mais 0.5", "Over 0.5"), "${QuantFormatters.percent(over05Prob)} @${QuantFormatters.odd(over05Odd)}", accent)
+            HalfStatRow(tr("Mais 1.5", "Over 1.5"), "${QuantFormatters.percent(over15Prob)} @${QuantFormatters.odd(over15Odd)}", MaterialTheme.colorScheme.onSurface)
+            HalfStatRow(tr("Ambas", "BTTS"), QuantFormatters.percent(bttsProb), MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text(
-                text = "Quem Ganha / Empata:",
+                text = tr("Quem Ganha / Empata:", "Winner / Draw:"),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
-            HalfStatRow("Casa (1)", "${(p1 * 100).toInt()}% @${QuantFormatters.odd(odd1)}", MaterialTheme.colorScheme.onSurface)
-            HalfStatRow("Empate (X)", "${(pX * 100).toInt()}% @${QuantFormatters.odd(oddX)}", MaterialTheme.colorScheme.onSurface)
-            HalfStatRow("Fora (2)", "${(p2 * 100).toInt()}% @${QuantFormatters.odd(odd2)}", MaterialTheme.colorScheme.onSurface)
+            HalfStatRow(tr("Casa (1)", "Home (1)"), "${(p1 * 100).toInt()}% @${QuantFormatters.odd(odd1)}", MaterialTheme.colorScheme.onSurface)
+            HalfStatRow(tr("Empate (X)", "Draw (X)"), "${(pX * 100).toInt()}% @${QuantFormatters.odd(oddX)}", MaterialTheme.colorScheme.onSurface)
+            HalfStatRow(tr("Fora (2)", "Away (2)"), "${(p2 * 100).toInt()}% @${QuantFormatters.odd(odd2)}", MaterialTheme.colorScheme.onSurface)
             HalfStatRow("1X / X2", "${(p1X * 100).toInt()}%(@${QuantFormatters.odd(odd1X)}) / ${(pX2 * 100).toInt()}%(@${QuantFormatters.odd(oddX2)})", accent)
         }
     }
@@ -942,13 +944,13 @@ fun LiveBasketballPulseCard(
                     )
                     Column {
                         Text(
-                            text = "Telemetria Live & Ritmo",
+                            text = tr("Telemetria Live & Ritmo", "Live Telemetry & Pace"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${rawMatch.equipaCasa.take(12)} ${liveTelemetry.homePts}-${liveTelemetry.awayPts} ${rawMatch.equipaFora.take(12)} • ${liveTelemetry.quarterLabel}",
+                            text = "${rawMatch.equipaCasa.take(12)} ${liveTelemetry.homePts}-${liveTelemetry.awayPts} ${rawMatch.equipaFora.take(12)} • ${loc(liveTelemetry.quarterLabel)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = MonoFontFamily,
                             color = MaterialTheme.colorScheme.error
@@ -962,20 +964,20 @@ fun LiveBasketballPulseCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HalfKpiPill(
-                    label = "Proj. Live",
+                    label = tr("Proj. Live", "Live Proj."),
                     value = String.format(Locale.US, "%.1f pts", liveTelemetry.liveProjectedTotal),
                     accent = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
                 )
                 HalfKpiPill(
-                    label = "Seguro",
-                    value = "Mais ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver1SdLine)}",
+                    label = tr("Seguro", "Safe"),
+                    value = "${tr("Mais", "Over")} ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver1SdLine)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 HalfKpiPill(
-                    label = "Ultra-Seguro",
-                    value = "Mais ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver15SdLine)}",
+                    label = tr("Ultra-Seguro", "Ultra-Safe"),
+                    value = "${tr("Mais", "Over")} ${String.format(Locale.US, "%.1f", liveTelemetry.liveSafeOver15SdLine)}",
                     accent = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)
                 )
@@ -992,7 +994,7 @@ fun LiveBasketballPulseCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = liveTelemetry.paceStatusLabel,
+                    text = loc(liveTelemetry.paceStatusLabel),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1041,13 +1043,13 @@ fun LiveTennisPulseCard(
                     )
                     Column {
                         Text(
-                            text = "Projeção Live em Direto",
+                            text = tr("Projeção Live em Direto", "Live Real-Time Projection"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Sets ${liveTelemetry.setsP1}-${liveTelemetry.setsP2} • ${liveTelemetry.currentSetLabel}",
+                            text = "Sets ${liveTelemetry.setsP1}-${liveTelemetry.setsP2} • ${loc(liveTelemetry.currentSetLabel)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = MonoFontFamily,
                             color = MaterialTheme.colorScheme.error
@@ -1097,7 +1099,7 @@ fun LiveTennisPulseCard(
             }
 
             Text(
-                text = liveTelemetry.liveHeadline,
+                text = loc(liveTelemetry.liveHeadline),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1129,7 +1131,7 @@ fun SharpMiniBadgesRow(
         ) {
             Text(
                 text = if (units > 0.0) {
-                    "Grau ${grade.badge} • ${String.format(Locale.US, "%.1fu", units)}"
+                    "${tr("Grau", "Grade")} ${grade.badge} • ${String.format(Locale.US, "%.1fu", units)}"
                 } else {
                     grade.badge
                 },
@@ -1148,7 +1150,7 @@ fun SharpMiniBadgesRow(
             color = timingColor.copy(alpha = 0.14f)
         ) {
             Text(
-                text = timing.badge,
+                text = loc(timing.badge),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = timingColor,
@@ -1164,7 +1166,7 @@ fun SharpMiniBadgesRow(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest
             ) {
                 Text(
-                    text = extraChipText,
+                    text = loc(extraChipText),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -1241,13 +1243,13 @@ fun FootballTeamGoalsLiveCard(
                     )
                     Column {
                         Text(
-                            text = "Golos por Equipa (Betclic)",
+                            text = tr("Golos por Equipa (Betclic)", "Team Goals (Betclic)"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = profile.clockLabel,
+                            text = loc(profile.clockLabel),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -1279,7 +1281,7 @@ fun FootballTeamGoalsLiveCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Text(
-                    text = profile.tacticalSentimentNote,
+                    text = loc(profile.tacticalSentimentNote),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
@@ -1318,13 +1320,13 @@ fun FootballTeamGoalsLiveCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Melhor Entrada • Golos por Equipa",
+                            text = tr("Melhor Entrada • Golos por Equipa", "Best Entry • Team Goals"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = profile.topRecommendationLabel,
+                            text = loc(profile.topRecommendationLabel),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -1342,7 +1344,7 @@ fun FootballTeamGoalsLiveCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Odd justa ≥@${QuantFormatters.odd(profile.topRecommendationFairOdd)}",
+                            text = "${tr("Odd justa", "Fair odd")} ≥@${QuantFormatters.odd(profile.topRecommendationFairOdd)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = MonoFontFamily,
                             color = MaterialTheme.colorScheme.secondary
@@ -1385,7 +1387,7 @@ private fun TeamGoalsSidePanel(
                         color = accent.copy(alpha = 0.18f)
                     ) {
                         Text(
-                            text = if (side.isHome) "CASA" else "FORA",
+                            text = if (side.isHome) tr("CASA", "HOME") else tr("FORA", "AWAY"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = accent,
@@ -1403,7 +1405,7 @@ private fun TeamGoalsSidePanel(
                 }
                 if (isLive) {
                     Text(
-                        text = "${side.currentGoals}g • xG rest ${String.format(Locale.US, "%.2f", side.remainingXg)}",
+                        text = "${side.currentGoals}g • ${tr("xG rest", "rem xG")} ${String.format(Locale.US, "%.2f", side.remainingXg)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -1428,7 +1430,7 @@ private fun TeamGoalsSidePanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = side.momentumTag,
+                    text = loc(side.momentumTag),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1437,7 +1439,7 @@ private fun TeamGoalsSidePanel(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Sentimento ${side.sentimentScore}/100",
+                    text = "${tr("Sentimento", "Sentiment")} ${side.sentimentScore}/100",
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -1485,7 +1487,7 @@ private fun TeamGoalBetclicLineRow(item: TeamGoalLineItem) {
             ) {
                 Column {
                     Text(
-                        text = "Acima $lineText",
+                        text = "${tr("Acima", "Over")} $lineText",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1530,7 +1532,7 @@ private fun TeamGoalBetclicLineRow(item: TeamGoalLineItem) {
             ) {
                 Column {
                     Text(
-                        text = "Abaixo $lineText",
+                        text = "${tr("Abaixo", "Under")} $lineText",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

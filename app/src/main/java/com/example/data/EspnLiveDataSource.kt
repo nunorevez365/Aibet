@@ -739,21 +739,51 @@ class EspnLiveDataSource {
             typeName.contains("FULL_TIME") || typeName.contains("FINAL") ||
             typeName.contains("POSTPONED") || typeName.contains("CANCELED") || typeName.contains("CANCELLED")
 
-        val period = statusObj?.optInt("period", 0) ?: 0
-        val liveByName = typeName.contains("IN_PROGRESS") || typeName.contains("FIRST_HALF") ||
-            typeName.contains("SECOND_HALF") || typeName.contains("HALFTIME") ||
-            typeName.contains("EXTRA_TIME") || typeName.contains("PENALT") ||
-            typeName.contains("OVERTIME") || typeName.contains("LIVE")
+        val isExplicitlyPre = rawState == "pre" ||
+            typeName.contains("SCHEDULED") ||
+            typeName.contains("PRE_MATCH") ||
+            typeName == "STATUS_PRE"
 
-        val liveClockText = when {
-            shortDetail.contains("'") || shortDetail.equals("HT", ignoreCase = true) || shortDetail.equals("Half", ignoreCase = true) -> shortDetail
-            displayClock.contains("'") || displayClock.equals("HT", ignoreCase = true) -> displayClock
-            clockSec > 0.0 -> "${(clockSec / 60.0).toInt().coerceAtLeast(1)}'"
-            period > 0 && !isPost -> "${period}P"
-            else -> ""
+        val period = statusObj?.optInt("period", 0) ?: 0
+        val liveByName = !isExplicitlyPre && (
+            typeName.contains("IN_PROGRESS") || typeName.contains("FIRST_HALF") ||
+                typeName.contains("SECOND_HALF") || typeName.contains("HALFTIME") ||
+                typeName.contains("EXTRA_TIME") || typeName.contains("PENALT") ||
+                typeName.contains("OVERTIME") || typeName.contains("LIVE")
+            )
+
+        fun isActiveLiveClock(text: String): Boolean {
+            if (text.isBlank()) return false
+            if (text.equals("HT", ignoreCase = true) || text.equals("Half", ignoreCase = true)) return true
+            if (!text.contains("'")) return false
+            val minute = Regex("(\\d+)").find(text)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            return minute > 0
         }
 
-        val isLive = !isPost && (rawState == "in" || liveByName || clockSec > 0.0 || period > 0 || liveClockText.isNotBlank())
+        val hasActiveShortDetail = isActiveLiveClock(shortDetail)
+        val hasActiveDisplayClock = isActiveLiveClock(displayClock)
+
+        val isLive = !isPost && !isExplicitlyPre && (
+            rawState == "in" ||
+                liveByName ||
+                clockSec > 0.0 ||
+                period > 0 ||
+                hasActiveShortDetail ||
+                hasActiveDisplayClock
+            )
+
+        val liveClockText = if (isLive) {
+            when {
+                hasActiveShortDetail -> shortDetail
+                hasActiveDisplayClock -> displayClock
+                clockSec > 0.0 -> "${(clockSec / 60.0).toInt().coerceAtLeast(1)}'"
+                period > 0 -> "${period}P"
+                else -> ""
+            }
+        } else {
+            ""
+        }
+
         val rank = when {
             isPost -> 3
             isLive -> 2
@@ -763,7 +793,7 @@ class EspnLiveDataSource {
             stateRank = rank,
             isLive = isLive,
             isPost = isPost,
-            clockLabel = liveClockText.ifBlank { shortDetail },
+            clockLabel = liveClockText,
             clockSeconds = clockSec
         )
     }
@@ -1019,14 +1049,15 @@ class EspnLiveDataSource {
             // otherwise strictly keep fixtures matching the selected Portugal WET/WEST dates.
             if (!(includesToday && status.isLive) && wetIsoDate !in allowedDatesWet) return@forEachIndexed
 
-            // Clock-aware protection when ESPN lacks a live ticker for an obscure league/friendly:
+            // Clock-aware protection:
+            // - Never mark a match live if kickoff is still >10 min in the future with 0-0 & 0' clock.
             // - If > 125 min past kickoff and still "pre" with no live feed, drop zombie finished game.
-            // - If 2..125 min past kickoff and still "pre", mark as in-progress without ESPN score feed!
+            // - If 5..115 min past kickoff and still "pre", mark as in-progress without score feed.
+            val msUntilKickoff = parsedDate.time - nowMillis
             val elapsedMinutes = (nowMillis - parsedDate.time) / 60_000L
             if (!status.isLive && includesToday && elapsedMinutes > 125L) {
                 return@forEachIndexed
             }
-            val isElapsedNoFeed = !status.isLive && includesToday && elapsedMinutes in 2L..125L
 
             val competitors = comp.optJSONArray("competitors") ?: return@forEachIndexed
             var homeObj: JSONObject? = null
@@ -1093,13 +1124,21 @@ class EspnLiveDataSource {
             }
 
             val kickoffWet = formatDateToPortugalLabel(parsedDate)
-            val isLiveMatch = status.isLive || isElapsedNoFeed
+            val hScoreStr = homeObj.optString("score", "0").ifBlank { "0" }
+            val aScoreStr = awayObj.optString("score", "0").ifBlank { "0" }
+            val hScoreInt = hScoreStr.toIntOrNull() ?: 0
+            val aScoreInt = aScoreStr.toIntOrNull() ?: 0
+            // Guard against upstream feeds falsely marking a future pre-match as "in" before kickoff
+            val prematureFakeLive = msUntilKickoff > 10L * 60_000L &&
+                hScoreInt == 0 && aScoreInt == 0 &&
+                status.clockSeconds <= 0.0 && status.clockLabel.isBlank()
+            val confirmedLive = status.isLive && !prematureFakeLive
+            val isElapsedNoFeed = !confirmedLive && includesToday && elapsedMinutes in 5L..115L
+            val isLiveMatch = confirmedLive || isElapsedNoFeed
             val liveScoreText = when {
-                status.isLive -> {
-                    val hScore = homeObj.optString("score", "0").ifBlank { "0" }
-                    val aScore = awayObj.optString("score", "0").ifBlank { "0" }
+                confirmedLive -> {
                     val clock = status.clockLabel
-                    if (clock.isNotBlank()) "$hScore-$aScore ($clock)" else "$hScore-$aScore (Ao Vivo)"
+                    if (clock.isNotBlank()) "$hScoreStr-$aScoreStr ($clock)" else "$hScoreStr-$aScoreStr (Ao Vivo)"
                 }
                 isElapsedNoFeed -> {
                     val est = estimateElapsedFootballMinuteLabel(elapsedMinutes)

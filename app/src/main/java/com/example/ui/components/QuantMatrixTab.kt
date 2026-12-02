@@ -70,7 +70,9 @@ import com.example.quant.SportMode
 import com.example.ui.AnalysisUiState
 import com.example.ui.BetUiState
 import com.example.ui.QuantFormatters
+import com.example.ui.loc
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.tr
 
 @Composable
 fun QuantMatrixTab(
@@ -203,14 +205,17 @@ fun QuantMatrixTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Matriz Quantitativa",
+                            text = tr("Matriz Quantitativa", "Quantitative Matrix"),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Jogo ${safeIndex + 1} de ${matches.size} • toca num jogo para alternar",
+                            text = tr(
+                                "Jogo ${safeIndex + 1} de ${matches.size} • toca num jogo para alternar",
+                                "Match ${safeIndex + 1} of ${matches.size} • tap a match to switch"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -225,7 +230,7 @@ fun QuantMatrixTab(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Jogo anterior"
+                                contentDescription = tr("Jogo anterior", "Previous match")
                             )
                         }
                         IconButton(
@@ -235,7 +240,7 @@ fun QuantMatrixTab(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Próximo jogo"
+                                contentDescription = tr("Próximo jogo", "Next match")
                             )
                         }
                     }
@@ -463,9 +468,9 @@ private fun ManualBetclicLiveScoreCard(
                     )
                     Text(
                         text = if (highlightAmber) {
-                            "Sem placar Live • Sincronizar Manual"
+                            tr("Sem placar Live • Sincronizar Manual", "No Live Score • Manual Sync")
                         } else {
-                            "Ajustar Placar Live"
+                            tr("Ajustar Placar Live", "Adjust Live Score")
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -489,9 +494,15 @@ private fun ManualBetclicLiveScoreCard(
 
             Text(
                 text = if (highlightAmber) {
-                    "Este jogo já começou mas o marcador automático está indisponível. Introduz o resultado e minuto atuais para recalcular ao segundo."
+                    tr(
+                        "Este jogo já começou mas o marcador automático está indisponível. Introduz o resultado e minuto atuais para recalcular ao segundo.",
+                        "This match has started but the automatic scoreboard is unavailable. Enter the current score and minute to recalculate instantly."
+                    )
                 } else {
-                    "Se o placar ao vivo estiver adiantado (ex.: golo acabado de marcar), ajusta aqui o resultado e minuto para recalcular as previsões."
+                    tr(
+                        "Se o placar ao vivo estiver adiantado (ex.: golo acabado de marcar), ajusta aqui o resultado e minuto para recalcular as previsões.",
+                        "If the live score is ahead (e.g., a goal just scored), adjust the score and minute here to recalculate predictions."
+                    )
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -519,7 +530,7 @@ private fun ManualBetclicLiveScoreCard(
                     modifier = Modifier.weight(1f)
                 )
                 ScoreStepperPill(
-                    label = "Minuto",
+                    label = tr("Minuto", "Minute"),
                     valueText = if (isHalfTime) "HT" else "${minute}'",
                     onDecrement = {
                         isHalfTime = false
@@ -578,7 +589,7 @@ private fun ManualBetclicLiveScoreCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 val preview = if (isHalfTime) "$homeGoals-$awayGoals (HT)" else "$homeGoals-$awayGoals (${minute}')"
                 Text(
-                    text = "Aplicar $preview e Recalcular Live",
+                    text = tr("Aplicar $preview e Recalcular Live", "Apply $preview & Recalculate Live"),
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -677,13 +688,16 @@ private fun EmptyMatrixState(onNavigateToAnalyze: () -> Unit) {
                     modifier = Modifier.size(44.dp)
                 )
                 Text(
-                    text = stringResource(R.string.empty_matrix_title),
+                    text = tr("Matriz Sem Dados", "No Matrix Data Yet"),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = stringResource(R.string.empty_matrix_desc),
+                    text = tr(
+                        "Executa primeiro uma análise no separador Boletins ou escolhe um jogo em Todos para ver a matriz completa.",
+                        "Run an analysis in the Slips tab first or tap any match in All to open its full matrix."
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -694,7 +708,7 @@ private fun EmptyMatrixState(onNavigateToAnalyze: () -> Unit) {
                         .heightIn(min = 48.dp)
                         .testTag("empty_matrix_go_boletins")
                 ) {
-                    Text(text = stringResource(R.string.tab_slips))
+                    Text(text = tr("Boletins", "Slips"))
                 }
             }
         }
@@ -720,7 +734,7 @@ private fun MatchIntelCard(match: MatchQuantAnalysis) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = raw.competicao,
+                    text = loc(raw.competicao),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
@@ -729,7 +743,11 @@ private fun MatchIntelCard(match: MatchQuantAnalysis) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (raw.isLive && raw.liveScoreText.isNotBlank()) "AO VIVO • ${raw.liveScoreText}" else raw.dataHoraWet,
+                    text = if (raw.isLive && raw.liveScoreText.isNotBlank()) {
+                        tr("AO VIVO • ${raw.liveScoreText}", "LIVE • ${raw.liveScoreText}")
+                    } else {
+                        raw.dataHoraWet
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (raw.isLive) FontWeight.Bold else FontWeight.Normal,
                     color = if (raw.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -740,13 +758,13 @@ private fun MatchIntelCard(match: MatchQuantAnalysis) {
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Casa: ${raw.equipaCasa}",
+                    text = tr("Casa: ${raw.equipaCasa}", "Home: ${raw.equipaCasa}"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Fora: ${raw.equipaFora}",
+                    text = tr("Fora: ${raw.equipaFora}", "Away: ${raw.equipaFora}"),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -759,21 +777,21 @@ private fun MatchIntelCard(match: MatchQuantAnalysis) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 IntelStatBox(
-                    title = "Índice Casa",
+                    title = tr("Índice Casa", "Home Index"),
                     value = QuantFormatters.xg(match.adjustedLambdaHome),
-                    sub = "Ataque ${QuantFormatters.xg(raw.xgCasaEstimado)}",
+                    sub = tr("Ataque ${QuantFormatters.xg(raw.xgCasaEstimado)}", "Attack ${QuantFormatters.xg(raw.xgCasaEstimado)}"),
                     modifier = Modifier.weight(1f)
                 )
                 IntelStatBox(
-                    title = "Índice Fora",
+                    title = tr("Índice Fora", "Away Index"),
                     value = QuantFormatters.xg(match.adjustedLambdaAway),
-                    sub = "Ataque ${QuantFormatters.xg(raw.xgForaEstimado)}",
+                    sub = tr("Ataque ${QuantFormatters.xg(raw.xgForaEstimado)}", "Attack ${QuantFormatters.xg(raw.xgForaEstimado)}"),
                     modifier = Modifier.weight(1f)
                 )
                 IntelStatBox(
-                    title = "Força Relativa",
+                    title = tr("Força Relativa", "Rel. Strength"),
                     value = String.format(java.util.Locale.US, "%+.0f", match.eloDiffWithHomeAdvantage),
-                    sub = "Prob. Casa ${QuantFormatters.percent(match.eloExpectedHomeScore)}",
+                    sub = tr("Prob. Casa ${QuantFormatters.percent(match.eloExpectedHomeScore)}", "Home Prob. ${QuantFormatters.percent(match.eloExpectedHomeScore)}"),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -798,12 +816,12 @@ private fun MatchIntelCard(match: MatchQuantAnalysis) {
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Lesões, Castigos & Notícias",
+                            text = tr("Lesões, Castigos & Notícias", "Injuries, Suspensions & News"),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = raw.lesoesChave,
+                            text = loc(raw.lesoesChave),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -886,12 +904,15 @@ private fun DixonColesHeatmapCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Matriz de Resultados Prováveis",
+                        text = tr("Matriz de Resultados Prováveis", "Probable Scorelines Matrix"),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Distribuição de Placares BetQuant AI (Linhas: Casa, Colunas: Fora)",
+                        text = tr(
+                            "Distribuição de Placares BetQuant AI (Linhas: Casa, Colunas: Fora)",
+                            "BetQuant AI Score Distribution (Rows: Home, Columns: Away)"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -904,7 +925,7 @@ private fun DixonColesHeatmapCard(
                         .testTag("toggle_matrix_size_button")
                 ) {
                     Text(
-                        text = if (showFull12x12) "Vista Compacta" else "Ver Matriz Completa",
+                        text = if (showFull12x12) tr("Vista Compacta", "Compact View") else tr("Ver Matriz Completa", "View Full Matrix"),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -920,7 +941,10 @@ private fun DixonColesHeatmapCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Resultados Certos • Top ${match.topScorelines.size} (Odd Justa)",
+                        text = tr(
+                            "Resultados Certos • Top ${match.topScorelines.size} (Odd Justa)",
+                            "Exact Scores • Top ${match.topScorelines.size} (Fair Odd)"
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -1005,7 +1029,7 @@ private fun DixonColesHeatmapCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "C\\F",
+                            text = tr("C\\F", "H\\A"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1101,7 +1125,7 @@ private fun MarketValuationTableCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Odds de Valor (+EV) & Gestão",
+                        text = tr("Odds de Valor (+EV) & Gestão", "Value Odds (+EV) & Sizing"),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1119,7 +1143,7 @@ private fun MarketValuationTableCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Odds de Valor Detetadas (${valueOddsMarkets.size}):",
+                                text = tr("Odds de Valor Detetadas (${valueOddsMarkets.size}):", "Value Odds Detected (${valueOddsMarkets.size}):"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -1136,7 +1160,7 @@ private fun MarketValuationTableCard(
                                             verticalArrangement = Arrangement.spacedBy(1.dp)
                                         ) {
                                             Text(
-                                                text = "${ev.effectiveCode} • @${QuantFormatters.odd(ev.odd)}",
+                                                text = "${loc(ev.effectiveCode)} • @${QuantFormatters.odd(ev.odd)}",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontFamily = MonoFontFamily,
                                                 fontWeight = FontWeight.Bold,
@@ -1145,7 +1169,7 @@ private fun MarketValuationTableCard(
                                                 softWrap = false
                                             )
                                             Text(
-                                                text = "${ev.valueOddBadge ?: "+EV"} • Edge ${QuantFormatters.signedPercentFraction(ev.edge)}",
+                                                text = "${loc(ev.valueOddBadge ?: "+EV")} • Edge ${QuantFormatters.signedPercentFraction(ev.edge)}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontFamily = MonoFontFamily,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1174,7 +1198,7 @@ private fun MarketValuationTableCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Ajustar Odds Betclic.pt",
+                        text = tr("Ajustar Odds Betclic.pt", "Adjust Betclic Odds"),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -1187,9 +1211,9 @@ private fun MarketValuationTableCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Mercado", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.25f))
-                Text("Odd", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.75f))
-                Text("Real/Casa", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.30f))
+                Text(tr("Mercado", "Market"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.25f))
+                Text(tr("Odd", "Odd"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.75f))
+                Text(tr("Real/Casa", "Real/Book"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.30f))
                 Text("Edge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.95f))
                 Text("Stake", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.85f))
             }
@@ -1213,7 +1237,7 @@ private fun MarketValuationTableCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = eval.effectiveCode,
+                            text = loc(eval.effectiveCode),
                             style = MaterialTheme.typography.labelLarge,
                             color = if (isPositive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,

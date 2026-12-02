@@ -28,7 +28,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+import android.content.pm.PackageManager
+import android.os.Build
+import java.security.MessageDigest
+import java.util.Locale
+
 private const val AUTH_TAG = "GoogleAuthManager"
+private const val EXPECTED_CERT_SHA1 = "83:58:96:E8:56:3F:B1:82:A1:DF:83:57:D0:99:7C:98:E6:5B:E4:FB"
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -42,6 +48,29 @@ internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+@Suppress("DEPRECATION")
+private fun readRuntimeSigningSha1(context: Context): String? {
+    return try {
+        val pm = context.packageManager
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo ?: return null
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
+        }
+        val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return null
+        val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+        digest.joinToString(":") { b -> String.format(Locale.US, "%02X", b) }
+    } catch (_: Exception) {
+        null
+    }
 }
 
 /**
@@ -137,10 +166,42 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val runtimeSha1 = readRuntimeSigningSha1(context)
+            val rawMsg = e.message.orEmpty()
+            val lowerMsg = rawMsg.lowercase(Locale.ROOT)
+            val looksLikeConfigError = lowerMsg.contains("16") ||
+                lowerMsg.contains("28444") ||
+                lowerMsg.contains("28436") ||
+                lowerMsg.contains("reauth") ||
+                lowerMsg.contains("developer") ||
+                lowerMsg.contains("not set up") ||
+                lowerMsg.contains("blocked") ||
+                lowerMsg.contains("caller")
+            when {
+                runtimeSha1 != null && !runtimeSha1.equals(EXPECTED_CERT_SHA1, ignoreCase = true) -> {
+                    onAuthError(
+                        "Assinatura do APK incompatível com o login Google (SHA-1: $runtimeSha1). " +
+                            "Usa o APK gerado com o certificado oficial do projeto."
+                    )
+                }
+                looksLikeConfigError -> {
+                    onAuthError("Falha na verificação Google: $rawMsg")
+                }
+                else -> {
+                    onAuthCancelled()
+                }
+            }
         } catch (e: Exception) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            val runtimeSha1 = readRuntimeSigningSha1(context)
+            val detail = e.localizedMessage ?: e.javaClass.simpleName
+            if (runtimeSha1 != null && !runtimeSha1.equals(EXPECTED_CERT_SHA1, ignoreCase = true)) {
+                onAuthError(
+                    "Assinatura do APK incompatível com o login Google (SHA-1: $runtimeSha1). Detalhe: $detail"
+                )
+            } else {
+                onAuthError(detail)
+            }
         }
     }
 }

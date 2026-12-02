@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.quant.BasketballMatchAnalysis
+import com.example.ui.tr
 import java.util.Locale
 
 @Composable
@@ -63,7 +64,7 @@ fun EditBasketballOddsDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Linhas & Odds Betclic.pt",
+                    text = tr("Linhas & Odds Betclic.pt", "Betclic.pt Lines & Odds"),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -84,35 +85,38 @@ fun EditBasketballOddsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Ajusta as linhas oficiais da Betclic para recalcular as previsões, quartos Q1–Q4 e recomendações BetQuant AI.",
+                    text = tr(
+                        "Ajusta as linhas oficiais da Betclic para recalcular as previsões, quartos Q1–Q4 e recomendações BetQuant AI.",
+                        "Adjust official Betclic lines to recalculate projections, Q1–Q4 quarters, and BetQuant AI recommendations."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasketNumField("Linha Total", totalLine, { totalLine = it }, Modifier.weight(1f))
-                    BasketNumField("Handicap Casa", homeSpread, { homeSpread = it }, Modifier.weight(1f))
-                    BasketNumField("Linha Q1", q1Line, { q1Line = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Linha Total", "Total Line"), totalLine, { totalLine = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Handicap Casa", "Home Spread"), homeSpread, { homeSpread = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Linha Q1", "Q1 Line"), q1Line, { q1Line = it }, Modifier.weight(1f))
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasketNumField("Odd ML 1", oddHomeMl, { oddHomeMl = it }, Modifier.weight(1f))
-                    BasketNumField("Odd ML 2", oddAwayMl, { oddAwayMl = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Odd ML 1", "Home ML Odd"), oddHomeMl, { oddHomeMl = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Odd ML 2", "Away ML Odd"), oddAwayMl, { oddAwayMl = it }, Modifier.weight(1f))
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasketNumField("Odd HC Casa", oddHomeSpread, { oddHomeSpread = it }, Modifier.weight(1f))
-                    BasketNumField("Odd HC Fora", oddAwaySpread, { oddAwaySpread = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Odd HC Casa", "Home HC Odd"), oddHomeSpread, { oddHomeSpread = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Odd HC Fora", "Away HC Odd"), oddAwaySpread, { oddAwaySpread = it }, Modifier.weight(1f))
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasketNumField("Odd Mais Pts", oddTotalOver, { oddTotalOver = it }, Modifier.weight(1f))
-                    BasketNumField("Odd Menos Pts", oddTotalUnder, { oddTotalUnder = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Odd Mais Pts", "Over Pts Odd"), oddTotalOver, { oddTotalOver = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Odd Menos Pts", "Under Pts Odd"), oddTotalUnder, { oddTotalUnder = it }, Modifier.weight(1f))
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasketNumField("Odd Q1 Mais", oddQ1Over, { oddQ1Over = it }, Modifier.weight(1f))
-                    BasketNumField("Odd Q1 Menos", oddQ1Under, { oddQ1Under = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Odd Q1 Mais", "Q1 Over Odd"), oddQ1Over, { oddQ1Over = it }, Modifier.weight(1f))
+                    BasketNumField(tr("Odd Q1 Menos", "Q1 Under Odd"), oddQ1Under, { oddQ1Under = it }, Modifier.weight(1f))
                 }
             }
         },
@@ -136,12 +140,12 @@ fun EditBasketballOddsDialog(
                 },
                 modifier = Modifier.testTag("confirm_edit_basket_odds_button")
             ) {
-                Text("Recalcular")
+                Text(tr("Recalcular", "Recalculate"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(tr("Cancelar", "Cancel"))
             }
         }
     )

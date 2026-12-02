@@ -64,13 +64,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.quant.BetclicLiveAlternative
 import com.example.quant.BookieLineVerdict
 import com.example.quant.LivePeriodStatus
@@ -84,8 +82,13 @@ import com.example.quant.ProSportSlip
 import com.example.quant.SportMode
 import com.example.quant.StakeMode
 import com.example.ui.BetUiState
+import com.example.ui.LocalAppStrings
 import com.example.ui.ProSportUiState
 import com.example.ui.QuantFormatters
+import com.example.ui.loc
+import com.example.ui.localizedSportLabel
+import com.example.ui.localizedSportShortLabel
+import com.example.ui.tr
 import com.example.ui.theme.MonoFontFamily
 import java.util.Locale
 
@@ -148,8 +151,9 @@ fun ProSportSlipCard(
                     shape = RoundedCornerShape(6.dp),
                     color = accentContainer
                 ) {
+                    val appLang = LocalAppStrings.current.language
                     Text(
-                        text = "${slip.sport.shortLabel} • ${slip.type.badge}",
+                        text = "${localizedSportShortLabel(slip.sport, appLang)} • ${loc(slip.type.badge)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
@@ -177,12 +181,12 @@ fun ProSportSlipCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = slip.title,
+                    text = loc(slip.title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = slip.subtitle,
+                    text = loc(slip.subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -202,7 +206,7 @@ fun ProSportSlipCard(
                             .testTag("pro_slip3_base"),
                         label = {
                             Text(
-                                text = stringResource(R.string.label_variant_base),
+                                text = tr("Base (3 Jogos)", "Base (3 Picks)"),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -222,7 +226,7 @@ fun ProSportSlipCard(
                             .testTag("pro_slip3_full"),
                         label = {
                             Text(
-                                text = stringResource(R.string.label_variant_full),
+                                text = tr("Máxima (4–5)", "Max (4–5)"),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -240,7 +244,10 @@ fun ProSportSlipCard(
 
             if (slip.selections.isEmpty()) {
                 Text(
-                    text = "Sem jogos suficientes com edge válido para este boletim no ciclo atual.",
+                    text = tr(
+                        "Sem jogos suficientes com edge válido para este boletim no ciclo atual.",
+                        "Not enough matches with valid edge for this slip in the current cycle."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -274,7 +281,7 @@ fun ProSportSlipCard(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${leg.competition} • ${leg.kickoffWet}",
+                                        text = "${loc(leg.competition)} • ${leg.kickoffWet}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -285,7 +292,7 @@ fun ProSportSlipCard(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = leg.lineLabel,
+                                            text = loc(leg.lineLabel),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = accentColor,
@@ -337,13 +344,13 @@ fun ProSportSlipCard(
             ) {
                 ProSportKpiTile("Stake", QuantFormatters.euro(slip.stake), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
                 ProSportKpiTile(
-                    label = if (slip.stakeMode == StakeMode.FREEBET) "Lucro Líquido" else "Retorno Bruto",
+                    label = if (slip.stakeMode == StakeMode.FREEBET) tr("Lucro Líquido", "Net Profit") else tr("Retorno Bruto", "Gross Return"),
                     value = QuantFormatters.euro(slip.potentialGrossReturn),
                     accent = accentColor,
                     modifier = Modifier.weight(1f)
                 )
                 ProSportKpiTile(
-                    label = "EV Estimado",
+                    label = tr("EV Estimado", "Est. EV"),
                     value = QuantFormatters.signedEuro(slip.expectedValue),
                     accent = if (slip.expectedValue >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
@@ -351,7 +358,7 @@ fun ProSportSlipCard(
             }
 
             BetclicTicketFooterActions(
-                title = "${slip.sport.label} • ${slip.title}",
+                title = "${localizedSportLabel(slip.sport, LocalAppStrings.current.language)} • ${loc(slip.title)}",
                 combinedOdd = slip.combinedOdd,
                 combinedTrueProb = slip.combinedTrueProb,
                 edgePercent = slip.edgePercent,
@@ -451,14 +458,18 @@ fun ProSportMatrixContent(
                             tint = accent,
                             modifier = Modifier.size(44.dp)
                         )
+                        val sportName = localizedSportLabel(sport, LocalAppStrings.current.language)
                         Text(
-                            text = "Matriz Quant • ${sport.label}",
+                            text = "${tr("Matriz Quant", "Quant Matrix")} • $sportName",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Executa a análise de ${sport.label} no separador Boletins ou toca num jogo no separador Todos para abrir a matriz completa, períodos ao vivo e verificador Betclic.",
+                            text = tr(
+                                "Executa a análise de $sportName no separador Boletins ou toca num jogo no separador Todos para abrir a matriz completa, períodos ao vivo e verificador Betclic.",
+                                "Run the $sportName analysis in the Slips tab or tap a match in the All tab to open the full matrix, live periods, and Betclic checker."
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -469,7 +480,7 @@ fun ProSportMatrixContent(
                                 .heightIn(min = 48.dp)
                                 .testTag("empty_pro_matrix_go_boletins_${sport.name.lowercase()}")
                         ) {
-                            Text(text = stringResource(R.string.tab_slips))
+                            Text(text = LocalAppStrings.current.tabSlips)
                         }
                     }
                 }
@@ -535,14 +546,17 @@ fun ProSportMatrixContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Projeção ${sport.label}",
+                            text = "${tr("Projeção", "Projection")} ${localizedSportLabel(sport, LocalAppStrings.current.language)}",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Jogo ${safeIndex + 1} de ${matches.size} • toca num jogo para alternar",
+                            text = tr(
+                                "Jogo ${safeIndex + 1} de ${matches.size} • toca num jogo para alternar",
+                                "Match ${safeIndex + 1} of ${matches.size} • tap a match to switch"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -557,7 +571,7 @@ fun ProSportMatrixContent(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Jogo anterior"
+                                contentDescription = tr("Jogo anterior", "Previous match")
                             )
                         }
                         IconButton(
@@ -567,7 +581,7 @@ fun ProSportMatrixContent(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Próximo jogo"
+                                contentDescription = tr("Próximo jogo", "Next match")
                             )
                         }
                     }
@@ -698,11 +712,11 @@ private fun ProSportHeaderCard(
 ) {
     val raw = match.rawMatch
     val unitLabel = when (raw.sport) {
-        SportMode.HOCKEY -> "golos"
+        SportMode.HOCKEY -> tr("golos", "goals")
         SportMode.AMERICAN_FOOTBALL -> "pts"
         SportMode.BASEBALL -> "runs"
         SportMode.MMA -> "rounds"
-        else -> "unid."
+        else -> tr("unid.", "units")
     }
 
     Card(
@@ -791,20 +805,20 @@ private fun ProSportHeaderCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "AO VIVO • ${raw.liveScoreText.ifBlank { live.periodLabel }}",
+                                text = "${tr("AO VIVO", "LIVE")} • ${raw.liveScoreText.ifBlank { loc(live.periodLabel) }}",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.error
                             )
                             Text(
-                                text = live.paceStatusLabel,
+                                text = loc(live.paceStatusLabel),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = MonoFontFamily,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Text(
-                            text = live.liveHeadline,
+                            text = loc(live.liveHeadline),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -827,7 +841,7 @@ private fun ProSportHeaderCard(
                     modifier = Modifier.weight(1f)
                 )
                 ProSportKpiTile(
-                    label = if (live.isLive) "Proj. Live" else "Proj. Total",
+                    label = if (live.isLive) tr("Proj. Live", "Live Proj.") else tr("Proj. Total", "Total Proj."),
                     value = String.format(Locale.US, "%.1f %s", projTotal, unitLabel),
                     accent = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -846,7 +860,7 @@ private fun ProSportHeaderCard(
                     color = accentContainer.copy(alpha = 0.35f)
                 ) {
                     Text(
-                        text = raw.notes,
+                        text = loc(raw.notes),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
@@ -865,11 +879,11 @@ private fun ProSportPeriodsCard(
 ) {
     val raw = match.rawMatch
     val title = when (raw.sport) {
-        SportMode.HOCKEY -> "Períodos NHL (1.º • 2.º • 3.º) & Tempo Reg."
-        SportMode.AMERICAN_FOOTBALL -> "Quartos NFL/NCAA (Q1–Q4) & Intervalo"
-        SportMode.BASEBALL -> "Innings MLB (F5 1.ª Metade vs Bullpen 2.ª)"
-        SportMode.MMA -> "Projeção por Rounds UFC"
-        else -> "Períodos & Partes"
+        SportMode.HOCKEY -> tr("Períodos NHL (1.º • 2.º • 3.º) & Tempo Reg.", "NHL Periods (1st • 2nd • 3rd) & Reg. Time")
+        SportMode.AMERICAN_FOOTBALL -> tr("Quartos NFL/NCAA (Q1–Q4) & Intervalo", "NFL/NCAA Quarters (Q1–Q4) & Halftime")
+        SportMode.BASEBALL -> tr("Innings MLB (F5 1.ª Metade vs Bullpen 2.ª)", "MLB Innings (F5 1st Half vs 2nd Bullpen)")
+        SportMode.MMA -> tr("Projeção por Rounds UFC", "UFC Round Projection")
+        else -> tr("Períodos & Partes", "Periods & Halves")
     }
 
     Card(
@@ -914,7 +928,7 @@ private fun ProSportPeriodsCard(
                     color = if (live.isLive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     Text(
-                        text = if (live.isLive) "AJUSTE LIVE" else "PRÉ-LIVE",
+                        text = if (live.isLive) tr("AJUSTE LIVE", "LIVE ADJUST") else tr("PRÉ-LIVE", "PRE-LIVE"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (live.isLive) MaterialTheme.colorScheme.error else accent,
@@ -930,7 +944,10 @@ private fun ProSportPeriodsCard(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                 ) {
                     Text(
-                        text = "PONTO DE INTERVALO DETETADO: 1.ª metade fechada — projeção final de alta precisão (${String.format(Locale.US, "%.1f", live.liveProjectedTotal)} total • Mais Seguro ${String.format(Locale.US, "%.1f", live.liveSafeOverLine)}).",
+                        text = tr(
+                            "PONTO DE INTERVALO DETETADO: 1.ª metade fechada — projeção final de alta precisão (${String.format(Locale.US, "%.1f", live.liveProjectedTotal)} total • Mais Seguro ${String.format(Locale.US, "%.1f", live.liveSafeOverLine)}).",
+                            "MIDPOINT BREAK DETECTED: 1st half locked — high-precision final projection (${String.format(Locale.US, "%.1f", live.liveProjectedTotal)} total • Safe Over ${String.format(Locale.US, "%.1f", live.liveSafeOverLine)})."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -947,13 +964,13 @@ private fun ProSportPeriodsCard(
                 val fhTot = live.firstHalfHome + live.firstHalfAway
                 val shTot = live.secondHalfHome + live.secondHalfAway
                 ProSportKpiTile(
-                    label = "1.ª Metade",
+                    label = tr("1.ª Metade", "1st Half"),
                     value = String.format(Locale.US, "%.1f (%.1f-%.1f)", fhTot, live.firstHalfHome, live.firstHalfAway),
                     accent = accent,
                     modifier = Modifier.weight(1f)
                 )
                 ProSportKpiTile(
-                    label = "2.ª Metade",
+                    label = tr("2.ª Metade", "2nd Half"),
                     value = String.format(Locale.US, "%.1f (%.1f-%.1f)", shTot, live.secondHalfHome, live.secondHalfAway),
                     accent = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)
@@ -1090,13 +1107,16 @@ private fun ProSportBookieLineCheckerCard(
                 )
                 Column {
                     Text(
-                        text = "Verificador Anti-Armadilha Betclic",
+                        text = tr("Verificador Anti-Armadilha Betclic", "Betclic Anti-Trap Line Checker"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Testa a linha exata aberta agora na Betclic + Plano B automático",
+                        text = tr(
+                            "Testa a linha exata aberta agora na Betclic + Plano B automático",
+                            "Test the exact open Betclic line + automatic Plan B"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1112,7 +1132,7 @@ private fun ProSportBookieLineCheckerCard(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("pro_checker_scope_${scope.name.lowercase()}"),
-                            label = { Text(text = scope.label, maxLines = 1, softWrap = false) }
+                            label = { Text(text = loc(scope.label), maxLines = 1, softWrap = false) }
                         )
                     }
                 }
@@ -1125,7 +1145,12 @@ private fun ProSportBookieLineCheckerCard(
                 OutlinedTextField(
                     value = lineText,
                     onValueChange = { lineText = it },
-                    label = { Text(if (selectedScope == ProSportCheckerScope.HANDICAP) "Handicap Casa" else "Linha Betclic") },
+                    label = {
+                        Text(
+                            if (selectedScope == ProSportCheckerScope.HANDICAP) tr("Handicap Casa", "Home Handicap")
+                            else tr("Linha Betclic", "Betclic Line")
+                        )
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
@@ -1135,7 +1160,7 @@ private fun ProSportBookieLineCheckerCard(
                 OutlinedTextField(
                     value = oddText,
                     onValueChange = { oddText = it },
-                    label = { Text("Odd (opcional)") },
+                    label = { Text(tr("Odd (opcional)", "Odd (optional)")) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
@@ -1166,14 +1191,14 @@ private fun ProSportBookieLineCheckerCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = eval.verdictTitle,
+                            text = loc(eval.verdictTitle),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = verdictAccent
                         )
                     }
                     Text(
-                        text = eval.verdictDetail,
+                        text = loc(eval.verdictDetail),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1183,9 +1208,9 @@ private fun ProSportBookieLineCheckerCard(
                     ) {
                         Text(
                             text = if (selectedScope == ProSportCheckerScope.HANDICAP) {
-                                "Casa Cobre: ${QuantFormatters.percent(eval.probOver)} (@${QuantFormatters.odd(eval.fairOddOver)})"
+                                "${tr("Casa Cobre", "Home Covers")}: ${QuantFormatters.percent(eval.probOver)} (@${QuantFormatters.odd(eval.fairOddOver)})"
                             } else {
-                                "Mais: ${QuantFormatters.percent(eval.probOver)} (@${QuantFormatters.odd(eval.fairOddOver)})"
+                                "${tr("Mais", "Over")}: ${QuantFormatters.percent(eval.probOver)} (@${QuantFormatters.odd(eval.fairOddOver)})"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = MonoFontFamily,
@@ -1193,9 +1218,9 @@ private fun ProSportBookieLineCheckerCard(
                         )
                         Text(
                             text = if (selectedScope == ProSportCheckerScope.HANDICAP) {
-                                "Fora Cobre: ${QuantFormatters.percent(eval.probUnder)} (@${QuantFormatters.odd(eval.fairOddUnder)})"
+                                "${tr("Fora Cobre", "Away Covers")}: ${QuantFormatters.percent(eval.probUnder)} (@${QuantFormatters.odd(eval.fairOddUnder)})"
                             } else {
-                                "Menos: ${QuantFormatters.percent(eval.probUnder)} (@${QuantFormatters.odd(eval.fairOddUnder)})"
+                                "${tr("Menos", "Under")}: ${QuantFormatters.percent(eval.probUnder)} (@${QuantFormatters.odd(eval.fairOddUnder)})"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = MonoFontFamily,
@@ -1208,7 +1233,7 @@ private fun ProSportBookieLineCheckerCard(
             if (alternatives.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    text = "Plano B Betclic (Alternativas Disponíveis)",
+                    text = tr("Plano B Betclic (Alternativas Disponíveis)", "Betclic Plan B (Open Alternatives)"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1241,7 +1266,7 @@ private fun ProSportAlternativeRow(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "${alt.marketTag} • ${alt.pickLabel}",
+                    text = "${loc(alt.marketTag)} • ${loc(alt.pickLabel)}",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = accent,
@@ -1249,7 +1274,7 @@ private fun ProSportAlternativeRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = alt.reason,
+                    text = loc(alt.reason),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -1304,7 +1329,7 @@ private fun ProSportMarketsTableCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Todos os Mercados Betclic (${match.markets.size})",
+                    text = tr("Todos os Mercados Betclic (${match.markets.size})", "All Betclic Markets (${match.markets.size})"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1342,7 +1367,7 @@ private fun ProSportMarketRow(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    text = eval.lineLabel,
+                    text = loc(eval.lineLabel),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1350,7 +1375,7 @@ private fun ProSportMarketRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Prob. Real ${QuantFormatters.percent(eval.trueProbability)} • Justa @${QuantFormatters.odd(ProSportQuantEngine.fairBetclicOdd(eval.trueProbability))}",
+                    text = "${tr("Prob. Real", "Real Prob.")} ${QuantFormatters.percent(eval.trueProbability)} • ${tr("Justa", "Fair")} @${QuantFormatters.odd(ProSportQuantEngine.fairBetclicOdd(eval.trueProbability))}",
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = MonoFontFamily,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1396,7 +1421,14 @@ private fun EditProSportOddsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Calibrar Odds Betclic (${raw.sport.shortLabel})") },
+        title = {
+            Text(
+                tr(
+                    "Calibrar Odds Betclic (${localizedSportShortLabel(raw.sport, LocalAppStrings.current.language)})",
+                    "Calibrate Betclic Odds (${localizedSportShortLabel(raw.sport, LocalAppStrings.current.language)})"
+                )
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1411,7 +1443,7 @@ private fun EditProSportOddsDialog(
                     OutlinedTextField(
                         value = totalLine,
                         onValueChange = { totalLine = it },
-                        label = { Text("Linha Total") },
+                        label = { Text(tr("Linha Total", "Total Line")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1419,7 +1451,7 @@ private fun EditProSportOddsDialog(
                     OutlinedTextField(
                         value = spreadLine,
                         onValueChange = { spreadLine = it },
-                        label = { Text("HC Casa") },
+                        label = { Text(tr("HC Casa", "Home HC")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1429,7 +1461,7 @@ private fun EditProSportOddsDialog(
                     OutlinedTextField(
                         value = oddHml,
                         onValueChange = { oddHml = it },
-                        label = { Text("Odd Casa ML") },
+                        label = { Text(tr("Odd Casa ML", "Home ML Odd")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1437,7 +1469,7 @@ private fun EditProSportOddsDialog(
                     OutlinedTextField(
                         value = oddAml,
                         onValueChange = { oddAml = it },
-                        label = { Text("Odd Fora ML") },
+                        label = { Text(tr("Odd Fora ML", "Away ML Odd")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1447,7 +1479,7 @@ private fun EditProSportOddsDialog(
                     OutlinedTextField(
                         value = oddOver,
                         onValueChange = { oddOver = it },
-                        label = { Text("Odd Mais") },
+                        label = { Text(tr("Odd Mais", "Over Odd")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1455,7 +1487,7 @@ private fun EditProSportOddsDialog(
                     OutlinedTextField(
                         value = oddUnder,
                         onValueChange = { oddUnder = it },
-                        label = { Text("Odd Menos") },
+                        label = { Text(tr("Odd Menos", "Under Odd")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1465,7 +1497,7 @@ private fun EditProSportOddsDialog(
                     OutlinedTextField(
                         value = oddHhc,
                         onValueChange = { oddHhc = it },
-                        label = { Text("Odd HC Casa") },
+                        label = { Text(tr("Odd HC Casa", "Home HC Odd")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1473,7 +1505,7 @@ private fun EditProSportOddsDialog(
                     OutlinedTextField(
                         value = oddAhc,
                         onValueChange = { oddAhc = it },
-                        label = { Text("Odd HC Fora") },
+                        label = { Text(tr("Odd HC Fora", "Away HC Odd")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f)
@@ -1496,12 +1528,12 @@ private fun EditProSportOddsDialog(
                     )
                 }
             ) {
-                Text("Recalcular")
+                Text(tr("Recalcular", "Recalculate"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text(tr("Cancelar", "Cancel"))
             }
         }
     )

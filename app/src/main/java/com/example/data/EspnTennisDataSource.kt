@@ -436,14 +436,16 @@ class EspnTennisDataSource {
         val competitors = comp.optJSONArray("competitors") ?: return
         if (competitors.length() < 2) return
 
-        val hasLinescores = (0 until competitors.length()).any { idx ->
+        val isExplicitlyPre = statusState == "pre" || statusName.contains("SCHEDULED") || statusName.contains("DELAY")
+        val hasLinescores = !isExplicitlyPre && (0 until competitors.length()).any { idx ->
             val ls = competitors.optJSONObject(idx)?.optJSONArray("linescores")
             ls != null && ls.length() > 0
         }
-        val liveByName = statusName.contains("IN_PROGRESS") || statusName.contains("LIVE") || statusName.contains("DELAY")
+        val liveByName = !isExplicitlyPre && (statusName.contains("IN_PROGRESS") || statusName.contains("LIVE"))
+        val msUntilKickoff = parsedDate.time - nowMillis
         val elapsedMin = (nowMillis - parsedDate.time) / 60_000L
-        val elapsedLive = includesToday && statusState != "in" && !liveByName && elapsedMin in 3L..210L
-        val isLiveResolved = statusState == "in" || liveByName || hasLinescores || elapsedLive
+        val prematureFakeLive = msUntilKickoff > 15L * 60_000L && !hasLinescores
+        val isLiveResolved = !prematureFakeLive && (statusState == "in" || liveByName || hasLinescores)
 
         // Drop stale zombie pre-matches from today that are 4h..24h past kickoff with zero live feed
         if (!isLiveResolved && includesToday && elapsedMin in 241L..1440L) return
@@ -571,10 +573,10 @@ class EspnTennisDataSource {
         }
 
         val isLiveMatch = isLiveResolved
-        val liveScoreText = when {
-            statusState == "in" || liveByName || hasLinescores -> buildLiveTennisScore(c1, c2, comp)
-            elapsedLive -> "EM CURSO (~${elapsedMin}m • a atualizar)"
-            else -> ""
+        val liveScoreText = if (isLiveMatch) {
+            buildLiveTennisScore(c1, c2, comp)
+        } else {
+            ""
         }
         val favMlOdd = minOf(oddP1Ml, oddP2Ml)
         val initialSentiment = (

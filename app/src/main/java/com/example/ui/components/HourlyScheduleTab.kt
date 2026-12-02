@@ -90,28 +90,31 @@ import com.example.ui.ProSportUiState
 import com.example.ui.QuantFormatters
 import com.example.ui.TennisUiState
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.LocalAppStrings
+import com.example.ui.loc
+import com.example.ui.tr
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 
-private enum class HourlySportFilter(val label: String, val tag: String) {
-    ALL("Todos", "hourly_filter_all"),
-    FOOTBALL("Futebol", "hourly_filter_football"),
-    BASKETBALL("Basquet", "hourly_filter_basketball"),
-    TENNIS("Ténis", "hourly_filter_tennis"),
-    HOCKEY("Hóquei", "hourly_filter_hockey"),
-    AMERICAN_FOOTBALL("NFL", "hourly_filter_nfl"),
-    BASEBALL("Basebol", "hourly_filter_baseball"),
-    MMA("UFC", "hourly_filter_mma")
+private enum class HourlySportFilter(val labelPt: String, val labelEn: String, val tag: String) {
+    ALL("Todos", "All", "hourly_filter_all"),
+    FOOTBALL("Futebol", "Football", "hourly_filter_football"),
+    BASKETBALL("Basquet", "Basket", "hourly_filter_basketball"),
+    TENNIS("Ténis", "Tennis", "hourly_filter_tennis"),
+    HOCKEY("Hóquei", "Hockey", "hourly_filter_hockey"),
+    AMERICAN_FOOTBALL("NFL", "NFL", "hourly_filter_nfl"),
+    BASEBALL("Basebol", "Baseball", "hourly_filter_baseball"),
+    MMA("UFC", "UFC", "hourly_filter_mma")
 }
 
-private enum class HourlyStatusFilter(val label: String, val tag: String) {
-    ALL("Todos", "hourly_status_all"),
-    LIVE("Ao Vivo", "hourly_status_live"),
-    WATCHED("Marcados", "hourly_status_watched"),
-    PRE("Pré-Jogo", "hourly_status_pre"),
-    HIGH_PROB("Alta Prob. ≥70%", "hourly_status_high_prob")
+private enum class HourlyStatusFilter(val labelPt: String, val labelEn: String, val tag: String) {
+    ALL("Todos", "All", "hourly_status_all"),
+    LIVE("Ao Vivo", "Live", "hourly_status_live"),
+    WATCHED("Marcados", "Watched", "hourly_status_watched"),
+    PRE("Pré-Jogo", "Pre-Match", "hourly_status_pre"),
+    HIGH_PROB("Alta Prob. ≥70%", "High Prob. ≥70%", "hourly_status_high_prob")
 }
 
 private data class BestSafePick(
@@ -279,7 +282,7 @@ fun MarketSentimentBanner(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Sentimento: ${sentiment.level.label}",
+                        text = "${tr("Sentimento", "Sentiment")}: ${loc(sentiment.level.label)}",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
@@ -315,7 +318,7 @@ fun MarketSentimentBanner(
             }
 
             Text(
-                text = sentiment.summary,
+                text = loc(sentiment.summary),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -346,7 +349,7 @@ fun SingleMatchAiCalibrateButton(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "A calibrar Sentimento IA para este jogo…",
+                text = tr("A calibrar Sentimento IA para este jogo…", "Calibrating AI Sentiment for this match…"),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -359,7 +362,7 @@ fun SingleMatchAiCalibrateButton(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Calibrar Sentimento IA (só este jogo)",
+                text = tr("Calibrar Sentimento IA (só este jogo)", "Calibrate AI Sentiment (this match only)"),
                 color = MaterialTheme.colorScheme.secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -569,7 +572,7 @@ fun HourlyScheduleTab(
                 singleLine = true,
                 placeholder = {
                     Text(
-                        text = "Pesquisar equipa, jogador ou liga (Pré & Live)…",
+                        text = tr("Pesquisar equipa, jogador ou liga (Pré & Live)…", "Search team, player or league (Pre & Live)…"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -577,7 +580,7 @@ fun HourlyScheduleTab(
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Filled.Search,
-                        contentDescription = "Pesquisar jogos",
+                        contentDescription = tr("Pesquisar jogos", "Search matches"),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 },
@@ -586,7 +589,7 @@ fun HourlyScheduleTab(
                         IconButton(onClick = { searchQuery = "" }) {
                             Icon(
                                 imageVector = Icons.Filled.Clear,
-                                contentDescription = "Limpar pesquisa"
+                                contentDescription = tr("Limpar pesquisa", "Clear search")
                             )
                         }
                     }
@@ -622,7 +625,7 @@ fun HourlyScheduleTab(
                             .testTag(filter.tag),
                         label = {
                             Text(
-                                text = "${filter.label} ($count)",
+                                text = "${tr(filter.labelPt, filter.labelEn)} ($count)",
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -640,10 +643,10 @@ fun HourlyScheduleTab(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(HourlyStatusFilter.entries) { stFilter ->
                     val chipLabel = when (stFilter) {
-                        HourlyStatusFilter.LIVE -> "Ao Vivo ($totalLiveAll)"
-                        HourlyStatusFilter.WATCHED -> "Marcados (${watchedKeys.size})"
-                        HourlyStatusFilter.PRE -> "Pré-Jogo ($totalPreAll)"
-                        else -> stFilter.label
+                        HourlyStatusFilter.LIVE -> tr("Ao Vivo ($totalLiveAll)", "Live ($totalLiveAll)")
+                        HourlyStatusFilter.WATCHED -> tr("Marcados (${watchedKeys.size})", "Watched (${watchedKeys.size})")
+                        HourlyStatusFilter.PRE -> tr("Pré-Jogo ($totalPreAll)", "Pre-Match ($totalPreAll)")
+                        else -> tr(stFilter.labelPt, stFilter.labelEn)
                     }
                     FilterChip(
                         selected = selectedStatus == stFilter,
@@ -713,7 +716,10 @@ fun HourlyScheduleTab(
             if (liveEntries.isNotEmpty()) {
                 item(key = "hourly_live_section_title") {
                     HourlySectionDivider(
-                        title = "A DAR AGORA (AO VIVO) • ${liveEntries.size} ${if (liveEntries.size == 1) "JOGO" else "JOGOS"}",
+                        title = tr(
+                            "A DAR AGORA (AO VIVO) • ${liveEntries.size} ${if (liveEntries.size == 1) "JOGO" else "JOGOS"}",
+                            "LIVE NOW • ${liveEntries.size} ${if (liveEntries.size == 1) "MATCH" else "MATCHES"}"
+                        ),
                         accent = MaterialTheme.colorScheme.error
                     )
                 }
@@ -795,11 +801,20 @@ private fun LiveStatusQuickStrip(
                 )
                 Text(
                     text = if (hasLive) {
-                        "$liveCount ${if (liveCount == 1) "jogo a dar AGORA" else "jogos a dar AGORA"} (Ao Vivo)"
+                        tr(
+                            "$liveCount ${if (liveCount == 1) "jogo a dar AGORA" else "jogos a dar AGORA"} (Ao Vivo)",
+                            "$liveCount ${if (liveCount == 1) "match LIVE NOW" else "matches LIVE NOW"}"
+                        )
                     } else if (nextKickoffLabel != null) {
-                        "Sem jogos ao vivo agora • Próximo às $nextKickoffLabel"
+                        tr(
+                            "Sem jogos ao vivo agora • Próximo às $nextKickoffLabel",
+                            "No live matches right now • Next at $nextKickoffLabel"
+                        )
                     } else {
-                        "Toca em Carregar para ver os jogos por hora"
+                        tr(
+                            "Toca em Carregar para ver os jogos por hora",
+                            "Tap Load to view today's matches by hour"
+                        )
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
@@ -810,7 +825,7 @@ private fun LiveStatusQuickStrip(
             }
             if (hasLive) {
                 Text(
-                    text = "Ver Live ↓",
+                    text = tr("Ver Live ↓", "View Live ↓"),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error,
@@ -831,7 +846,7 @@ private fun QuickHourJumpBar(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = "Ir direto para a hora (Portugal):",
+            text = tr("Ir direto para a hora (Portugal):", "Jump straight to hour (Lisbon time):"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -859,7 +874,7 @@ private fun QuickHourJumpBar(
                                     .background(MaterialTheme.colorScheme.error)
                             )
                             Text(
-                                text = "Ao Vivo ($liveCount)",
+                                text = tr("Ao Vivo ($liveCount)", "Live ($liveCount)"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
@@ -951,7 +966,7 @@ private fun HourSlotHeaderBar(
             }
         }
         Text(
-            text = title,
+            text = loc(title),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -963,7 +978,10 @@ private fun HourSlotHeaderBar(
             color = MaterialTheme.colorScheme.outlineVariant
         )
         Text(
-            text = "$matchCount ${if (matchCount == 1) "jogo" else "jogos"}",
+            text = tr(
+                "$matchCount ${if (matchCount == 1) "jogo" else "jogos"}",
+                "$matchCount ${if (matchCount == 1) "match" else "matches"}"
+            ),
             style = MaterialTheme.typography.labelSmall,
             fontFamily = MonoFontFamily,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1008,14 +1026,19 @@ private fun AllTodayHeaderCard(
                     )
                     Column {
                         Text(
-                            text = "Todos os Jogos Hoje • Pré & Live",
+                            text = tr("Todos os Jogos Hoje • Pré & Live", "All Matches Today • Pre & Live"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        val stamp = if (slate.lastUpdatedLabel.isNotBlank()) " • Atualizado ${slate.lastUpdatedLabel}" else ""
+                        val stamp = if (slate.lastUpdatedLabel.isNotBlank()) {
+                            tr(" • Atualizado ${slate.lastUpdatedLabel}", " • Updated ${slate.lastUpdatedLabel}")
+                        } else ""
                         Text(
-                            text = "$totalCount jogos ($liveCount ao vivo • $preCount pré)$stamp",
+                            text = tr(
+                                "$totalCount jogos ($liveCount ao vivo • $preCount pré)$stamp",
+                                "$totalCount matches ($liveCount live • $preCount pre)$stamp"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1026,7 +1049,10 @@ private fun AllTodayHeaderCard(
             }
 
             Text(
-                text = "Motor instantâneo 7 Desportos Betclic (Futebol, Basquet, Ténis, NHL, NFL/NCAA, MLB e UFC): alta probabilidade, Live por períodos e sentimento de mercado. Toca em qualquer jogo para abrir a Matriz certa.",
+                text = tr(
+                    "Motor instantâneo 7 Desportos Betclic (Futebol, Basquet, Ténis, NHL, NFL/NCAA, MLB e UFC): alta probabilidade, Live por períodos e sentimento de mercado. Toca em qualquer jogo para abrir a Matriz certa.",
+                    "Instant 7-Sport Engine (Football, Basketball, Tennis, NHL, NFL/NCAA, MLB & UFC): high-probability picks, Live period tracking and market sentiment. Tap any match to open its Matrix."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1051,13 +1077,16 @@ private fun AllTodayHeaderCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     val active = buildList {
-                        if (slate.isLoadingFootball) add("Futebol")
-                        if (slate.isLoadingBasketball) add("Basquet")
-                        if (slate.isLoadingTennis) add("Ténis")
+                        if (slate.isLoadingFootball) add(tr("Futebol", "Football"))
+                        if (slate.isLoadingBasketball) add(tr("Basquet", "Basketball"))
+                        if (slate.isLoadingTennis) add(tr("Ténis", "Tennis"))
                         if (slate.isLoadingExtraSports) add("NHL/NFL/MLB/UFC")
                     }.joinToString(", ")
                     Text(
-                        text = "A carregar: ${active.ifBlank { "Todos" }}…",
+                        text = tr(
+                            "A carregar: ${active.ifBlank { "Todos" }}…",
+                            "Loading: ${active.ifBlank { "All" }}…"
+                        ),
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1071,9 +1100,9 @@ private fun AllTodayHeaderCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (totalCount > 0) {
-                            "Atualizar TODOS os Jogos de Hoje"
+                            tr("Atualizar TODOS os Jogos de Hoje", "Refresh ALL Matches Today")
                         } else {
-                            "Carregar TODOS os Jogos de Hoje"
+                            tr("Carregar TODOS os Jogos de Hoje", "Load ALL Matches Today")
                         },
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1136,19 +1165,25 @@ private fun HourlyEmptyCard(
             )
             Text(
                 text = if (hasAnyLoaded) {
-                    "Nenhum jogo corresponde aos filtros"
+                    tr("Nenhum jogo corresponde aos filtros", "No matches match your filters")
                 } else {
-                    "Pronto para carregar TODOS os jogos de hoje"
+                    tr("Pronto para carregar TODOS os jogos de hoje", "Ready to load ALL matches today")
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = errorMessage ?: if (hasAnyLoaded) {
-                    "Limpa a pesquisa ou muda o filtro de desporto/estado (Ao Vivo / Pré-Jogo / Alta Prob.) para ver todos os jogos disponíveis."
+                text = errorMessage?.let { loc(it) } ?: if (hasAnyLoaded) {
+                    tr(
+                        "Limpa a pesquisa ou muda o filtro de desporto/estado (Ao Vivo / Pré-Jogo / Alta Prob.) para ver todos os jogos disponíveis.",
+                        "Clear search or switch the sport/status filter (Live / Pre-Match / High Prob.) to see all available matches."
+                    )
                 } else {
-                    "Toca abaixo para carregar todas as ligas de Futebol, Basquet, Ténis, NHL, NFL/NCAA, MLB e UFC de hoje em segundos."
+                    tr(
+                        "Toca abaixo para carregar todas as ligas de Futebol, Basquet, Ténis, NHL, NFL/NCAA, MLB e UFC de hoje em segundos.",
+                        "Tap below to load today's Football, Basketball, Tennis, NHL, NFL/NCAA, MLB & UFC leagues in seconds."
+                    )
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1162,7 +1197,7 @@ private fun HourlyEmptyCard(
                         .heightIn(min = 48.dp)
                         .testTag("hourly_reset_filters_button")
                 ) {
-                    Text(text = "Mostrar Todos os Jogos Carregados")
+                    Text(text = tr("Mostrar Todos os Jogos Carregados", "Show All Loaded Matches"))
                 }
             } else {
                 Button(
@@ -1186,9 +1221,9 @@ private fun HourlyEmptyCard(
                 ) {
                     Text(
                         text = if (selectedSport == HourlySportFilter.ALL) {
-                            "Carregar TODOS os Jogos Hoje"
+                            tr("Carregar TODOS os Jogos Hoje", "Load ALL Matches Today")
                         } else {
-                            "Carregar ${selectedSport.label}"
+                            tr("Carregar ${selectedSport.labelPt}", "Load ${selectedSport.labelEn}")
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1275,9 +1310,9 @@ private fun HourlyMatchAnalysisCard(
                 ) {
                     Text(
                         text = when {
-                            isNoFeedLive -> entry.liveScoreText.ifBlank { "EM CURSO (a atualizar placar)" }
-                            entry.isLive -> "LIVE ${entry.liveScoreText.ifBlank { "" }}".trim()
-                            else -> "PRÉ ${extractShortHourLabel(entry.kickoffLabel)}"
+                            isNoFeedLive -> loc(entry.liveScoreText.ifBlank { tr("EM CURSO (a atualizar placar)", "IN PLAY (updating score)") })
+                            entry.isLive -> "LIVE ${loc(entry.liveScoreText.ifBlank { "" })}".trim()
+                            else -> "${tr("PRÉ", "PRE")} ${extractShortHourLabel(entry.kickoffLabel)}"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
@@ -1335,7 +1370,7 @@ private fun HourlyMatchAnalysisCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = competition,
+                    text = loc(competition),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1374,7 +1409,7 @@ private fun HourlyMatchAnalysisCard(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = if (entry.isLive) "Live: ${pick.label}" else "Top: ${pick.label}",
+                                text = if (entry.isLive) "Live: ${loc(pick.label)}" else "Top: ${loc(pick.label)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = pickColor,
@@ -1480,7 +1515,10 @@ private fun HourlyMatchAnalysisCard(
 
             // Compact Market Sentiment + action hint
             Text(
-                text = "Sentimento: ${sentiment.summary} • Toca para Matriz & Odds Live",
+                text = tr(
+                    "Sentimento: ${sentiment.summary} • Toca para Matriz & Odds Live",
+                    "Sentiment: ${loc(sentiment.summary)} • Tap for Matrix & Live Odds"
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
@@ -1521,7 +1559,7 @@ private fun FootballHourlyBody(match: MatchQuantAnalysis) {
     val raw = match.rawMatch
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Casa: ${raw.equipaCasa}  vs  Fora: ${raw.equipaFora}",
+            text = tr("Casa: ${raw.equipaCasa}  vs  Fora: ${raw.equipaFora}", "Home: ${raw.equipaCasa}  vs  Away: ${raw.equipaFora}"),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -1543,7 +1581,7 @@ private fun FootballHourlyBody(match: MatchQuantAnalysis) {
         ) {
             topSafe.forEach { eval ->
                 HourlyMetricBox(
-                    label = eval.effectiveDisplayName,
+                    label = loc(eval.effectiveDisplayName),
                     value = "${QuantFormatters.percent(eval.trueProbability)} • @${QuantFormatters.odd(eval.odd)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
@@ -1560,7 +1598,7 @@ private fun FootballHourlyBody(match: MatchQuantAnalysis) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Res. Exato:",
+                    text = tr("Res. Exato:", "Exact Score:"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1593,7 +1631,7 @@ private fun BasketballHourlyBody(match: BasketballMatchAnalysis) {
     val raw = match.rawMatch
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Casa: ${raw.equipaCasa}  vs  Fora: ${raw.equipaFora}",
+            text = tr("Casa: ${raw.equipaCasa}  vs  Fora: ${raw.equipaFora}", "Home: ${raw.equipaCasa}  vs  Away: ${raw.equipaFora}"),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -1610,16 +1648,16 @@ private fun BasketballHourlyBody(match: BasketballMatchAnalysis) {
         ) {
             if (ultraSafe != null) {
                 HourlyMetricBox(
-                    label = "Ultra-Seguro",
-                    value = "Mais ${String.format(Locale.US, "%.1f", ultraSafe.numericLine)} • ${QuantFormatters.percent(ultraSafe.trueProbability)}",
+                    label = tr("Ultra-Seguro", "Ultra-Safe"),
+                    value = "${tr("Mais", "Over")} ${String.format(Locale.US, "%.1f", ultraSafe.numericLine)} • ${QuantFormatters.percent(ultraSafe.trueProbability)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
             }
             if (safe1Sd != null) {
                 HourlyMetricBox(
-                    label = "Seguro",
-                    value = "Mais ${String.format(Locale.US, "%.1f", safe1Sd.numericLine)} • ${QuantFormatters.percent(safe1Sd.trueProbability)}",
+                    label = tr("Seguro", "Safe"),
+                    value = "${tr("Mais", "Over")} ${String.format(Locale.US, "%.1f", safe1Sd.numericLine)} • ${QuantFormatters.percent(safe1Sd.trueProbability)}",
                     accent = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
                 )
@@ -1629,7 +1667,10 @@ private fun BasketballHourlyBody(match: BasketballMatchAnalysis) {
         Text(
             text = String.format(
                 Locale.US,
-                "Projeção: %.1f pts • Linha casa: %.1f • Vencedor Casa: %.0f%%",
+                tr(
+                    "Projeção: %.1f pts • Linha casa: %.1f • Vencedor Casa: %.0f%%",
+                    "Projection: %.1f pts • Market line: %.1f • Home Win: %.0f%%"
+                ),
                 match.projectedCombinedTotal,
                 raw.totalLine,
                 match.probHomeWin * 100.0
@@ -1674,15 +1715,15 @@ private fun TennisHourlyBody(match: TennisMatchAnalysis) {
         ) {
             if (winnerMarket != null) {
                 HourlyMetricBox(
-                    label = "Mais Provável",
-                    value = "${winnerMarket.lineLabel} • ${QuantFormatters.percent(winnerMarket.trueProbability)}",
+                    label = tr("Mais Provável", "Most Likely"),
+                    value = "${loc(winnerMarket.lineLabel)} • ${QuantFormatters.percent(winnerMarket.trueProbability)}",
                     accent = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)
                 )
             }
             if (winSetMarket != null) {
                 HourlyMetricBox(
-                    label = "Segurança (≥1 Set)",
+                    label = tr("Segurança (≥1 Set)", "Safety (≥1 Set)"),
                     value = "${QuantFormatters.percent(winSetMarket.trueProbability)} • @${QuantFormatters.odd(winSetMarket.odd)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
@@ -1697,7 +1738,10 @@ private fun TennisHourlyBody(match: TennisMatchAnalysis) {
                 TennisQuantEngine.shortSurname(raw.jogador2)
             }
             Text(
-                text = "Set mais provável: $winnerShort ${topSetScore.scoreLabel} (${QuantFormatters.percent(topSetScore.probability)}) • Piso: ${raw.superficie.label}",
+                text = tr(
+                    "Set mais provável: $winnerShort ${topSetScore.scoreLabel} (${QuantFormatters.percent(topSetScore.probability)}) • Piso: ${raw.superficie.label}",
+                    "Most likely score: $winnerShort ${topSetScore.scoreLabel} (${QuantFormatters.percent(topSetScore.probability)}) • Surface: ${raw.superficie.label}"
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.secondary
             )
@@ -1710,7 +1754,7 @@ private fun ProSportHourlyBody(match: ProSportMatchAnalysis) {
     val raw = match.rawMatch
     val accent = proSportAccentColor(raw.sport)
     val unitLabel = when (raw.sport) {
-        SportMode.HOCKEY -> "golos"
+        SportMode.HOCKEY -> tr("golos", "goals")
         SportMode.AMERICAN_FOOTBALL -> "pts"
         SportMode.BASEBALL -> "runs"
         SportMode.MMA -> "rounds"
@@ -1721,7 +1765,7 @@ private fun ProSportHourlyBody(match: ProSportMatchAnalysis) {
             text = if (raw.sport == SportMode.MMA) {
                 "${raw.equipaCasa}  vs  ${raw.equipaFora}"
             } else {
-                "Casa: ${raw.equipaCasa}  vs  Fora: ${raw.equipaFora}"
+                tr("Casa: ${raw.equipaCasa}  vs  Fora: ${raw.equipaFora}", "Home: ${raw.equipaCasa}  vs  Away: ${raw.equipaFora}")
             },
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
@@ -1744,16 +1788,16 @@ private fun ProSportHourlyBody(match: ProSportMatchAnalysis) {
         ) {
             if (primaryMarket != null) {
                 HourlyMetricBox(
-                    label = "Segurança Quant",
-                    value = "${primaryMarket.lineLabel} • ${QuantFormatters.percent(primaryMarket.trueProbability)}",
+                    label = tr("Segurança Pro", "Safe Pick"),
+                    value = "${loc(primaryMarket.lineLabel)} • ${QuantFormatters.percent(primaryMarket.trueProbability)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
             }
             if (secondaryMarket != null) {
                 HourlyMetricBox(
-                    label = "Alternativa / Valor",
-                    value = "${secondaryMarket.lineLabel} • @${QuantFormatters.odd(secondaryMarket.odd)}",
+                    label = tr("Alternativa / Valor", "Value Alternative"),
+                    value = "${loc(secondaryMarket.lineLabel)} • @${QuantFormatters.odd(secondaryMarket.odd)}",
                     accent = accent,
                     modifier = Modifier.weight(1f)
                 )
@@ -1763,7 +1807,10 @@ private fun ProSportHourlyBody(match: ProSportMatchAnalysis) {
         val summaryLine = if (raw.sport == SportMode.MMA) {
             String.format(
                 Locale.US,
-                "Vitória: %.0f%% vs %.0f%% • %d Rounds • Linha: %.1f %s",
+                tr(
+                    "Vitória: %.0f%% vs %.0f%% • %d Rounds • Linha: %.1f %s",
+                    "Win: %.0f%% vs %.0f%% • %d Rounds • Line: %.1f %s"
+                ),
                 match.probHomeMl * 100.0,
                 match.probAwayMl * 100.0,
                 raw.regulationPeriods,
@@ -1773,7 +1820,10 @@ private fun ProSportHourlyBody(match: ProSportMatchAnalysis) {
         } else {
             String.format(
                 Locale.US,
-                "Projeção: %.1f–%.1f (Total %.1f %s) • Linha: %.1f • Casa %.0f%%",
+                tr(
+                    "Projeção: %.1f–%.1f (Total %.1f %s) • Linha: %.1f • Casa %.0f%%",
+                    "Projection: %.1f–%.1f (Total %.1f %s) • Line: %.1f • Home %.0f%%"
+                ),
                 match.projectedHome,
                 match.projectedAway,
                 match.projectedTotal,

@@ -93,10 +93,14 @@ import com.example.quant.TennisSlip
 import com.example.ui.AnalysisUiState
 import com.example.ui.BasketballUiState
 import com.example.ui.BetUiState
+import com.example.ui.LocalAppStrings
 import com.example.ui.ProSportUiState
 import com.example.ui.QuantFormatters
 import com.example.ui.TennisUiState
+import com.example.ui.loc
+import com.example.ui.localizedSportLabel
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.tr
 
 @Composable
 fun BoletinsTab(
@@ -170,9 +174,9 @@ fun BoletinsTab(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (todayCount > 0) {
-                        "TODOS os Jogos Hoje • Pré & Live ($todayCount)"
+                        tr("TODOS os Jogos Hoje • Pré & Live ($todayCount)", "ALL Games Today • Pre & Live ($todayCount)")
                     } else {
-                        "TODOS os Jogos Hoje • Pré & Live"
+                        tr("TODOS os Jogos Hoje • Pré & Live", "ALL Games Today • Pre & Live")
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
@@ -258,12 +262,12 @@ fun BoletinsTab(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Boletins Basquetebol (3)",
+                                    text = tr("Boletins Basquetebol (3)", "Basketball Slips (3)"),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = "Projeção Inteligente de Pontos + Quartos + Tendência",
+                                    text = tr("Projeção Inteligente de Pontos + Quartos + Tendência", "Smart Points Projection + Quarters + Trend"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -284,7 +288,7 @@ fun BoletinsTab(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.label_save_all_slips),
+                                    text = tr("Guardar Todos os Boletins", "Save All Slips"),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.tertiary,
                                     maxLines = 1,
@@ -391,12 +395,12 @@ fun BoletinsTab(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Boletins Ténis ATP/WTA (3)",
+                                    text = tr("Boletins Ténis ATP/WTA (3)", "ATP/WTA Tennis Slips (3)"),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = "Análise IA de Serviço + Sets Exatos + Total Jogos + Handicap",
+                                    text = tr("Análise IA de Serviço + Sets Exatos + Total Jogos + Handicap", "AI Serve Analysis + Exact Sets + Total Games + Handicap"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -417,7 +421,7 @@ fun BoletinsTab(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.label_save_all_slips),
+                                    text = tr("Guardar Todos os Boletins", "Save All Slips"),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.secondary,
                                     maxLines = 1,
@@ -534,12 +538,12 @@ fun BoletinsTab(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Boletins BetQuant AI (3)",
+                                text = tr("Boletins BetQuant AI (3)", "BetQuant AI Slips (3)"),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "Motor BetQuant AI • Análise Avançada + Tendência de Mercado",
+                                text = tr("Motor BetQuant AI • Análise Avançada + Tendência de Mercado", "BetQuant AI Engine • Advanced Analysis + Market Trend"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -559,7 +563,7 @@ fun BoletinsTab(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = stringResource(R.string.label_save_all_slips),
+                                text = tr("Guardar Todos os Boletins", "Save All Slips"),
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 softWrap = false,
@@ -668,13 +672,14 @@ fun BoletinsTab(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val sportTitle = localizedSportLabel(activeSport, LocalAppStrings.current.language)
                                 Text(
-                                    text = "Boletins ${activeSport.label} (3)",
+                                    text = tr("Boletins $sportTitle (3)", "$sportTitle Slips (3)"),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = "Motor BetQuant AI • Análise por Períodos + Filtro de Risco",
+                                    text = tr("Motor BetQuant AI • Análise por Períodos + Filtro de Risco", "BetQuant AI Engine • Period Analysis + Risk Filter"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -695,7 +700,7 @@ fun BoletinsTab(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.label_save_all_slips),
+                                    text = tr("Guardar Todos os Boletins", "Save All Slips"),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = spAccent,
                                     maxLines = 1,
@@ -848,9 +853,9 @@ private fun QuantHeroBanner(
                 )
 
                 val dateRangeLabel = if (cycleInfo.startDateIso == cycleInfo.endDateIso) {
-                    "${cycleInfo.cycle.daySpanLabel} • ${cycleInfo.startDateIso}"
+                    "${loc(cycleInfo.cycle.daySpanLabel)} • ${cycleInfo.startDateIso}"
                 } else {
-                    "${cycleInfo.cycle.daySpanLabel} • ${cycleInfo.startDateIso} → ${cycleInfo.endDateIso}"
+                    "${loc(cycleInfo.cycle.daySpanLabel)} • ${cycleInfo.startDateIso} → ${cycleInfo.endDateIso}"
                 }
                 Text(
                     text = dateRangeLabel,
@@ -859,13 +864,31 @@ private fun QuantHeroBanner(
                 )
 
                 val targetCompText = when (sportMode) {
-                    SportMode.BASKETBALL -> "NBA, WNBA & NCAA • Pontos por Quarto (Q1–Q4), Handicap, Over/Under e Margem Segura"
-                    SportMode.TENNIS -> "ATP & WTA Tour • Análise IA de Serviço, Sets Exatos, Total de Jogos, Handicap e Tie-Break"
-                    SportMode.HOCKEY -> "NHL Hóquei no Gelo • Projeção de Golos, 3 Períodos Live, Tempo Reg. 1X/X2, Puck Line e Totais"
-                    SportMode.AMERICAN_FOOTBALL -> "NFL & NCAA • Quartos Q1–Q4 + Intervalo, Spread, Totais de Pontos e Filtro de Risco"
-                    SportMode.BASEBALL -> "MLB Basebol • Runs 9 Innings, F5 1.ª Metade, Run Line ±1.5 e Totais Seguros"
-                    SportMode.MMA -> "UFC / MMA • Análise IA de Combates, Vencedor ML, Total de Rounds e Decisão vs Antes do Limite"
-                    SportMode.FOOTBALL -> cycleInfo.cycle.targetCompetitions
+                    SportMode.BASKETBALL -> tr(
+                        "NBA, WNBA & NCAA • Pontos por Quarto (Q1–Q4), Handicap, Over/Under e Margem Segura",
+                        "NBA, WNBA & NCAA • Quarter Points (Q1–Q4), Handicap, Over/Under & Safe Margin"
+                    )
+                    SportMode.TENNIS -> tr(
+                        "ATP & WTA Tour • Análise IA de Serviço, Sets Exatos, Total de Jogos, Handicap e Tie-Break",
+                        "ATP & WTA Tour • AI Serve Analysis, Exact Sets, Total Games, Handicap & Tie-Break"
+                    )
+                    SportMode.HOCKEY -> tr(
+                        "NHL Hóquei no Gelo • Projeção de Golos, 3 Períodos Live, Tempo Reg. 1X/X2, Puck Line e Totais",
+                        "NHL Ice Hockey • Goal Projection, 3 Live Periods, Reg. Time 1X/X2, Puck Line & Totals"
+                    )
+                    SportMode.AMERICAN_FOOTBALL -> tr(
+                        "NFL & NCAA • Quartos Q1–Q4 + Intervalo, Spread, Totais de Pontos e Filtro de Risco",
+                        "NFL & NCAA • Quarters Q1–Q4 + Halftime, Spread, Total Points & Risk Filter"
+                    )
+                    SportMode.BASEBALL -> tr(
+                        "MLB Basebol • Runs 9 Innings, F5 1.ª Metade, Run Line ±1.5 e Totais Seguros",
+                        "MLB Baseball • 9-Inning Runs, F5 First Half, Run Line ±1.5 & Safe Totals"
+                    )
+                    SportMode.MMA -> tr(
+                        "UFC / MMA • Análise IA de Combates, Vencedor ML, Total de Rounds e Decisão vs Antes do Limite",
+                        "UFC / MMA • AI Fight Analysis, Moneyline Winner, Total Rounds & Decision vs Inside Distance"
+                    )
+                    SportMode.FOOTBALL -> loc(cycleInfo.cycle.targetCompetitions)
                 }
                 Text(
                     text = targetCompText,
@@ -920,7 +943,7 @@ private fun CycleDaySelectorCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Dias & Ciclo dos Jogos",
+                        text = tr("Dias & Ciclo dos Jogos", "Match Days & Cycle"),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -934,7 +957,7 @@ private fun CycleDaySelectorCard(
                 ) {
                     val count = selectedDatesIso.size
                     Text(
-                        text = if (count == 1) "1 dia" else "$count dias",
+                        text = if (count == 1) tr("1 dia", "1 day") else tr("$count dias", "$count days"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.secondary,
@@ -952,6 +975,12 @@ private fun CycleDaySelectorCard(
             ) {
                 quickPresets.forEach { preset ->
                     val isSelected = activePreset == preset
+                    val presetText = when (preset) {
+                        CyclePreset.WEEKEND_FRI_SUN -> tr("Sex–Dom", "Fri–Sun")
+                        CyclePreset.MIDWEEK_MON_THU -> tr("Seg–Qui", "Mon–Thu")
+                        CyclePreset.TODAY -> tr("Hoje", "Today")
+                        CyclePreset.CUSTOM -> tr("Personalizado", "Custom")
+                    }
                     Surface(
                         onClick = { onSelectPreset(preset) },
                         modifier = Modifier
@@ -978,7 +1007,7 @@ private fun CycleDaySelectorCard(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = preset.label,
+                                text = presetText,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) {
@@ -1002,6 +1031,16 @@ private fun CycleDaySelectorCard(
             ) {
                 items(selectableDays, key = { it.isoDate }) { day ->
                     val isSelected = day.isoDate in selectedDatesIso
+                    val weekdayLabel = when (day.shortWeekday.trim().lowercase()) {
+                        "seg" -> tr("Seg", "Mon")
+                        "ter" -> tr("Ter", "Tue")
+                        "qua" -> tr("Qua", "Wed")
+                        "qui" -> tr("Qui", "Thu")
+                        "sex" -> tr("Sex", "Fri")
+                        "sáb", "sab" -> tr("Sáb", "Sat")
+                        "dom" -> tr("Dom", "Sun")
+                        else -> day.shortWeekday
+                    }
                     Surface(
                         onClick = { onToggleDate(day.isoDate) },
                         modifier = Modifier
@@ -1029,7 +1068,7 @@ private fun CycleDaySelectorCard(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = day.shortWeekday,
+                                text = weekdayLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) {
@@ -1061,7 +1100,10 @@ private fun CycleDaySelectorCard(
             }
 
             Text(
-                text = "Só analisa jogos oficiais exatamente nos dias selecionados (hora de Portugal).",
+                text = tr(
+                    "Só analisa jogos oficiais exatamente nos dias selecionados (hora de Portugal).",
+                    "Analyzes official matches strictly on the selected days (Lisbon time)."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1142,7 +1184,7 @@ private fun BankrollControlCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = mode.label,
+                                text = if (mode == StakeMode.FREEBET) tr("Freebet", "Freebet") else tr("Saldo Real", "Real Bankroll"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (selected) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1166,9 +1208,9 @@ private fun BankrollControlCard(
                 label = {
                     Text(
                         text = if (stakeMode == StakeMode.FREEBET) {
-                            stringResource(R.string.label_budget_freebet)
+                            tr("Valor da Freebet (€)", "Freebet Amount (€)")
                         } else {
-                            stringResource(R.string.label_budget_real)
+                            tr("Banca Disponível (€)", "Available Bankroll (€)")
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1249,19 +1291,22 @@ private fun BankrollControlCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Gestão Automática de Stake",
+                            text = tr("Gestão Automática de Stake", "Automatic Stake Management"),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         if (stakeMode == StakeMode.REAL_BANKROLL) {
                             Text(
-                                text = "Caixa Intocável (50%): ${QuantFormatters.euro(allocation.protectedCash)}",
+                                text = tr(
+                                    "Caixa Intocável (50%): ${QuantFormatters.euro(allocation.protectedCash)}",
+                                    "Protected Reserve (50%): ${QuantFormatters.euro(allocation.protectedCash)}"
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         } else {
                             Text(
-                                text = "SNR • Lucro Líquido em Saldo Real",
+                                text = tr("SNR • Lucro Líquido em Saldo Real", "SNR • Net Profit in Real Balance"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.tertiary
                             )
@@ -1273,19 +1318,19 @@ private fun BankrollControlCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AllocationPill(
-                            label = "B1 (40%)",
+                            label = tr("B1 (40%)", "S1 (40%)"),
                             value = QuantFormatters.euro(allocation.slip1Stake),
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )
                         AllocationPill(
-                            label = "B2 (40%)",
+                            label = tr("B2 (40%)", "S2 (40%)"),
                             value = QuantFormatters.euro(allocation.slip2Stake),
                             accent = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.weight(1f)
                         )
                         AllocationPill(
-                            label = "B3 (20%)",
+                            label = tr("B3 (20%)", "S3 (20%)"),
                             value = QuantFormatters.euro(allocation.slip3Stake),
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f)
@@ -1353,13 +1398,13 @@ private fun AnalyzePipelineButton(
         SportMode.FOOTBALL, SportMode.BASEBALL -> MaterialTheme.colorScheme.onPrimary
     }
     val ctaLabel = when (sportMode) {
-        SportMode.BASKETBALL -> "Analisar Basquetebol & Gerar Boletins"
-        SportMode.TENNIS -> "Analisar Ténis & Gerar Boletins"
-        SportMode.HOCKEY -> "Analisar Hóquei NHL & Gerar Boletins"
-        SportMode.AMERICAN_FOOTBALL -> "Analisar NFL/NCAA & Gerar Boletins"
-        SportMode.BASEBALL -> "Analisar Basebol MLB & Gerar Boletins"
-        SportMode.MMA -> "Analisar UFC / MMA & Gerar Boletins"
-        SportMode.FOOTBALL -> stringResource(R.string.cta_analyze_generate)
+        SportMode.BASKETBALL -> tr("Analisar Basquetebol & Gerar Boletins", "Analyze Basketball & Generate Slips")
+        SportMode.TENNIS -> tr("Analisar Ténis & Gerar Boletins", "Analyze Tennis & Generate Slips")
+        SportMode.HOCKEY -> tr("Analisar Hóquei NHL & Gerar Boletins", "Analyze NHL Hockey & Generate Slips")
+        SportMode.AMERICAN_FOOTBALL -> tr("Analisar NFL/NCAA & Gerar Boletins", "Analyze NFL/NCAA & Generate Slips")
+        SportMode.BASEBALL -> tr("Analisar Basebol MLB & Gerar Boletins", "Analyze MLB Baseball & Generate Slips")
+        SportMode.MMA -> tr("Analisar UFC / MMA & Gerar Boletins", "Analyze UFC / MMA & Generate Slips")
+        SportMode.FOOTBALL -> tr("Analisar Jogos & Gerar Boletins", "Analyze Matches & Generate Slips")
     }
 
     Button(
@@ -1385,7 +1430,7 @@ private fun AnalyzePipelineButton(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = stringResource(R.string.cta_analyzing),
+                text = tr("A analisar jogos…", "Analyzing matches…"),
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1431,7 +1476,7 @@ private fun PipelineProgressCard(stepIndex: Int, stepLabel: String) {
                     tint = MaterialTheme.colorScheme.secondary
                 )
                 Text(
-                    text = "Análise BetQuant AI Ativa",
+                    text = tr("Análise BetQuant AI Ativa", "BetQuant AI Analysis Active"),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1446,7 +1491,7 @@ private fun PipelineProgressCard(stepIndex: Int, stepLabel: String) {
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
             )
             Text(
-                text = stepLabel,
+                text = loc(stepLabel),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.secondary
             )
@@ -1481,13 +1526,13 @@ private fun ErrorCard(
                     tint = MaterialTheme.colorScheme.error
                 )
                 Text(
-                    text = "Erro na Recolha de Dados",
+                    text = tr("Erro na Recolha de Dados", "Data Retrieval Error"),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.error
                 )
             }
             Text(
-                text = message,
+                text = loc(message),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -1506,7 +1551,7 @@ private fun ErrorCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = stringResource(R.string.cta_retry),
+                    text = tr("Tentar Novamente", "Try Again"),
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 1,
                     softWrap = false
@@ -1522,7 +1567,7 @@ private fun ErrorCard(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
                 ) {
                     Text(
-                        text = "Restaurar Última Análise Guardada",
+                        text = tr("Restaurar Última Análise Guardada", "Restore Last Saved Analysis"),
                         color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,
                         softWrap = false,
@@ -1548,26 +1593,47 @@ private fun IdleMethodologyCard(sportMode: SportMode) {
         ) {
             Text(
                 text = when (sportMode) {
-                    SportMode.BASKETBALL -> "BetQuant AI • Basquetebol Pronto"
-                    SportMode.TENNIS -> "BetQuant AI • Ténis Pronto"
-                    SportMode.HOCKEY -> "BetQuant AI • Hóquei NHL Pronto"
-                    SportMode.AMERICAN_FOOTBALL -> "BetQuant AI • NFL / NCAA Pronto"
-                    SportMode.BASEBALL -> "BetQuant AI • Basebol MLB Pronto"
-                    SportMode.MMA -> "BetQuant AI • UFC / MMA Pronto"
-                    SportMode.FOOTBALL -> stringResource(R.string.empty_slips_title)
+                    SportMode.BASKETBALL -> tr("BetQuant AI • Basquetebol Pronto", "BetQuant AI • Basketball Ready")
+                    SportMode.TENNIS -> tr("BetQuant AI • Ténis Pronto", "BetQuant AI • Tennis Ready")
+                    SportMode.HOCKEY -> tr("BetQuant AI • Hóquei NHL Pronto", "BetQuant AI • NHL Hockey Ready")
+                    SportMode.AMERICAN_FOOTBALL -> tr("BetQuant AI • NFL / NCAA Pronto", "BetQuant AI • NFL / NCAA Ready")
+                    SportMode.BASEBALL -> tr("BetQuant AI • Basebol MLB Pronto", "BetQuant AI • MLB Baseball Ready")
+                    SportMode.MMA -> tr("BetQuant AI • UFC / MMA Pronto", "BetQuant AI • UFC / MMA Ready")
+                    SportMode.FOOTBALL -> tr("BetQuant AI • Futebol Pronto", "BetQuant AI • Football Ready")
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = when (sportMode) {
-                    SportMode.BASKETBALL -> "Escolhe os dias e carrega em Analisar para projetar pontos por quarto (Q1–Q4), handicaps e linhas seguras."
-                    SportMode.TENNIS -> "Escolhe os dias e carrega em Analisar para analisar serviço, sets exatos, total de jogos, handicap e tie-breaks ATP/WTA."
-                    SportMode.HOCKEY -> "Escolhe os dias e carrega em Analisar para projetar golos por período (1.º–3.º), Tempo Reg. 1X/X2, Puck Line e Totais."
-                    SportMode.AMERICAN_FOOTBALL -> "Escolhe os dias e carrega em Analisar para projetar pontos Q1–Q4, intervalo, Spread e Totais Seguros NFL/NCAA."
-                    SportMode.BASEBALL -> "Escolhe os dias e carrega em Analisar para analisar runs por inning, F5 (1.ª metade), Run Line ±1.5 e Totais MLB."
-                    SportMode.MMA -> "Escolhe os dias e carrega em Analisar para consultar previsões de vencedor UFC, Total de Rounds e Combate à Decisão."
-                    SportMode.FOOTBALL -> stringResource(R.string.empty_slips_desc)
+                    SportMode.BASKETBALL -> tr(
+                        "Escolhe os dias e carrega em Analisar para projetar pontos por quarto (Q1–Q4), handicaps e linhas seguras.",
+                        "Select the days and tap Analyze to project quarter points (Q1–Q4), handicaps, and safe lines."
+                    )
+                    SportMode.TENNIS -> tr(
+                        "Escolhe os dias e carrega em Analisar para analisar serviço, sets exatos, total de jogos, handicap e tie-breaks ATP/WTA.",
+                        "Select the days and tap Analyze to project serve metrics, exact sets, total games, handicap, and ATP/WTA tie-breaks."
+                    )
+                    SportMode.HOCKEY -> tr(
+                        "Escolhe os dias e carrega em Analisar para projetar golos por período (1.º–3.º), Tempo Reg. 1X/X2, Puck Line e Totais.",
+                        "Select the days and tap Analyze to project goals by period (1st–3rd), Reg. Time 1X/X2, Puck Line, and Totals."
+                    )
+                    SportMode.AMERICAN_FOOTBALL -> tr(
+                        "Escolhe os dias e carrega em Analisar para projetar pontos Q1–Q4, intervalo, Spread e Totais Seguros NFL/NCAA.",
+                        "Select the days and tap Analyze to project Q1–Q4 points, halftime, Spread, and Safe Totals for NFL/NCAA."
+                    )
+                    SportMode.BASEBALL -> tr(
+                        "Escolhe os dias e carrega em Analisar para analisar runs por inning, F5 (1.ª metade), Run Line ±1.5 e Totais MLB.",
+                        "Select the days and tap Analyze to evaluate inning runs, F5 (first half), Run Line ±1.5, and MLB Totals."
+                    )
+                    SportMode.MMA -> tr(
+                        "Escolhe os dias e carrega em Analisar para consultar previsões de vencedor UFC, Total de Rounds e Combate à Decisão.",
+                        "Select the days and tap Analyze to view UFC winner forecasts, Total Rounds, and Fight Goes to Decision."
+                    )
+                    SportMode.FOOTBALL -> tr(
+                        "Escolhe os dias e carrega em Analisar para gerar boletins otimizados, matriz de resultados prováveis e odds de valor (+EV).",
+                        "Select the days and tap Analyze to generate optimized slips, probable scorelines matrix, and value odds (+EV)."
+                    )
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1576,39 +1642,39 @@ private fun IdleMethodologyCard(sportMode: SportMode) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (sportMode) {
                     SportMode.BASKETBALL -> {
-                        PipelineBadgeLine("1", "Jogos oficiais NBA/NCAA em tempo real nos dias escolhidos + estatísticas e linhas atualizadas")
-                        PipelineBadgeLine("2", "Projeção inteligente por quartos (Q1–Q4 e 1.ª Parte) com foco em alta probabilidade")
-                        PipelineBadgeLine("3", "Recomendações de Pontos, Handicaps, Over/Under, Gestão de Banca e Cenários IA")
+                        PipelineBadgeLine("1", tr("Jogos oficiais NBA/NCAA em tempo real nos dias escolhidos + estatísticas e linhas atualizadas", "Official live NBA/NCAA schedules on selected days + updated stats and lines"))
+                        PipelineBadgeLine("2", tr("Projeção inteligente por quartos (Q1–Q4 e 1.ª Parte) com foco em alta probabilidade", "Smart quarter projection (Q1–Q4 & 1st Half) focused on high probability"))
+                        PipelineBadgeLine("3", tr("Recomendações de Pontos, Handicaps, Over/Under, Gestão de Banca e Cenários IA", "Points, Handicaps, Over/Under picks, Bankroll Management & AI Scenarios"))
                     }
                     SportMode.TENNIS -> {
-                        PipelineBadgeLine("1", "Calendário ATP & WTA em tempo real nos dias escolhidos + rankings e tipo de piso")
-                        PipelineBadgeLine("2", "Análise BetQuant AI de serviço, sets exatos (2-0/2-1), total de jogos e tie-break")
-                        PipelineBadgeLine("3", "Seleção otimizada de mercados, Gestão de Banca e Simulação de Cenários IA")
+                        PipelineBadgeLine("1", tr("Calendário ATP & WTA em tempo real nos dias escolhidos + rankings e tipo de piso", "Real-time ATP & WTA schedule on selected days + rankings & court surface"))
+                        PipelineBadgeLine("2", tr("Análise BetQuant AI de serviço, sets exatos (2-0/2-1), total de jogos e tie-break", "BetQuant AI serve analysis, exact sets (2-0/2-1), total games & tie-break"))
+                        PipelineBadgeLine("3", tr("Seleção otimizada de mercados, Gestão de Banca e Simulação de Cenários IA", "Optimized market selection, Bankroll Management & AI Scenario Simulation"))
                     }
                     SportMode.HOCKEY -> {
-                        PipelineBadgeLine("1", "Calendário NHL em tempo real + classificações, médias de golos e linhas atualizadas")
-                        PipelineBadgeLine("2", "Projeção inteligente de golos + ajuste ao vivo pelos 3 períodos (20 min)")
-                        PipelineBadgeLine("3", "Recomendações ML c/ OT, 1X/X2 Tempo Reg., Puck Line ±1.5 e Totais Seguros")
+                        PipelineBadgeLine("1", tr("Calendário NHL em tempo real + classificações, médias de golos e linhas atualizadas", "Real-time NHL schedule + standings, goal averages & updated lines"))
+                        PipelineBadgeLine("2", tr("Projeção inteligente de golos + ajuste ao vivo pelos 3 períodos (20 min)", "Smart goal projection + live adjustment across all 3 periods (20 min)"))
+                        PipelineBadgeLine("3", tr("Recomendações ML c/ OT, 1X/X2 Tempo Reg., Puck Line ±1.5 e Totais Seguros", "ML incl. OT, Reg. Time 1X/X2, Puck Line ±1.5 & Safe Totals picks"))
                     }
                     SportMode.AMERICAN_FOOTBALL -> {
-                        PipelineBadgeLine("1", "Calendário NFL & NCAA + registos atualizados, médias de pontos e linhas de mercado")
-                        PipelineBadgeLine("2", "Projeção por quartos Q1–Q4 + ajuste ao intervalo + filtro inteligente de risco")
-                        PipelineBadgeLine("3", "Recomendações de Totais Seguros, Spread/Handicap, 1.ª Parte e Simulação IA")
+                        PipelineBadgeLine("1", tr("Calendário NFL & NCAA + registos atualizados, médias de pontos e linhas de mercado", "NFL & NCAA schedule + updated records, scoring averages & market lines"))
+                        PipelineBadgeLine("2", tr("Projeção por quartos Q1–Q4 + ajuste ao intervalo + filtro inteligente de risco", "Quarter Q1–Q4 projection + halftime adjustment + smart risk filter"))
+                        PipelineBadgeLine("3", tr("Recomendações de Totais Seguros, Spread/Handicap, 1.ª Parte e Simulação IA", "Safe Totals, Spread/Handicap, 1st Half picks & AI Simulation"))
                     }
                     SportMode.BASEBALL -> {
-                        PipelineBadgeLine("1", "Calendário MLB em tempo real + médias de runs e linhas oficiais")
-                        PipelineBadgeLine("2", "Análise de runs nos 9 innings + divisão F5 (1.ª metade) vs 2.ª metade")
-                        PipelineBadgeLine("3", "Recomendações ML, Run Line ±1.5, Mais/Menos Runs Seguro e Simulação IA")
+                        PipelineBadgeLine("1", tr("Calendário MLB em tempo real + médias de runs e linhas oficiais", "Real-time MLB schedule + run averages & official lines"))
+                        PipelineBadgeLine("2", tr("Análise de runs nos 9 innings + divisão F5 (1.ª metade) vs 2.ª metade", "9-inning run analysis + F5 (first half) vs second half split"))
+                        PipelineBadgeLine("3", tr("Recomendações ML, Run Line ±1.5, Mais/Menos Runs Seguro e Simulação IA", "ML, Run Line ±1.5, Safe Over/Under Runs picks & AI Simulation"))
                     }
                     SportMode.MMA -> {
-                        PipelineBadgeLine("1", "Cartaz oficial UFC (Main Card & Prelims) em tempo real + registos e odds")
-                        PipelineBadgeLine("2", "Análise BetQuant AI de vencedor e projeção de duração por round (3 ou 5 rounds)")
-                        PipelineBadgeLine("3", "Recomendações Vencedor ML, Mais/Menos Rounds, Decisão vs Antes do Limite")
+                        PipelineBadgeLine("1", tr("Cartaz oficial UFC (Main Card & Prelims) em tempo real + registos e odds", "Official live UFC fight card (Main Card & Prelims) + records & odds"))
+                        PipelineBadgeLine("2", tr("Análise BetQuant AI de vencedor e projeção de duração por round (3 ou 5 rounds)", "BetQuant AI winner analysis & fight duration projection (3 or 5 rounds)"))
+                        PipelineBadgeLine("3", tr("Recomendações Vencedor ML, Mais/Menos Rounds, Decisão vs Antes do Limite", "Moneyline Winner, Over/Under Rounds, Decision vs Inside Distance picks"))
                     }
                     SportMode.FOOTBALL -> {
-                        PipelineBadgeLine("1", "Jogos oficiais em tempo real nos dias escolhidos + classificações, forma e odds")
-                        PipelineBadgeLine("2", "Motor exclusivo BetQuant AI com projeção avançada de resultados e força relativa")
-                        PipelineBadgeLine("3", "Deteção de valor (+EV), Gestão de Banca (Real / Freebet) e Simulação de Cenários IA")
+                        PipelineBadgeLine("1", tr("Jogos oficiais em tempo real nos dias escolhidos + classificações, forma e odds", "Official live matches on selected days + standings, form & odds"))
+                        PipelineBadgeLine("2", tr("Motor exclusivo BetQuant AI com projeção avançada de resultados e força relativa", "Exclusive BetQuant AI engine with advanced score projection & relative strength"))
+                        PipelineBadgeLine("3", tr("Deteção de valor (+EV), Gestão de Banca (Real / Freebet) e Simulação de Cenários IA", "Value detection (+EV), Bankroll Management (Real / Freebet) & AI Scenarios"))
                     }
                 }
             }
@@ -1681,7 +1747,7 @@ private fun MonteCarloTelemetryCard(
                         tint = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = stringResource(R.string.label_monte_carlo_title),
+                        text = tr("Simulação de Cenários IA", "AI Scenario Simulation"),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1691,7 +1757,7 @@ private fun MonteCarloTelemetryCard(
                     color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
                     Text(
-                        text = "$matchCount jogos",
+                        text = tr("$matchCount jogos", "$matchCount games"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -1701,7 +1767,7 @@ private fun MonteCarloTelemetryCard(
 
             if (summaryNote.isNotBlank()) {
                 Text(
-                    text = summaryNote,
+                    text = loc(summaryNote),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1712,19 +1778,19 @@ private fun MonteCarloTelemetryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 KpiMetricTile(
-                    label = "P(≥1 Boletim)",
+                    label = tr("P(≥1 Boletim)", "P(≥1 Slip)"),
                     value = QuantFormatters.percent(report.probAtLeastOneWin),
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 KpiMetricTile(
-                    label = if (stakeMode == StakeMode.FREEBET) "Retorno Médio" else "EV Líquido",
+                    label = if (stakeMode == StakeMode.FREEBET) tr("Retorno Médio", "Avg Return") else tr("EV Líquido", "Net EV"),
                     value = QuantFormatters.signedEuro(report.expectedNetReturn),
                     accent = if (report.expectedNetReturn >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
                 )
                 KpiMetricTile(
-                    label = "ROI Esperado",
+                    label = tr("ROI Esperado", "Expected ROI"),
                     value = QuantFormatters.signedPercentDirect(report.expectedRoiPercent),
                     accent = if (report.expectedRoiPercent >= 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
@@ -1734,7 +1800,7 @@ private fun MonteCarloTelemetryCard(
             // Correlated Win Distribution Canvas Bar Chart
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Distribuição Conjunta de Boletins Ganhos (Correlacionada)",
+                    text = tr("Distribuição Conjunta de Boletins Ganhos (Correlacionada)", "Joint Distribution of Winning Slips (Correlated)"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1770,7 +1836,7 @@ private fun MonteCarloTelemetryCard(
                         val pct = report.histogramFrequencies.getOrElse(idx) { 0f } * 100f
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = label,
+                                text = loc(label),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1789,7 +1855,7 @@ private fun MonteCarloTelemetryCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "P95 Retorno: ${QuantFormatters.signedEuro(report.percentile95Return)}",
+                    text = tr("P95 Retorno: ${QuantFormatters.signedEuro(report.percentile95Return)}", "P95 Return: ${QuantFormatters.signedEuro(report.percentile95Return)}"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1898,12 +1964,12 @@ private fun GeneratedSlipCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = slip.title,
+                    text = loc(slip.title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = slip.subtitle,
+                    text = loc(slip.subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1923,7 +1989,7 @@ private fun GeneratedSlipCard(
                             .testTag("slip3_variant_base"),
                         label = {
                             Text(
-                                text = stringResource(R.string.label_variant_base),
+                                text = tr("Base (3–4 jogos)", "Base (3–4 legs)"),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -1943,7 +2009,7 @@ private fun GeneratedSlipCard(
                             .testTag("slip3_variant_full"),
                         label = {
                             Text(
-                                text = stringResource(R.string.label_variant_full),
+                                text = tr("Alavancada (5–6)", "Boosted (5–6)"),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -1991,7 +2057,7 @@ private fun GeneratedSlipCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${leg.competition} • ${leg.kickoffWet}",
+                                    text = "${loc(leg.competition)} • ${leg.kickoffWet}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -2002,7 +2068,7 @@ private fun GeneratedSlipCard(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = leg.effectiveDisplayName,
+                                        text = loc(leg.effectiveDisplayName),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = accentColor,
                                         maxLines = 1,
@@ -2058,13 +2124,13 @@ private fun GeneratedSlipCard(
                     modifier = Modifier.weight(1f)
                 )
                 KpiMetricTile(
-                    label = if (slip.stakeMode == StakeMode.FREEBET) "Lucro Líquido" else "Retorno Bruto",
+                    label = if (slip.stakeMode == StakeMode.FREEBET) tr("Lucro Líquido", "Net Profit") else tr("Retorno Bruto", "Gross Return"),
                     value = QuantFormatters.euro(slip.potentialGrossReturn),
                     accent = accentColor,
                     modifier = Modifier.weight(1f)
                 )
                 KpiMetricTile(
-                    label = "EV Estimado",
+                    label = tr("EV Estimado", "Est. EV"),
                     value = QuantFormatters.signedEuro(slip.expectedValue),
                     accent = if (slip.expectedValue >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
@@ -2072,13 +2138,13 @@ private fun GeneratedSlipCard(
             }
 
             BetclicTicketFooterActions(
-                title = "${slip.type.badge} • ${slip.title}",
+                title = "${slip.type.badge} • ${loc(slip.title)}",
                 combinedOdd = slip.combinedOdd,
                 combinedTrueProb = slip.combinedTrueProb,
                 edgePercent = slip.edgePercent,
                 stake = slip.stake,
                 legSummaries = slip.selections.map {
-                    "${it.matchLabel} → ${it.effectiveDisplayName} (@${QuantFormatters.odd(it.odd)})"
+                    "${it.matchLabel} → ${loc(it.effectiveDisplayName)} (@${QuantFormatters.odd(it.odd)})"
                 },
                 accentColor = accentColor,
                 isSaved = isSaved,
@@ -2121,12 +2187,12 @@ private fun GroundingSourcesCard(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = stringResource(R.string.label_sources_title),
+                        text = tr("Dados Verificados em Tempo Real", "Real-Time Verified Data"),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Feed oficial sincronizado em tempo real • Motor BetQuant AI",
+                        text = tr("Feed oficial sincronizado em tempo real • Motor BetQuant AI", "Official feed synced in real time • BetQuant AI Engine"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2182,7 +2248,7 @@ private fun AdaptiveAiAndValueOddsCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = profile.modeLabel,
+                        text = loc(profile.modeLabel),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -2196,7 +2262,7 @@ private fun AdaptiveAiAndValueOddsCard(
                     color = accent.copy(alpha = 0.16f)
                 ) {
                     Text(
-                        text = "${profile.modeBadge} • ≥@${QuantFormatters.odd(profile.minOddMargin)}",
+                        text = "${loc(profile.modeBadge)} • ≥@${QuantFormatters.odd(profile.minOddMargin)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -2209,7 +2275,7 @@ private fun AdaptiveAiAndValueOddsCard(
             }
 
             Text(
-                text = profile.autoAdaptationSummary,
+                text = loc(profile.autoAdaptationSummary),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -2217,7 +2283,7 @@ private fun AdaptiveAiAndValueOddsCard(
             if (topValuePicks.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    text = "Radar Odds de Valor (+EV) • Toca para abrir Matriz:",
+                    text = tr("Radar Odds de Valor (+EV) • Toca para abrir Matriz:", "Value Odds Radar (+EV) • Tap to open Matrix:"),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary

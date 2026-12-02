@@ -62,12 +62,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.quant.BasketballAnalysisBundle
 import com.example.quant.BasketballMarketEvaluation
 import com.example.quant.BasketballMarketType
@@ -84,7 +82,12 @@ import com.example.quant.SportMode
 import com.example.quant.StakeMode
 import com.example.ui.BasketballUiState
 import com.example.ui.BetUiState
+import com.example.ui.LocalAppStrings
 import com.example.ui.QuantFormatters
+import com.example.ui.loc
+import com.example.ui.localizedSportLabel
+import com.example.ui.localizedSportShortLabel
+import com.example.ui.tr
 import com.example.ui.theme.MonoFontFamily
 import java.util.Locale
 
@@ -144,6 +147,7 @@ fun SportModeSelectorRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
+                    val appLang = LocalAppStrings.current.language
                     Icon(
                         imageVector = when (mode) {
                             SportMode.FOOTBALL -> Icons.Filled.SportsSoccer
@@ -154,13 +158,13 @@ fun SportModeSelectorRow(
                             SportMode.BASEBALL -> Icons.Filled.SportsBaseball
                             SportMode.MMA -> Icons.Filled.SportsMma
                         },
-                        contentDescription = mode.label,
+                        contentDescription = localizedSportLabel(mode, appLang),
                         tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = mode.shortLabel,
+                        text = localizedSportShortLabel(mode, appLang),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -209,7 +213,7 @@ fun BasketballSlipCard(
                     color = accentContainer
                 ) {
                     Text(
-                        text = slip.type.badge,
+                        text = loc(slip.type.badge),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
@@ -237,12 +241,12 @@ fun BasketballSlipCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = slip.title,
+                    text = loc(slip.title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = slip.subtitle,
+                    text = loc(slip.subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -262,7 +266,7 @@ fun BasketballSlipCard(
                             .testTag("basket_slip3_base"),
                         label = {
                             Text(
-                                text = stringResource(R.string.label_variant_base),
+                                text = tr("Base (3 Jogos)", "Base (3 Picks)"),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -282,7 +286,7 @@ fun BasketballSlipCard(
                             .testTag("basket_slip3_full"),
                         label = {
                             Text(
-                                text = stringResource(R.string.label_variant_full),
+                                text = tr("Máxima (4–5)", "Max (4–5)"),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -329,7 +333,7 @@ fun BasketballSlipCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${leg.competition} • ${leg.kickoffWet}",
+                                    text = "${loc(leg.competition)} • ${leg.kickoffWet}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -340,7 +344,7 @@ fun BasketballSlipCard(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = leg.lineLabel,
+                                        text = loc(leg.lineLabel),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = accentColor,
@@ -391,13 +395,13 @@ fun BasketballSlipCard(
             ) {
                 BasketKpiTile("Stake", QuantFormatters.euro(slip.stake), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
                 BasketKpiTile(
-                    label = if (slip.stakeMode == StakeMode.FREEBET) "Lucro Líquido" else "Retorno Bruto",
+                    label = if (slip.stakeMode == StakeMode.FREEBET) tr("Lucro Líquido", "Net Profit") else tr("Retorno Bruto", "Gross Return"),
                     value = QuantFormatters.euro(slip.potentialGrossReturn),
                     accent = accentColor,
                     modifier = Modifier.weight(1f)
                 )
                 BasketKpiTile(
-                    label = "EV Estimado",
+                    label = tr("EV Estimado", "Est. EV"),
                     value = QuantFormatters.signedEuro(slip.expectedValue),
                     accent = if (slip.expectedValue >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
@@ -405,7 +409,7 @@ fun BasketballSlipCard(
             }
 
             BetclicTicketFooterActions(
-                title = "Basquetebol • ${slip.title}",
+                title = "${tr("Basquetebol", "Basketball")} • ${loc(slip.title)}",
                 combinedOdd = slip.combinedOdd,
                 combinedTrueProb = slip.combinedTrueProb,
                 edgePercent = slip.edgePercent,
@@ -502,13 +506,16 @@ fun BasketballMatrixContent(
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            text = "Matriz de Quartos & Pontos",
+                            text = tr("Matriz de Quartos & Pontos", "Quarters & Points Matrix"),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Executa a análise de Basquetebol no separador Boletins para ver projeções Q1–Q4, margens e todos os mercados Betclic.",
+                            text = tr(
+                                "Executa a análise de Basquetebol no separador Boletins para ver projeções Q1–Q4, margens e todos os mercados Betclic.",
+                                "Run the Basketball analysis in the Slips tab to view Q1–Q4 projections, margins, and all Betclic markets."
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -519,7 +526,7 @@ fun BasketballMatrixContent(
                                 .heightIn(min = 48.dp)
                                 .testTag("empty_basket_matrix_go_boletins")
                         ) {
-                            Text(text = stringResource(R.string.tab_slips))
+                            Text(text = LocalAppStrings.current.tabSlips)
                         }
                     }
                 }
@@ -580,14 +587,17 @@ fun BasketballMatrixContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Projeção Basquetebol",
+                            text = tr("Projeção Basquetebol", "Basketball Projection"),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Jogo ${safeIndex + 1} de ${matches.size} • toca num jogo para alternar",
+                            text = tr(
+                                "Jogo ${safeIndex + 1} de ${matches.size} • toca num jogo para alternar",
+                                "Match ${safeIndex + 1} of ${matches.size} • tap a match to switch"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -602,7 +612,7 @@ fun BasketballMatrixContent(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Jogo anterior"
+                                contentDescription = tr("Jogo anterior", "Previous match")
                             )
                         }
                         IconButton(
@@ -612,7 +622,7 @@ fun BasketballMatrixContent(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Próximo jogo"
+                                contentDescription = tr("Próximo jogo", "Next match")
                             )
                         }
                     }
@@ -772,7 +782,7 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = raw.competicao,
+                    text = loc(raw.competicao),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.tertiary,
                     maxLines = 1,
@@ -781,7 +791,7 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (raw.isLive && raw.liveScoreText.isNotBlank()) "AO VIVO • ${raw.liveScoreText}" else raw.dataHoraWet,
+                    text = if (raw.isLive && raw.liveScoreText.isNotBlank()) "${tr("AO VIVO", "LIVE")} • ${raw.liveScoreText}" else raw.dataHoraWet,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (raw.isLive) FontWeight.Bold else FontWeight.Normal,
                     color = if (raw.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -800,7 +810,7 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = "CASA",
+                            text = tr("CASA", "HOME"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -825,7 +835,7 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
-                            text = "FORA",
+                            text = tr("FORA", "AWAY"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.secondary,
@@ -849,19 +859,19 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 BasketKpiTile(
-                    label = "Total Projetado",
+                    label = tr("Total Projetado", "Proj. Total"),
                     value = String.format(Locale.US, "%.1f", match.projectedCombinedTotal),
                     accent = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f)
                 )
                 BasketKpiTile(
-                    label = "Margem Casa",
+                    label = tr("Margem Casa", "Home Margin"),
                     value = String.format(Locale.US, "%+.1f", match.projectedHomeMargin),
                     accent = if (match.projectedHomeMargin >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)
                 )
                 BasketKpiTile(
-                    label = "P(Casa)",
+                    label = tr("P(Casa)", "P(Home)"),
                     value = QuantFormatters.percent(match.probHomeWin),
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
@@ -874,7 +884,7 @@ private fun BasketballIntelCard(match: BasketballMatchAnalysis) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Text(
-                    text = raw.paceNotes,
+                    text = loc(raw.paceNotes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -949,7 +959,7 @@ private fun BasketballSafeOverSdCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (live.isLive) "Mais Pontos Seguro • LIVE" else "Mais Pontos Seguro • Alta Probabilidade",
+                        text = if (live.isLive) tr("Mais Pontos Seguro • LIVE", "Safe Over Points • LIVE") else tr("Mais Pontos Seguro • Alta Probabilidade", "Safe Over Points • High Probability"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (live.isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -961,7 +971,7 @@ private fun BasketballSafeOverSdCard(
                             color = MaterialTheme.colorScheme.errorContainer
                         ) {
                             Text(
-                                text = "AJUSTADO AO VIVO",
+                                text = tr("AJUSTADO AO VIVO", "LIVE ADJUSTED"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.error,
@@ -974,7 +984,7 @@ private fun BasketballSafeOverSdCard(
                     text = if (live.isLive) {
                         String.format(
                             Locale.US,
-                            "Projeção Live: %.1f pts (atual %d-%d • %s)",
+                            tr("Projeção Live: %.1f pts (atual %d-%d • %s)", "Live Projection: %.1f pts (now %d-%d • %s)"),
                             displayMean,
                             live.homePts,
                             live.awayPts,
@@ -983,7 +993,7 @@ private fun BasketballSafeOverSdCard(
                     } else {
                         String.format(
                             Locale.US,
-                            "Projeção IA: %.1f pts (linhas de segurança BetQuant AI)",
+                            tr("Projeção IA: %.1f pts (linhas de segurança BetQuant AI)", "AI Projection: %.1f pts (BetQuant AI safety lines)"),
                             displayMean
                         )
                     },
@@ -1012,13 +1022,13 @@ private fun BasketballSafeOverSdCard(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = tier.tierLabel,
+                                text = loc(tier.tierLabel),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = tierAccent
                             )
                             Text(
-                                text = "Mais ${String.format(Locale.US, "%.1f", tier.linePoints)} pontos",
+                                text = "${tr("Mais", "Over")} ${String.format(Locale.US, "%.1f", tier.linePoints)} ${tr("pontos", "points")}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
@@ -1034,7 +1044,7 @@ private fun BasketballSafeOverSdCard(
                                 color = tierAccent
                             )
                             Text(
-                                text = "Odd justa ≥@${QuantFormatters.odd(tier.estimatedOdd)}",
+                                text = "${tr("Odd justa", "Fair odd")} ≥@${QuantFormatters.odd(tier.estimatedOdd)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1051,7 +1061,7 @@ private fun BasketballSafeOverSdCard(
                 ) {
                     if (firstHalfRow != null) {
                         BasketKpiTile(
-                            label = if (firstHalfRow.status == LivePeriodStatus.REAL) "1ª Parte (REAL)" else "1ª Parte (Live)",
+                            label = if (firstHalfRow.status == LivePeriodStatus.REAL) tr("1ª Parte (REAL)", "1st Half (REAL)") else tr("1ª Parte (Live)", "1st Half (Live)"),
                             value = if (firstHalfRow.status == LivePeriodStatus.REAL) {
                                 "${firstHalfRow.totalPts.toInt()} pts (${firstHalfRow.homePts.toInt()}-${firstHalfRow.awayPts.toInt()})"
                             } else {
@@ -1062,7 +1072,7 @@ private fun BasketballSafeOverSdCard(
                         )
                     }
                     BasketKpiTile(
-                        label = "2ª Parte Segura (Live)",
+                        label = tr("2ª Parte Segura (Live)", "Safe 2nd Half (Live)"),
                         value = "+${String.format(Locale.US, "%.1f", live2HSafeLine)} (Proj. ${String.format(Locale.US, "%.1f", live2HProjTotal)})",
                         accent = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.weight(1f)
@@ -1075,7 +1085,7 @@ private fun BasketballSafeOverSdCard(
                 ) {
                     if (htSafe != null) {
                         BasketKpiTile(
-                            label = "1ª Parte Segura",
+                            label = tr("1ª Parte Segura", "Safe 1st Half"),
                             value = "+${String.format(Locale.US, "%.1f", htSafe.numericLine)} (${QuantFormatters.percent(htSafe.trueProbability)})",
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
@@ -1083,7 +1093,7 @@ private fun BasketballSafeOverSdCard(
                     }
                     if (match.rawMatch.regulationPeriods == 4 && q1Safe != null) {
                         BasketKpiTile(
-                            label = "1.º Quarto Seguro",
+                            label = tr("1.º Quarto Seguro", "Safe 1st Quarter"),
                             value = "+${String.format(Locale.US, "%.1f", q1Safe.numericLine)} (${QuantFormatters.percent(q1Safe.trueProbability)})",
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f)
@@ -1092,7 +1102,7 @@ private fun BasketballSafeOverSdCard(
                         val pre2HProj = (match.projectedCombinedTotal - (match.firstHalfHome + match.firstHalfAway)).coerceAtLeast(30.0)
                         val pre2HSafe = BasketballQuantEngine.roundHalf(pre2HProj - breakdown.live2HRemainingSigma)
                         BasketKpiTile(
-                            label = "2ª Parte Segura",
+                            label = tr("2ª Parte Segura", "Safe 2nd Half"),
                             value = "+${String.format(Locale.US, "%.1f", pre2HSafe)} (Proj. ${String.format(Locale.US, "%.1f", pre2HProj)})",
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f)
@@ -1112,10 +1122,10 @@ private fun QuarterProjectionCard(
 ) {
     val hasFourQuarters = match.rawMatch.regulationPeriods == 4
     val cardTitle = when {
-        hasFourQuarters && live.isLive -> "Quartos (Q1–Q4) & Partes • AO VIVO"
-        hasFourQuarters -> "Quartos (Q1–Q4) & Partes • Pré-Jogo"
-        live.isLive -> "1.ª Parte & 2.ª Parte (NCAA) • AO VIVO"
-        else -> "1.ª Parte & 2.ª Parte (NCAA) • Pré-Jogo"
+        hasFourQuarters && live.isLive -> tr("Quartos (Q1–Q4) & Partes • AO VIVO", "Quarters (Q1–Q4) & Halves • LIVE")
+        hasFourQuarters -> tr("Quartos (Q1–Q4) & Partes • Pré-Jogo", "Quarters (Q1–Q4) & Halves • Pre-Match")
+        live.isLive -> tr("1.ª Parte & 2.ª Parte (NCAA) • AO VIVO", "1st & 2nd Half (NCAA) • LIVE")
+        else -> tr("1.ª Parte & 2.ª Parte (NCAA) • Pré-Jogo", "1st & 2nd Half (NCAA) • Pre-Match")
     }
 
     Card(
@@ -1163,7 +1173,7 @@ private fun QuarterProjectionCard(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
                 ) {
                     Text(
-                        text = breakdown.halftimeFormulaText,
+                        text = loc(breakdown.halftimeFormulaText),
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -1175,11 +1185,11 @@ private fun QuarterProjectionCard(
 
             // Header Row
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text("Período", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.35f))
-                Text("Casa", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.75f))
-                Text("Fora", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.75f))
+                Text(tr("Período", "Period"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.35f))
+                Text(tr("Casa", "Home"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.75f))
+                Text(tr("Fora", "Away"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.75f))
                 Text("Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.9f))
-                Text("Margem", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.85f))
+                Text(tr("Margem", "Margin"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.85f))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -1237,7 +1247,7 @@ private fun QuarterRowItem(row: LivePeriodRow) {
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    text = row.label,
+                    text = loc(row.label),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (row.isSummaryRow) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
@@ -1325,7 +1335,7 @@ private fun MarginDistributionCard(match: BasketballMatchAnalysis) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Distribuição de Margem de Vitória",
+                text = tr("Distribuição de Margem de Vitória", "Winning Margin Distribution"),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -1408,7 +1418,7 @@ private fun BasketballMarketTableCard(
                         tint = MaterialTheme.colorScheme.tertiary
                     )
                     Text(
-                        text = "Mercados • Valor & Gestão",
+                        text = tr("Mercados • Valor & Gestão", "Markets • Value & Sizing"),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1427,7 +1437,7 @@ private fun BasketballMarketTableCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Ajustar Linhas & Odds Betclic.pt",
+                        text = tr("Ajustar Linhas & Odds Betclic.pt", "Adjust Betclic.pt Lines & Odds"),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -1436,9 +1446,9 @@ private fun BasketballMarketTableCard(
             }
 
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text("Mercado / Linha", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.55f))
+                Text(tr("Mercado / Linha", "Market / Line"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.55f))
                 Text("Odd", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.65f))
-                Text("Real", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.75f))
+                Text(tr("Real", "True"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.75f))
                 Text("Edge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.weight(0.85f))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1458,7 +1468,7 @@ private fun BasketballMarketTableCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = eval.lineLabel,
+                            text = loc(eval.lineLabel),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = if (isPositive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

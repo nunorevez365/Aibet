@@ -559,12 +559,19 @@ class EspnBasketballDataSource {
             val oddTotalOver = parseAmericanField(firstOdds, "overOdds") ?: 1.88
             val oddTotalUnder = parseAmericanField(firstOdds, "underOdds") ?: 1.88
 
-            val isLiveMatch = state == "in"
+            val homePeriods = parseLinescores(homeObj.optJSONArray("linescores"))
+            val awayPeriods = parseLinescores(awayObj.optJSONArray("linescores"))
+            val hScoreStr = homeObj.optString("score", "0").ifBlank { "0" }
+            val aScoreStr = awayObj.optString("score", "0").ifBlank { "0" }
+            val msUntilKickoff = parsedDate.time - System.currentTimeMillis()
+            val prematureFakeLive = msUntilKickoff > 15L * 60_000L &&
+                (hScoreStr.toIntOrNull() ?: 0) == 0 &&
+                (aScoreStr.toIntOrNull() ?: 0) == 0 &&
+                homePeriods.isEmpty() && awayPeriods.isEmpty()
+            val isLiveMatch = state == "in" && !prematureFakeLive
             val liveScoreText = if (isLiveMatch) {
-                val hScore = homeObj.optString("score", "0").ifBlank { "0" }
-                val aScore = awayObj.optString("score", "0").ifBlank { "0" }
                 val clock = comp.optJSONObject("status")?.optJSONObject("type")?.optString("shortDetail", "").orEmpty().trim()
-                if (clock.isNotBlank()) "$hScore-$aScore ($clock)" else "$hScore-$aScore (Ao Vivo)"
+                if (clock.isNotBlank()) "$hScoreStr-$aScoreStr ($clock)" else "$hScoreStr-$aScoreStr (Ao Vivo)"
             } else {
                 ""
             }
@@ -585,14 +592,11 @@ class EspnBasketballDataSource {
                     )
                 )
                 if (providerName != null) {
-                    append(" • Linhas ao vivo ($providerName) • Editável para Betclic.pt")
+                    append(" • Linhas ao vivo • Editável para Betclic.pt")
                 } else {
                     append(" • Linhas base • Toca em 'Ajustar Linhas & Odds Betclic.pt' na Matriz")
                 }
             }
-
-            val homePeriods = parseLinescores(homeObj.optJSONArray("linescores"))
-            val awayPeriods = parseLinescores(awayObj.optJSONArray("linescores"))
 
             results.add(
                 DatedBasketMatch(

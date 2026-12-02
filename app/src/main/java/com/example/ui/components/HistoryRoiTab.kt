@@ -63,7 +63,9 @@ import com.example.quant.BetStatus
 import com.example.quant.RoiSummary
 import com.example.ui.HistoryFilter
 import com.example.ui.QuantFormatters
+import com.example.ui.loc
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.tr
 
 @Composable
 fun HistoryRoiTab(
@@ -110,13 +112,19 @@ fun HistoryRoiTab(
         item(key = "filter_chips") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(HistoryFilter.entries) { filter ->
+                    val filterLabel = when (filter) {
+                        HistoryFilter.ALL -> tr("Todos", "All")
+                        HistoryFilter.PENDING -> tr("Pendentes", "Pending")
+                        HistoryFilter.WON -> tr("Ganhos", "Won")
+                        HistoryFilter.LOST -> tr("Perdidos", "Lost")
+                    }
                     FilterChip(
                         selected = activeFilter == filter,
                         onClick = { onFilterChange(filter) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("history_filter_${filter.name.lowercase()}"),
-                        label = { Text(filter.label) },
+                        label = { Text(filterLabel) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.primary
@@ -168,7 +176,7 @@ private fun RoiPerformanceCard(roiSummary: RoiSummary) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Lucro Líquido Acumulado",
+                        text = tr("Lucro Líquido Acumulado", "Cumulative Net Profit"),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -199,7 +207,7 @@ private fun RoiPerformanceCard(roiSummary: RoiSummary) {
                         horizontalAlignment = Alignment.End
                     ) {
                         Text(
-                            text = "ROI Real",
+                            text = tr("ROI Real", "Real ROI"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -288,7 +296,7 @@ private fun RoiPerformanceCard(roiSummary: RoiSummary) {
                     modifier = Modifier.weight(1f)
                 )
                 RoiStatChip(
-                    label = "G / P / Pend",
+                    label = tr("G / P / Pend", "W / L / Pend"),
                     value = "${roiSummary.wonCount}/${roiSummary.lostCount}/${roiSummary.pendingCount}",
                     accent = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -380,8 +388,13 @@ private fun SavedSlipHistoryCard(
                             shape = RoundedCornerShape(6.dp),
                             color = statusColor.copy(alpha = 0.16f)
                         ) {
+                            val statusText = when (status) {
+                                BetStatus.WON -> tr("GANHO", "WON")
+                                BetStatus.LOST -> tr("PERDIDO", "LOST")
+                                BetStatus.PENDING -> tr("PENDENTE", "PENDING")
+                            }
                             Text(
-                                text = status.label.uppercase(),
+                                text = statusText,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = statusColor,
@@ -406,7 +419,7 @@ private fun SavedSlipHistoryCard(
                             }
                         }
                         Text(
-                            text = "${slip.cycleLabel} • ${QuantFormatters.timestampWet(slip.createdAtMillis)}",
+                            text = "${loc(slip.cycleLabel)} • ${QuantFormatters.timestampWet(slip.createdAtMillis)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -415,7 +428,7 @@ private fun SavedSlipHistoryCard(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = slip.title,
+                        text = loc(slip.title),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -427,7 +440,7 @@ private fun SavedSlipHistoryCard(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = stringResource(R.string.cd_delete_slip),
+                        contentDescription = tr("Remover boletim", "Delete slip"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -438,7 +451,7 @@ private fun SavedSlipHistoryCard(
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
             ) {
                 Text(
-                    text = slip.selectionsSummary,
+                    text = loc(slip.selectionsSummary),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -460,13 +473,13 @@ private fun SavedSlipHistoryCard(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "Verificação Automática:",
+                            text = tr("Verificação Automática:", "Automatic Verification:"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = statusColor
                         )
                         Text(
-                            text = slip.settlementReport,
+                            text = loc(slip.settlementReport),
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = MonoFontFamily,
                             color = MaterialTheme.colorScheme.onSurface
@@ -508,7 +521,7 @@ private fun SavedSlipHistoryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutcomeActionPill(
-                    label = stringResource(R.string.label_status_won),
+                    label = tr("Ganho", "Won"),
                     selected = status == BetStatus.WON,
                     accent = MaterialTheme.colorScheme.primary,
                     icon = Icons.Filled.CheckCircle,
@@ -518,7 +531,7 @@ private fun SavedSlipHistoryCard(
                         .testTag("mark_won_${slip.id}")
                 )
                 OutcomeActionPill(
-                    label = stringResource(R.string.label_status_lost),
+                    label = tr("Perdido", "Lost"),
                     selected = status == BetStatus.LOST,
                     accent = MaterialTheme.colorScheme.error,
                     icon = Icons.Filled.Cancel,
@@ -528,7 +541,7 @@ private fun SavedSlipHistoryCard(
                         .testTag("mark_lost_${slip.id}")
                 )
                 OutcomeActionPill(
-                    label = stringResource(R.string.label_status_pending),
+                    label = tr("Pendente", "Pending"),
                     selected = status == BetStatus.PENDING,
                     accent = MaterialTheme.colorScheme.tertiary,
                     icon = Icons.Filled.HourglassEmpty,
@@ -604,16 +617,26 @@ private fun EmptyHistoryCard(isFiltered: Boolean) {
                 modifier = Modifier.size(40.dp)
             )
             Text(
-                text = if (isFiltered) "Sem boletins neste filtro" else stringResource(R.string.empty_history_title),
+                text = if (isFiltered) {
+                    tr("Sem boletins neste filtro", "No slips in this filter")
+                } else {
+                    tr("Sem boletins registados", "No saved slips yet")
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
             Text(
                 text = if (isFiltered) {
-                    "Altera o filtro acima para visualizar outros estados registados."
+                    tr(
+                        "Altera o filtro acima para visualizar outros estados registados.",
+                        "Change the filter above to view other recorded statuses."
+                    )
                 } else {
-                    stringResource(R.string.empty_history_desc)
+                    tr(
+                        "Guarda qualquer boletim gerado para acompanhar o teu ROI real, taxa de acerto e evolução da banca.",
+                        "Save any generated slip to track your real ROI, win rate, and bankroll curve."
+                    )
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -669,7 +692,7 @@ private fun AutoSettleAndAdaptiveAiCard(
                     )
                     Column {
                         Text(
-                            text = "IA Auto-Adaptativa & Verificação",
+                            text = tr("IA Auto-Adaptativa & Verificação", "Self-Adaptive AI & Verification"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -677,7 +700,7 @@ private fun AutoSettleAndAdaptiveAiCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = adaptiveProfile.modeLabel,
+                            text = loc(adaptiveProfile.modeLabel),
                             style = MaterialTheme.typography.labelSmall,
                             color = accent,
                             maxLines = 1,
@@ -691,7 +714,7 @@ private fun AutoSettleAndAdaptiveAiCard(
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
                 ) {
                     Text(
-                        text = adaptiveProfile.modeBadge,
+                        text = loc(adaptiveProfile.modeBadge),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.ExtraBold,
@@ -704,7 +727,7 @@ private fun AutoSettleAndAdaptiveAiCard(
             }
 
             Text(
-                text = adaptiveProfile.autoAdaptationSummary,
+                text = loc(adaptiveProfile.autoAdaptationSummary),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -714,19 +737,19 @@ private fun AutoSettleAndAdaptiveAiCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 RoiStatChip(
-                    label = "Margem Odd Mín.",
+                    label = tr("Margem Odd Mín.", "Min. Odd Margin"),
                     value = "@${QuantFormatters.odd(adaptiveProfile.minOddMargin)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 RoiStatChip(
-                    label = "Edge +EV Mín.",
+                    label = tr("Edge +EV Mín.", "Min. +EV Edge"),
                     value = "+${String.format(java.util.Locale.US, "%.1f%%", adaptiveProfile.minEdgeThreshold * 100.0)}",
                     accent = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f)
                 )
                 RoiStatChip(
-                    label = "Peso Sentimento",
+                    label = tr("Peso Sentimento", "Sentiment Weight"),
                     value = "${String.format(java.util.Locale.US, "%.0f%%", adaptiveProfile.sentimentWeight * 100.0)}",
                     accent = accent,
                     modifier = Modifier.weight(1f)
@@ -747,7 +770,7 @@ private fun AutoSettleAndAdaptiveAiCard(
                             border = BorderStroke(1.dp, chipColor.copy(alpha = 0.4f))
                         ) {
                             Text(
-                                text = "${stat.displayLabel}: ${stat.won}/${stat.total} (${(stat.winRate * 100).toInt()}%)",
+                                text = "${loc(stat.displayLabel)}: ${stat.won}/${stat.total} (${(stat.winRate * 100).toInt()}%)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
@@ -781,7 +804,7 @@ private fun AutoSettleAndAdaptiveAiCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "A verificar resultados oficiais…",
+                        text = tr("A verificar resultados oficiais…", "Checking official results…"),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -796,9 +819,9 @@ private fun AutoSettleAndAdaptiveAiCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (pendingCount > 0) {
-                            "Verificar $pendingCount Boletim(ns) Agora"
+                            tr("Verificar $pendingCount Boletim(ns) Agora", "Check $pendingCount Slip(s) Now")
                         } else {
-                            "Verificar Resultados Agora"
+                            tr("Verificar Resultados Agora", "Check Results Now")
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -815,7 +838,7 @@ private fun AutoSettleAndAdaptiveAiCard(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Text(
-                        text = lastAutoSettleMessage,
+                        text = loc(lastAutoSettleMessage),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

@@ -72,25 +72,23 @@ workflows:
       - name: Ensure valid debug keystore exists on runner
         script: |
           set -e
-          if [ -f debug.keystore.base64 ]; then
+          if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" > debug.keystore.base64
+          fi
+          if [ -s debug.keystore.base64 ]; then
             rm -f debug.keystore
             (base64 -D -i debug.keystore.base64 -o debug.keystore 2>/dev/null \
               || base64 -d < debug.keystore.base64 > debug.keystore 2>/dev/null \
               || python3 -c "import base64, pathlib; pathlib.Path('debug.keystore').write_bytes(base64.b64decode(pathlib.Path('debug.keystore.base64').read_text()))")
           fi
           if [ ! -s debug.keystore ]; then
-            rm -f debug.keystore
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            echo "ERROR: debug.keystore.base64 is missing from the GitHub repo!"
+            echo "Google Sign-In requires the exact project SHA-1 (83:58:96:E8:56:3F:B1:82:A1:DF:83:57:D0:99:7C:98:E6:5B:E4:FB)."
+            echo "Commit debug.keystore.base64 to the repo root (or set DEBUG_KEYSTORE_BASE64 in Codemagic), OR generate the APK directly inside AI Studio."
+            exit 1
           fi
           ls -lh debug.keystore
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA1:|SHA256:' || true
 
       - name: Build BetQuant AI Debug APK
         script: |

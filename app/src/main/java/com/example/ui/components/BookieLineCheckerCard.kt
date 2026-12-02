@@ -70,7 +70,9 @@ import com.example.quant.SecondHalf1X2Result
 import com.example.quant.TennisMatchAnalysis
 import com.example.quant.TennisQuantEngine
 import com.example.ui.QuantFormatters
+import com.example.ui.loc
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.tr
 import java.util.Locale
 
 private enum class BasketballCheckerTab(val label: String) {
@@ -200,8 +202,11 @@ fun BasketballBookieLineCheckerCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             BookieCheckerHeader(
-                title = "Testar Mercados Reais da Betclic",
-                subtitle = "A Betclic mexeu nas linhas? Testa Total, Handicap, 2.ª Parte ou Pontos por Equipa com proteção Anti-Armadilha."
+                title = tr("Testar Mercados Reais da Betclic", "Test Real Betclic Markets"),
+                subtitle = tr(
+                    "A Betclic mexeu nas linhas? Testa Total, Handicap, 2.ª Parte ou Pontos por Equipa com proteção Anti-Armadilha.",
+                    "Did Betclic shift the lines? Test Total, Handicap, 2nd Half or Team Points with Anti-Trap protection."
+                )
             )
 
             // 4 Scrollable Market Tabs — zero clipped text on any phone width
@@ -218,7 +223,12 @@ fun BasketballBookieLineCheckerCard(
                             .testTag("basket_checker_tab_${tab.name.lowercase(Locale.ROOT)}"),
                         label = {
                             Text(
-                                text = tab.label,
+                                text = when (tab) {
+                                    BasketballCheckerTab.TOTAL_POINTS -> tr("Total Pontos", "Total Points")
+                                    BasketballCheckerTab.FULL_HANDICAP -> tr("Handicap", "Handicap")
+                                    BasketballCheckerTab.SECOND_HALF -> tr("2.ª Parte", "2nd Half")
+                                    BasketballCheckerTab.TEAM_TOTALS -> tr("Pts Equipa", "Team Pts")
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -265,7 +275,7 @@ fun BasketballBookieLineCheckerCard(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    text = "Linha Betclic",
+                                    text = tr("Linha Betclic", "Betclic Line"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -300,8 +310,8 @@ fun BasketballBookieLineCheckerCard(
 
                     BookieEvaluationResultPanel(
                         eval = eval,
-                        overLabel = "MAIS ${String.format(Locale.US, "%.1f", eval.line)}",
-                        underLabel = "MENOS ${String.format(Locale.US, "%.1f", eval.line)}"
+                        overLabel = "${tr("MAIS", "OVER")} ${String.format(Locale.US, "%.1f", eval.line)}",
+                        underLabel = "${tr("MENOS", "UNDER")} ${String.format(Locale.US, "%.1f", eval.line)}"
                     )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -309,7 +319,7 @@ fun BasketballBookieLineCheckerCard(
                     // Realistic Betclic Window Ladder (-6 to +6 pts)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Janela Realista Betclic (toca para testar):",
+                            text = tr("Janela Realista Betclic (toca para testar):", "Realistic Betclic Window (tap to test):"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -354,16 +364,16 @@ fun BasketballBookieLineCheckerCard(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Mais ${QuantFormatters.percent(rowEval.probOver)} | Menos ${QuantFormatters.percent(rowEval.probUnder)}",
+                                        text = "${tr("Mais", "Over")} ${QuantFormatters.percent(rowEval.probOver)} | ${tr("Menos", "Under")} ${QuantFormatters.percent(rowEval.probUnder)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = MonoFontFamily,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
                                         text = when (rowEval.verdict) {
-                                            BookieLineVerdict.BET_OVER -> "MAIS ≥@${QuantFormatters.odd(rowEval.fairOddOver)}"
-                                            BookieLineVerdict.BET_UNDER -> "MENOS ≥@${QuantFormatters.odd(rowEval.fairOddUnder)}"
-                                            BookieLineVerdict.BOOKIE_TRAP -> "EVITAR"
+                                            BookieLineVerdict.BET_OVER -> "${tr("MAIS", "OVER")} ≥@${QuantFormatters.odd(rowEval.fairOddOver)}"
+                                            BookieLineVerdict.BET_UNDER -> "${tr("MENOS", "UNDER")} ≥@${QuantFormatters.odd(rowEval.fairOddUnder)}"
+                                            BookieLineVerdict.BOOKIE_TRAP -> tr("EVITAR", "AVOID")
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = MonoFontFamily,
@@ -409,7 +419,7 @@ fun BasketballBookieLineCheckerCard(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    text = "Handicap Casa",
+                                    text = tr("Handicap Casa", "Home Handicap"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -462,7 +472,7 @@ fun BasketballBookieLineCheckerCard(
 
                     // 2. Segunda Parte — Resultado Handicap
                     Text(
-                        text = "Segunda Parte — Resultado Handicap",
+                        text = tr("Segunda Parte — Resultado Handicap", "Second Half — Handicap Result"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -493,7 +503,7 @@ fun BasketballBookieLineCheckerCard(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    text = "HC Casa 2.ª Parte",
+                                    text = tr("HC Casa 2.ª Parte", "Home 2nd Half HC"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -535,7 +545,7 @@ fun BasketballBookieLineCheckerCard(
                                     .testTag("basket_2h_chip_$sp"),
                                 label = {
                                     Text(
-                                        text = "Casa $lbl",
+                                        text = "${tr("Casa", "Home")} $lbl",
                                         fontFamily = MonoFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -578,7 +588,7 @@ fun BasketballBookieLineCheckerCard(
                                 .testTag("basket_team_total_home"),
                             label = {
                                 Text(
-                                    text = "Casa: ${analysis.rawMatch.equipaCasa.take(12)}",
+                                    text = "${tr("Casa", "Home")}: ${analysis.rawMatch.equipaCasa.take(12)}",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -597,7 +607,7 @@ fun BasketballBookieLineCheckerCard(
                                 .testTag("basket_team_total_away"),
                             label = {
                                 Text(
-                                    text = "Fora: ${analysis.rawMatch.equipaFora.take(12)}",
+                                    text = "${tr("Fora", "Away")}: ${analysis.rawMatch.equipaFora.take(12)}",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -638,7 +648,7 @@ fun BasketballBookieLineCheckerCard(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    text = "Linha Equipa",
+                                    text = tr("Linha Equipa", "Team Line"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -673,8 +683,8 @@ fun BasketballBookieLineCheckerCard(
 
                     BookieEvaluationResultPanel(
                         eval = teamTotalEval,
-                        overLabel = "MAIS ${String.format(Locale.US, "%.1f", teamTotalEval.line)}",
-                        underLabel = "MENOS ${String.format(Locale.US, "%.1f", teamTotalEval.line)}"
+                        overLabel = "${tr("MAIS", "OVER")} ${String.format(Locale.US, "%.1f", teamTotalEval.line)}",
+                        underLabel = "${tr("MENOS", "UNDER")} ${String.format(Locale.US, "%.1f", teamTotalEval.line)}"
                     )
                 }
             }
@@ -710,14 +720,14 @@ private fun SecondHalf1X2Panel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Segunda Parte — Resultado (1X2)",
+                text = tr("Segunda Parte — Resultado (1X2)", "Second Half — Result (1X2)"),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = if (isLive) {
-                    "Atual ${result.current2HHome}-${result.current2HAway} • Proj. ${String.format(Locale.US, "%.1f-%.1f", result.proj2HHome, result.proj2HAway)}"
+                    "${tr("Atual", "Current")} ${result.current2HHome}-${result.current2HAway} • Proj. ${String.format(Locale.US, "%.1f-%.1f", result.proj2HHome, result.proj2HAway)}"
                 } else {
                     "Proj. ${String.format(Locale.US, "%.1f-%.1f", result.proj2HHome, result.proj2HAway)}"
                 },
@@ -738,7 +748,7 @@ private fun SecondHalf1X2Panel(
                 modifier = Modifier.weight(1f)
             )
             SecondHalfOutcomeTile(
-                title = "Empate",
+                title = tr("Empate", "Draw"),
                 prob = result.probDraw2H,
                 fairOdd = result.fairOddDraw,
                 highlighted = false,
@@ -894,23 +904,23 @@ private fun BasketballHandicapResultPanel(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = eval.verdictTitle,
+                        text = loc(eval.verdictTitle),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = verdictAccent
                     )
                 }
                 Text(
-                    text = eval.verdictDetail,
+                    text = loc(eval.verdictDetail),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (eval.edgeAtOdd != null) {
                     val edgePct = eval.edgeAtOdd * 100.0
                     val edgeText = if (edgePct >= 0.0) {
-                        "Valor Real nessa Odd Betclic: +${String.format(Locale.US, "%.1f%%", edgePct)} (A favor de ti!)"
+                        "${tr("Valor Real nessa Odd Betclic", "Real Edge at this Betclic Odd")}: +${String.format(Locale.US, "%.1f%%", edgePct)} (${tr("A favor de ti!", "In your favor!")})"
                     } else {
-                        "Margem da Casa nessa Odd: ${String.format(Locale.US, "%.1f%%", edgePct)} (Casa em vantagem)"
+                        "${tr("Margem da Casa nessa Odd", "House Margin at this Odd")}: ${String.format(Locale.US, "%.1f%%", edgePct)} (${tr("Casa em vantagem", "Bookie advantage")})"
                     }
                     Text(
                         text = edgeText,
@@ -933,13 +943,16 @@ private fun BetclicPlanoBAlternativesSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Plano B: Alternativas Abertas na Betclic",
+                text = tr("Plano B: Alternativas Abertas na Betclic", "Plan B: Open Betclic Alternatives"),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.tertiary
             )
             Text(
-                text = "Quando a casa fecha os Totais de Pontos, usa estes mercados abertos (toca para abrir):",
+                text = tr(
+                    "Quando a casa fecha os Totais de Pontos, usa estes mercados abertos (toca para abrir):",
+                    "When the bookie locks Point Totals, use these open markets (tap to open):"
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -969,13 +982,13 @@ private fun BetclicPlanoBAlternativesSection(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = alt.marketTag,
+                            text = loc(alt.marketTag),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = accent
                         )
                         Text(
-                            text = alt.pickLabel,
+                            text = loc(alt.pickLabel),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -983,7 +996,7 @@ private fun BetclicPlanoBAlternativesSection(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = alt.reason,
+                            text = loc(alt.reason),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1027,7 +1040,10 @@ private fun BetclicPlanoBAlternativesSection(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Evita sempre 'Par/Ímpar' na Betclic (@1.66 = moeda ao ar 50/50 com margem máxima para a casa).",
+                    text = tr(
+                        "Evita sempre 'Par/Ímpar' na Betclic (@1.66 = moeda ao ar 50/50 com margem máxima para a casa).",
+                        "Always avoid 'Odd/Even' on Betclic (@1.66 = 50/50 coin flip with maximum house margin)."
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1141,8 +1157,11 @@ fun FootballBookieLineCheckerCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             BookieCheckerHeader(
-                title = "Verificador Betclic (Golos, Partes & Handicap)",
-                subtitle = "Testa a linha exata ou handicap aberto na Betclic — já filtrado acima do marcador live, com Plano B automático."
+                title = tr("Verificador Betclic (Golos, Partes & Handicap)", "Betclic Checker (Goals, Halves & Handicap)"),
+                subtitle = tr(
+                    "Testa a linha exata ou handicap aberto na Betclic — já filtrado acima do marcador live, com Plano B automático.",
+                    "Test the exact line or open handicap on Betclic — already filtered above the live score, with automatic Plan B."
+                )
             )
 
             // Mode Toggle: Golos & Partes | Handicap ±
@@ -1160,7 +1179,10 @@ fun FootballBookieLineCheckerCard(
                             .testTag("football_checker_mode_${mode.name.lowercase(Locale.ROOT)}"),
                         label = {
                             Text(
-                                text = mode.label,
+                                text = when (mode) {
+                                    FootballCheckerMode.GOALS -> tr("Golos & Partes", "Goals & Halves")
+                                    FootballCheckerMode.HANDICAP -> tr("Handicap ±", "Handicap ±")
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1188,9 +1210,9 @@ fun FootballBookieLineCheckerCard(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(visibleScopes) { scope ->
                         val chipText = when (scope) {
-                            FootballLineScope.HOME_TEAM -> "Casa ($homeShort)"
-                            FootballLineScope.AWAY_TEAM -> "Fora ($awayShort)"
-                            else -> scope.label
+                            FootballLineScope.HOME_TEAM -> "${tr("Casa", "Home")} ($homeShort)"
+                            FootballLineScope.AWAY_TEAM -> "${tr("Fora", "Away")} ($awayShort)"
+                            else -> loc(scope.label)
                         }
                         FilterChip(
                             selected = selectedScope == scope,
@@ -1224,7 +1246,7 @@ fun FootballBookieLineCheckerCard(
                                 .testTag("football_line_$line"),
                             label = {
                                 Text(
-                                    text = "${String.format(Locale.US, "%.1f", line)} golos",
+                                    text = "${String.format(Locale.US, "%.1f", line)} ${tr("golos", "goals")}",
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -1247,8 +1269,8 @@ fun FootballBookieLineCheckerCard(
 
                 BookieEvaluationResultPanel(
                     eval = eval,
-                    overLabel = "ACIMA ${String.format(Locale.US, "%.1f", eval.line)}",
-                    underLabel = "ABAIXO ${String.format(Locale.US, "%.1f", eval.line)}"
+                    overLabel = "${tr("ACIMA", "OVER")} ${String.format(Locale.US, "%.1f", eval.line)}",
+                    underLabel = "${tr("ABAIXO", "UNDER")} ${String.format(Locale.US, "%.1f", eval.line)}"
                 )
             } else {
                 // Football Handicap Mode (±0.5, ±1.5, ±2.5)
@@ -1263,7 +1285,7 @@ fun FootballBookieLineCheckerCard(
                                 .testTag("football_hc_$hc"),
                             label = {
                                 Text(
-                                    text = "Casa $sign",
+                                    text = "${tr("Casa", "Home")} $sign",
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -1393,8 +1415,11 @@ fun TennisBookieLineCheckerCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             BookieCheckerHeader(
-                title = "Verificador Betclic (Jogos, HC Jogos & Sets)",
-                subtitle = "Testa Total de Jogos, Handicap de Jogos ou Handicap de Sets abertos na Betclic + Plano B automático."
+                title = tr("Verificador Betclic (Jogos, HC Jogos & Sets)", "Betclic Checker (Games, Game HC & Sets)"),
+                subtitle = tr(
+                    "Testa Total de Jogos, Handicap de Jogos ou Handicap de Sets abertos na Betclic + Plano B automático.",
+                    "Test Total Games, Game Handicap or Set Handicap open on Betclic + automatic Plan B."
+                )
             )
 
             // Minimum Fair Odds for Winner (Anti-Juice Filter)
@@ -1411,7 +1436,7 @@ fun TennisBookieLineCheckerCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "Odd Mínima Justa (Vencedor ML)",
+                        text = tr("Odd Mínima Justa (Vencedor ML)", "Minimum Fair Odd (Match Winner ML)"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1436,7 +1461,11 @@ fun TennisBookieLineCheckerCard(
                             .testTag("tennis_checker_tab_${tab.name.lowercase(Locale.ROOT)}"),
                         label = {
                             Text(
-                                text = tab.label,
+                                text = when (tab) {
+                                    TennisCheckerTab.TOTAL_GAMES -> tr("Total Jogos", "Total Games")
+                                    TennisCheckerTab.GAME_HANDICAP -> tr("HC Jogos", "Game HC")
+                                    TennisCheckerTab.SET_HANDICAP -> tr("HC Sets", "Set HC")
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1477,12 +1506,16 @@ fun TennisBookieLineCheckerCard(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    text = if (live.isLive) "Jogos (atual: $playedLiveGames)" else "Total de Jogos Betclic",
+                                    text = if (live.isLive) {
+                                        "${tr("Jogos (atual", "Games (now")}: $playedLiveGames)"
+                                    } else {
+                                        tr("Total de Jogos Betclic", "Betclic Total Games")
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = String.format(Locale.US, "%.1f jogos", selectedLine),
+                                    text = "${String.format(Locale.US, "%.1f", selectedLine)} ${tr("jogos", "games")}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.ExtraBold,
@@ -1505,8 +1538,8 @@ fun TennisBookieLineCheckerCard(
 
                     BookieEvaluationResultPanel(
                         eval = gamesEval,
-                        overLabel = "MAIS ${String.format(Locale.US, "%.1f", gamesEval.line)}",
-                        underLabel = "MENOS ${String.format(Locale.US, "%.1f", gamesEval.line)}"
+                        overLabel = "${tr("MAIS", "OVER")} ${String.format(Locale.US, "%.1f", gamesEval.line)}",
+                        underLabel = "${tr("MENOS", "UNDER")} ${String.format(Locale.US, "%.1f", gamesEval.line)}"
                     )
                 }
 
@@ -1541,7 +1574,7 @@ fun TennisBookieLineCheckerCard(
                                 )
                                 val hcSign = if (selectedGameHc > 0) "+${String.format(Locale.US, "%.1f", selectedGameHc)}" else String.format(Locale.US, "%.1f", selectedGameHc)
                                 Text(
-                                    text = "$hcSign jogos",
+                                    text = "$hcSign ${tr("jogos", "games")}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.ExtraBold,
@@ -1636,7 +1669,7 @@ private fun GenericHandicapResultPanel(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "${eval.sideALabel}: ${QuantFormatters.percent(eval.probSideA)} (≥@${QuantFormatters.odd(eval.fairOddA)})",
+                text = "${loc(eval.sideALabel)}: ${QuantFormatters.percent(eval.probSideA)} (≥@${QuantFormatters.odd(eval.fairOddA)})",
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
@@ -1647,7 +1680,7 @@ private fun GenericHandicapResultPanel(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "${eval.sideBLabel}: ${QuantFormatters.percent(eval.probSideB)} (≥@${QuantFormatters.odd(eval.fairOddB)})",
+                text = "${loc(eval.sideBLabel)}: ${QuantFormatters.percent(eval.probSideB)} (≥@${QuantFormatters.odd(eval.fairOddB)})",
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
@@ -1697,23 +1730,23 @@ private fun GenericHandicapResultPanel(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = eval.verdictTitle,
+                        text = loc(eval.verdictTitle),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = verdictAccent
                     )
                 }
                 Text(
-                    text = eval.verdictDetail,
+                    text = loc(eval.verdictDetail),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (eval.edgeAtOdd != null) {
                     val edgePct = eval.edgeAtOdd * 100.0
                     val edgeText = if (edgePct >= 0.0) {
-                        "Valor Real nessa Odd Betclic: +${String.format(Locale.US, "%.1f%%", edgePct)} (A favor de ti!)"
+                        "${tr("Valor Real nessa Odd Betclic", "Real Edge at this Betclic Odd")}: +${String.format(Locale.US, "%.1f%%", edgePct)} (${tr("A favor de ti!", "In your favor!")})"
                     } else {
-                        "Margem da Casa nessa Odd: ${String.format(Locale.US, "%.1f%%", edgePct)} (Casa em vantagem)"
+                        "${tr("Margem da Casa nessa Odd", "House Margin at this Odd")}: ${String.format(Locale.US, "%.1f%%", edgePct)} (${tr("Casa em vantagem", "Bookie advantage")})"
                     }
                     Text(
                         text = edgeText,
@@ -1773,7 +1806,7 @@ private fun StepLineButton(
         val isMinus = label.startsWith("-")
         Icon(
             imageVector = if (isMinus) Icons.Filled.Remove else Icons.Filled.Add,
-            contentDescription = "Ajustar linha $label",
+            contentDescription = "${tr("Ajustar linha", "Adjust line")} $label",
             modifier = Modifier.size(14.dp)
         )
         Spacer(modifier = Modifier.width(2.dp))
@@ -1802,8 +1835,8 @@ private fun BookieOddOptionalInput(
             .testTag(testTag),
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        label = { Text("Odd da Betclic nesta linha (opcional, ex: 1.85)") },
-        placeholder = { Text("Deixa vazio para ver a odd mínima justa") }
+        label = { Text(tr("Odd da Betclic nesta linha (opcional, ex: 1.85)", "Betclic odd on this line (optional, e.g. 1.85)")) },
+        placeholder = { Text(tr("Deixa vazio para ver a odd mínima justa", "Leave empty to view minimum fair odd")) }
     )
 }
 
@@ -1892,23 +1925,23 @@ private fun BookieEvaluationResultPanel(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = eval.verdictTitle,
+                        text = loc(eval.verdictTitle),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = verdictAccent
                     )
                 }
                 Text(
-                    text = eval.verdictDetail,
+                    text = loc(eval.verdictDetail),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (eval.edgeAtProvidedOdd != null) {
                     val edgePct = eval.edgeAtProvidedOdd * 100.0
                     val edgeText = if (edgePct >= 0.0) {
-                        "Valor Real nessa Odd Betclic: +${String.format(Locale.US, "%.1f%%", edgePct)} (A favor de ti!)"
+                        "${tr("Valor Real nessa Odd Betclic", "Real Edge at this Betclic Odd")}: +${String.format(Locale.US, "%.1f%%", edgePct)} (${tr("A favor de ti!", "In your favor!")})"
                     } else {
-                        "Margem da Casa nessa Odd: ${String.format(Locale.US, "%.1f%%", edgePct)} (Casa em vantagem)"
+                        "${tr("Margem da Casa nessa Odd", "House Margin at this Odd")}: ${String.format(Locale.US, "%.1f%%", edgePct)} (${tr("Casa em vantagem", "Bookie advantage")})"
                     }
                     Text(
                         text = edgeText,
