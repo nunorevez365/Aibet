@@ -210,76 +210,87 @@ fun TennisSlipCard(
                         shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = leg.matchLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${loc(leg.competition)} • ${leg.kickoffWet}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = loc(leg.lineLabel),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accentColor,
+                                        text = leg.matchLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "P=${QuantFormatters.percent(leg.trueProbability)}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = "${loc(leg.competition)} • ${leg.kickoffWet}",
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = loc(leg.lineLabel),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accentColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "P=${QuantFormatters.percent(leg.trueProbability)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = QuantFormatters.odd(leg.odd),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = "Edge ${QuantFormatters.signedPercentFraction(leg.edge)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (leg.edge >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                                         maxLines = 1,
                                         softWrap = false
                                     )
                                 }
                             }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = QuantFormatters.odd(leg.odd),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontFamily = MonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Text(
-                                    text = "Edge ${QuantFormatters.signedPercentFraction(leg.edge)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (leg.edge >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            BetclicLegFinderStrip(
+                                sport = SportMode.TENNIS,
+                                matchLabel = leg.matchLabel,
+                                competition = leg.competition,
+                                kickoffWet = leg.kickoffWet,
+                                marketLabel = leg.lineLabel
+                            )
                         }
                     }
                 }
@@ -311,7 +322,7 @@ fun TennisSlipCard(
                 edgePercent = slip.edgePercent,
                 stake = slip.stake,
                 legSummaries = slip.selections.map {
-                    "${it.matchLabel} → ${it.lineLabel} (@${QuantFormatters.odd(it.odd)})"
+                    "${it.matchLabel} [${loc(it.competition)} • ${it.kickoffWet}] → ${loc(it.lineLabel)} (@${QuantFormatters.odd(it.odd)})"
                 },
                 accentColor = accentColor,
                 isSaved = isSaved,
@@ -623,7 +634,25 @@ fun TennisMatrixContent(
                 ProTipsterRadarCard(
                     insight = proPair.second,
                     bankrollAmount = uiState.budgetAmount,
-                    stakeMode = uiState.stakeMode
+                    stakeMode = uiState.stakeMode,
+                    whatsAppDraft = WhatsAppTipDraft(
+                        sport = com.example.quant.SportMode.TENNIS,
+                        matchId = selectedMatch.rawMatch.id,
+                        competition = selectedMatch.rawMatch.torneio,
+                        matchTitle = "${selectedMatch.rawMatch.jogador1} vs ${selectedMatch.rawMatch.jogador2}",
+                        selectionLabel = proPair.second.primaryPickLabel,
+                        odd = proPair.second.primaryPickOdd,
+                        probability = proPair.second.primaryPickProb,
+                        isLive = selectedMatch.rawMatch.isLive,
+                        liveScoreOrTime = if (selectedMatch.rawMatch.isLive) {
+                            "LIVE ${selectedMatch.rawMatch.liveScoreText}".trim()
+                        } else {
+                            selectedMatch.rawMatch.dataHoraWet
+                        },
+                        stake = uiState.budgetAmount.coerceAtLeast(1.0),
+                        recommendedUnits = proPair.second.recommendedUnits,
+                        gradeLabel = "${proPair.second.grade.badge} (${proPair.second.grade.label})"
+                    )
                 )
                 TennisBookieLineCheckerCard(
                     analysis = selectedMatch,

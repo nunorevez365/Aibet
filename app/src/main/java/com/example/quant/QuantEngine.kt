@@ -29,6 +29,10 @@ object QuantEngine {
     const val DIXON_COLES_RHO = -0.13
     const val ELO_HOME_ADVANTAGE = 65.0
     const val MONTE_CARLO_ITERATIONS = 100_000
+    const val DEFAULT_BANKROLL_EUR = 100.0
+    const val DEFAULT_FREEBET_EUR = 5.0
+    const val DEFAULT_RISK_PERCENT_PER_BET = 3.0
+    val RISK_PERCENT_PRESETS = listOf(2.0, 3.0, 5.0, 10.0)
     private const val QUARTER_KELLY_MULTIPLIER = 0.25
     private const val MAX_KELLY_CAP = 0.10
     private const val BETCLIC_MARGIN = 1.055
@@ -790,11 +794,12 @@ object QuantEngine {
         fetchResult: GroundedFetchResult,
         stakeMode: StakeMode,
         totalBudget: Double,
-        adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT
+        adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT,
+        riskPercentPerBet: Double = DEFAULT_RISK_PERCENT_PER_BET
     ): AnalysisBundle {
         val safeBudget = totalBudget.coerceAtLeast(1.0)
         val analyzedMatches = fetchResult.matches.map { analyzeMatch(it, adaptiveProfile) }
-        val (stake1, stake2, stake3, protectedCash) = computeStakeAllocation(stakeMode, safeBudget)
+        val (stake1, stake2, stake3, protectedCash) = computeStakeAllocation(stakeMode, safeBudget, riskPercentPerBet)
 
         val highProbMarkets = setOf(
             MarketType.DOUBLE_CHANCE_1X,
@@ -842,10 +847,12 @@ object QuantEngine {
             }
             pool.maxByOrNull { eval ->
                 val antiJuiceBonus = if (eval.edge >= 0.0) eval.edge * 1.25 else eval.edge * 1.65
-                ((eval.trueProbability * 1.38) + (m.sentiment.score / 100.0) * 0.38 * adaptiveProfile.sentimentWeight + antiJuiceBonus) * famReliability(eval)
+                val betclicPop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.FOOTBALL, m.rawMatch.competicao)
+                ((eval.trueProbability * 1.38) + (m.sentiment.score / 100.0) * 0.38 * adaptiveProfile.sentimentWeight + antiJuiceBonus + betclicPop) * famReliability(eval)
             }
         }.sortedByDescending {
-            (it.trueProbability * 1.32 + (it.sentimentScore / 100.0) * 0.36 + (it.edge * 0.95)) * famReliability(it)
+            val betclicPop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.FOOTBALL, it.competition)
+            (it.trueProbability * 1.32 + (it.sentimentScore / 100.0) * 0.36 + (it.edge * 0.95) + betclicPop) * famReliability(it)
         }
         val slip1Legs = slip1Candidates.take(min(3, max(2, slip1Candidates.size)))
         val slip1MatchIds = slip1Legs.map { it.matchId }.toSet()
@@ -871,10 +878,12 @@ object QuantEngine {
                 val directFavBonus = if (eval.market == MarketType.HOME_WIN || eval.market == MarketType.AWAY_WIN) 0.05 else 0.0
                 val freshMatchBonus = if (m.rawMatch.id !in slip1MatchIds) 0.06 else 0.0
                 val valueBonus = if (eval.isValueOdd) 0.09 else 0.0
-                ((eval.trueProbability * 1.05) + (m.sentiment.score / 100.0) * 0.32 * adaptiveProfile.sentimentWeight + (eval.edge * 1.55) + directFavBonus + freshMatchBonus + valueBonus) * famReliability(eval)
+                val betclicPop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.FOOTBALL, m.rawMatch.competicao)
+                ((eval.trueProbability * 1.05) + (m.sentiment.score / 100.0) * 0.32 * adaptiveProfile.sentimentWeight + (eval.edge * 1.55) + directFavBonus + freshMatchBonus + valueBonus + betclicPop) * famReliability(eval)
             }
         }.sortedByDescending {
-            (it.trueProbability * 1.02 + (it.sentimentScore / 100.0) * 0.30 + it.edge * 1.45) * famReliability(it)
+            val betclicPop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.FOOTBALL, it.competition)
+            (it.trueProbability * 1.02 + (it.sentimentScore / 100.0) * 0.30 + it.edge * 1.45 + betclicPop) * famReliability(it)
         }
         val slip2Legs = slip2Candidates.take(min(3, max(2, slip2Candidates.size)))
 
@@ -978,7 +987,31 @@ object QuantEngine {
         )
     }
 
-    fun computeStakeAllocation(stakeMode: StakeMode, totalBudget: Double): StakeAllocation {
+    /**
+     * Computes the automatic risk-managed stake for a single bet / multiple.
+     * In REAL_BANKROLL mode, stakes [riskPercentPerBet]% of bankroll (default 3%, professional conservative risk).
+     * In FREEBET mode, returns the full freebet or slip allocation.
+     */
+    fun computeSingleBetStake(
+        stakeMode: StakeMode,
+        totalBudget: Double,
+        riskPercentPerBet: Double = DEFAULT_RISK_PERCENT_PER_BET
+    ): Double {
+        val safe = totalBudget.coerceAtLeast(1.0)
+        return when (stakeMode) {
+            StakeMode.FREEBET -> roundCents((safe * 0.40).coerceIn(0.50, safe))
+            StakeMode.REAL_BANKROLL -> {
+                val clampedRisk = riskPercentPerBet.coerceIn(0.5, 25.0)
+                roundCents((safe * (clampedRisk / 100.0)).coerceIn(0.50, safe))
+            }
+        }
+    }
+
+    fun computeStakeAllocation(
+        stakeMode: StakeMode,
+        totalBudget: Double,
+        riskPercentPerBet: Double = DEFAULT_RISK_PERCENT_PER_BET
+    ): StakeAllocation {
         val safe = totalBudget.coerceAtLeast(1.0)
         return when (stakeMode) {
             StakeMode.FREEBET -> {
@@ -988,12 +1021,16 @@ object QuantEngine {
                 StakeAllocation(b1, b2, b3, protectedCash = 0.0)
             }
             StakeMode.REAL_BANKROLL -> {
-                val protectedCash = roundCents(safe * 0.50)
-                val activePool = roundCents(safe - protectedCash)
-                val b1 = roundCents(activePool * 0.40)
-                val b2 = roundCents(activePool * 0.40)
-                val b3 = roundCents(activePool - b1 - b2)
-                StakeAllocation(b1, b2, b3, protectedCash = protectedCash)
+                val perSlip = computeSingleBetStake(stakeMode, safe, riskPercentPerBet)
+                if (perSlip * 3.0 <= safe + 1e-6) {
+                    val protectedCash = roundCents((safe - perSlip * 3.0).coerceAtLeast(0.0))
+                    StakeAllocation(perSlip, perSlip, perSlip, protectedCash = protectedCash)
+                } else {
+                    val b1 = roundCents(safe / 3.0)
+                    val b2 = roundCents(safe / 3.0)
+                    val b3 = roundCents((safe - b1 - b2).coerceAtLeast(0.0))
+                    StakeAllocation(b1, b2, b3, protectedCash = 0.0)
+                }
             }
         }
     }

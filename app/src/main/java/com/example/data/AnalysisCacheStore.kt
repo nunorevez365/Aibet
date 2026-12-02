@@ -22,6 +22,7 @@ data class SavedUserSettings(
     val sportMode: SportMode,
     val stakeMode: StakeMode,
     val budgetAmount: Double,
+    val riskPercentPerBet: Double = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET,
     val useFullLeverageSlip3: Boolean,
     val activePreset: CyclePreset,
     val selectedDatesIso: Set<String>
@@ -43,6 +44,7 @@ class AnalysisCacheStore(
             .putString(KEY_SPORT_MODE, settings.sportMode.name)
             .putString(KEY_STAKE_MODE, settings.stakeMode.name)
             .putFloat(KEY_BUDGET_AMOUNT, settings.budgetAmount.toFloat())
+            .putFloat(KEY_RISK_PERCENT, settings.riskPercentPerBet.toFloat())
             .putBoolean(KEY_FULL_LEVERAGE, settings.useFullLeverageSlip3)
             .putString(KEY_ACTIVE_PRESET, settings.activePreset.name)
             .putStringSet(KEY_SELECTED_DATES, settings.selectedDatesIso)
@@ -56,10 +58,13 @@ class AnalysisCacheStore(
         }.getOrDefault(SportMode.FOOTBALL)
 
         val mode = runCatching {
-            StakeMode.valueOf(prefs.getString(KEY_STAKE_MODE, StakeMode.FREEBET.name)!!)
-        }.getOrDefault(StakeMode.FREEBET)
+            StakeMode.valueOf(prefs.getString(KEY_STAKE_MODE, StakeMode.REAL_BANKROLL.name)!!)
+        }.getOrDefault(StakeMode.REAL_BANKROLL)
 
-        val budget = prefs.getFloat(KEY_BUDGET_AMOUNT, 5.0f).toDouble().coerceIn(1.0, 50_000.0)
+        val budget = prefs.getFloat(KEY_BUDGET_AMOUNT, QuantEngine.DEFAULT_BANKROLL_EUR.toFloat())
+            .toDouble().coerceIn(1.0, 50_000.0)
+        val riskPct = prefs.getFloat(KEY_RISK_PERCENT, QuantEngine.DEFAULT_RISK_PERCENT_PER_BET.toFloat())
+            .toDouble().coerceIn(0.5, 25.0)
         val fullLev = prefs.getBoolean(KEY_FULL_LEVERAGE, false)
         val preset = runCatching {
             CyclePreset.valueOf(prefs.getString(KEY_ACTIVE_PRESET, CyclePreset.WEEKEND_FRI_SUN.name)!!)
@@ -78,6 +83,7 @@ class AnalysisCacheStore(
             sportMode = sport,
             stakeMode = mode,
             budgetAmount = budget,
+            riskPercentPerBet = riskPct,
             useFullLeverageSlip3 = fullLev,
             activePreset = if (validDates.isNotEmpty()) preset else CyclePreset.WEEKEND_FRI_SUN,
             selectedDatesIso = finalDates
@@ -160,6 +166,7 @@ class AnalysisCacheStore(
         private const val KEY_SPORT_MODE = "sport_mode"
         private const val KEY_STAKE_MODE = "stake_mode"
         private const val KEY_BUDGET_AMOUNT = "budget_amount"
+        private const val KEY_RISK_PERCENT = "risk_percent_per_bet"
         private const val KEY_FULL_LEVERAGE = "full_leverage_slip3"
         private const val KEY_ACTIVE_PRESET = "active_preset"
         private const val KEY_SELECTED_DATES = "selected_dates_iso"

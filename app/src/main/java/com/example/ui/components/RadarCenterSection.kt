@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Radar
@@ -460,11 +461,47 @@ private fun RadarSignalCard(
                     )
                 }
 
-                WatchMatchBellButton(
-                    isWatched = signal.isWatched,
-                    onClick = onToggleWatch,
-                    testTag = "radar_card_watch_${signal.matchId}"
-                )
+                val whatsAppPublisher = LocalWhatsAppTipPublisher.current
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (whatsAppPublisher != null) {
+                        IconButton(
+                            onClick = {
+                                whatsAppPublisher(
+                                    WhatsAppTipDraft(
+                                        sport = signal.sport,
+                                        matchId = signal.matchId,
+                                        competition = signal.competition,
+                                        matchTitle = signal.matchTitle,
+                                        selectionLabel = signal.betclicActionLabel,
+                                        odd = signal.fairOdd,
+                                        fairMinOdd = signal.fairOdd,
+                                        probability = signal.probability,
+                                        isLive = signal.isLive,
+                                        liveScoreOrTime = signal.liveScoreOrTime,
+                                        stake = 10.0,
+                                        note = signal.summary
+                                    )
+                                )
+                            },
+                            modifier = Modifier.testTag("radar_card_whatsapp_${signal.matchId}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = tr("Publicar Tip no WhatsApp", "Publish Tip to WhatsApp"),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    WatchMatchBellButton(
+                        isWatched = signal.isWatched,
+                        onClick = onToggleWatch,
+                        testTag = "radar_card_watch_${signal.matchId}"
+                    )
+                }
             }
 
             Text(

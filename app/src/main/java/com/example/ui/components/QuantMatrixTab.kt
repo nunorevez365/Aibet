@@ -358,7 +358,25 @@ fun QuantMatrixTab(
                 ProTipsterRadarCard(
                     insight = proTriple.third,
                     bankrollAmount = uiState.budgetAmount,
-                    stakeMode = uiState.stakeMode
+                    stakeMode = uiState.stakeMode,
+                    whatsAppDraft = WhatsAppTipDraft(
+                        sport = SportMode.FOOTBALL,
+                        matchId = selectedMatch.rawMatch.id,
+                        competition = selectedMatch.rawMatch.competicao,
+                        matchTitle = "${selectedMatch.rawMatch.equipaCasa} vs ${selectedMatch.rawMatch.equipaFora}",
+                        selectionLabel = proTriple.third.primaryPickLabel,
+                        odd = proTriple.third.primaryPickOdd,
+                        probability = proTriple.third.primaryPickProb,
+                        isLive = selectedMatch.rawMatch.isLive,
+                        liveScoreOrTime = if (selectedMatch.rawMatch.isLive) {
+                            "LIVE ${selectedMatch.rawMatch.liveScoreText}".trim()
+                        } else {
+                            selectedMatch.rawMatch.dataHoraWet
+                        },
+                        stake = uiState.budgetAmount.coerceAtLeast(1.0),
+                        recommendedUnits = proTriple.third.recommendedUnits,
+                        gradeLabel = "${proTriple.third.grade.badge} (${proTriple.third.grade.label})"
+                    )
                 )
                 FootballHalfTimeAnalysisCard(
                     halfProfile = proTriple.first,

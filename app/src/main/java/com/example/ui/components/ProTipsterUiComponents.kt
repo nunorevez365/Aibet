@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.PauseCircle
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.SportsBasketball
 import androidx.compose.material.icons.filled.SportsTennis
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -189,7 +191,8 @@ fun ProTipsterRadarCard(
     insight: ProTipsterInsight,
     bankrollAmount: Double,
     stakeMode: StakeMode,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    whatsAppDraft: WhatsAppTipDraft? = null
 ) {
     val gradeAccent = sharpGradeColor(insight.grade)
     val timingAccent = entryTimingColor(insight.timing)
@@ -407,6 +410,40 @@ fun ProTipsterRadarCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            val whatsAppPublisher = LocalWhatsAppTipPublisher.current
+            if (whatsAppDraft != null && whatsAppPublisher != null) {
+                OutlinedButton(
+                    onClick = { whatsAppPublisher(whatsAppDraft) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("pro_tipster_whatsapp_button"),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (whatsAppDraft.isLive) {
+                            tr("Publicar Tip LIVE no WhatsApp", "Publish LIVE Tip to WhatsApp")
+                        } else {
+                            tr("Publicar Tip no WhatsApp", "Publish Tip to WhatsApp")
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }

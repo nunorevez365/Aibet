@@ -24,8 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Key
@@ -48,25 +50,32 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AppSettingsDoc
 import com.example.data.ChatMessageDoc
 import com.example.data.VipTipDoc
+import com.example.quant.SportMode
 import com.example.ui.CommunityUiState
 import com.example.ui.LocalAppStrings
 import com.example.ui.QuantFormatters
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.tr
+import kotlinx.coroutines.delay
 
 @Composable
 fun CommunityVipTab(
@@ -355,6 +364,30 @@ private fun VipOfficialTipCard(
     onDelete: () -> Unit
 ) {
     val s = LocalAppStrings.current
+    val clipboard = LocalClipboardManager.current
+    val whatsAppPublisher = LocalWhatsAppTipPublisher.current
+    var copiedTip by remember(tip.id) { mutableStateOf(false) }
+
+    LaunchedEffect(copiedTip) {
+        if (copiedTip) {
+            delay(2_200L)
+            copiedTip = false
+        }
+    }
+
+    val resolvedSport = remember(tip.sport) {
+        val norm = tip.sport.uppercase()
+        when {
+            norm.contains("BASKET") || norm.contains("NBA") -> SportMode.BASKETBALL
+            norm.contains("TENNIS") || norm.contains("TÉNIS") -> SportMode.TENNIS
+            norm.contains("HOCKEY") || norm.contains("NHL") -> SportMode.HOCKEY
+            norm.contains("NFL") || norm.contains("AMERICANO") -> SportMode.AMERICAN_FOOTBALL
+            norm.contains("BASEBALL") || norm.contains("MLB") -> SportMode.BASEBALL
+            norm.contains("MMA") || norm.contains("UFC") -> SportMode.MMA
+            else -> SportMode.FOOTBALL
+        }
+    }
+
     val statusColor = when (tip.status.uppercase()) {
         "WON" -> MaterialTheme.colorScheme.primary
         "LOST" -> MaterialTheme.colorScheme.error
@@ -439,6 +472,91 @@ private fun VipOfficialTipCard(
                 fontFamily = MonoFontFamily,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            // Community Copy & WhatsApp Share actions (available to all licensed users)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val copyText = buildString {
+                            appendLine("🏆 *TIP VIP • ${tip.title}*")
+                            appendLine("🏅 ${tip.sport} • Odd @${QuantFormatters.odd(tip.combinedOdd)}")
+                            appendLine()
+                            appendLine(tip.selectionsText.trim())
+                            if (tip.note.isNotBlank()) {
+                                appendLine()
+                                appendLine("📝 ${tip.note.trim()}")
+                            }
+                            appendLine()
+                            append("⚡ _BetQuant AI Comunidade VIP_")
+                        }
+                        clipboard.setText(AnnotatedString(copyText))
+                        copiedTip = true
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("vip_tip_copy_${tip.id}"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (copiedTip) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (copiedTip) tr("Copiada!", "Copied!") else tr("Copiar Tip", "Copy Tip"),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (whatsAppPublisher != null) {
+                    OutlinedButton(
+                        onClick = {
+                            whatsAppPublisher(
+                                WhatsAppTipDraft(
+                                    sport = resolvedSport,
+                                    competition = tip.sport,
+                                    matchTitle = tip.title,
+                                    selectionLabel = tip.selectionsText,
+                                    odd = tip.combinedOdd,
+                                    stake = 0.0,
+                                    gradeLabel = tip.confidenceLabel,
+                                    note = tip.note
+                                )
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("vip_tip_whatsapp_${tip.id}"),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "WhatsApp",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
 
             if (isAdmin) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))

@@ -23,6 +23,8 @@ import com.example.quant.BasketballMatchAnalysis
 import com.example.quant.BasketballQuantEngine
 import com.example.quant.BasketballSlip
 import com.example.quant.BetStatus
+import com.example.quant.CrossSportMultiplesEngine
+import com.example.quant.CrossSportSlip
 import com.example.quant.CyclePreset
 import com.example.quant.GeneratedSlip
 import com.example.quant.GroundedFetchResult
@@ -137,9 +139,10 @@ data class BetUiState(
     val cycleInfo: TemporalCycleInfo = QuantEngine.buildCycleInfoForDates(
         QuantEngine.getDatesForPreset(CyclePreset.WEEKEND_FRI_SUN)
     ),
-    val stakeMode: StakeMode = StakeMode.FREEBET,
-    val budgetInput: String = "5.00",
-    val budgetAmount: Double = 5.0,
+    val stakeMode: StakeMode = StakeMode.REAL_BANKROLL,
+    val budgetInput: String = "100.00",
+    val budgetAmount: Double = QuantEngine.DEFAULT_BANKROLL_EUR,
+    val riskPercentPerBet: Double = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET,
     val useFullLeverageSlip3: Boolean = false,
     val selectedMatchIndex: Int = 0,
     val selectedMatchId: String? = null,
@@ -155,6 +158,9 @@ data class BetUiState(
     val savedBasketballSlipKeys: Set<String> = emptySet(),
     val savedTennisSlipKeys: Set<String> = emptySet(),
     val savedProSportSlipKeys: Map<SportMode, Set<String>> = emptyMap(),
+    val savedCrossSportSlipKeys: Set<String> = emptySet(),
+    val extraBasketTennisSlips: List<CrossSportSlip> = emptyList(),
+    val isLoadingExtraMultiples: Boolean = false,
     val analysisState: AnalysisUiState = AnalysisUiState.Idle,
     val basketballState: BasketballUiState = BasketballUiState.Idle,
     val tennisState: TennisUiState = TennisUiState.Idle,
@@ -169,7 +175,14 @@ data class BetUiState(
     val adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT,
     val isAutoSettlingSlips: Boolean = false,
     val lastAutoSettleMessage: String? = null
-)
+) {
+    val recommendedSingleStake: Double
+        get() = if (stakeMode == StakeMode.REAL_BANKROLL) {
+            QuantEngine.computeSingleBetStake(stakeMode, budgetAmount, riskPercentPerBet)
+        } else {
+            budgetAmount.coerceAtLeast(1.0)
+        }
+}
 
 class BetViewModel(
     private val geminiRepository: GeminiRepository,
@@ -469,6 +482,7 @@ class BetViewModel(
                             stakeMode = savedSettings.stakeMode,
                             budgetAmount = savedSettings.budgetAmount,
                             budgetInput = String.format(java.util.Locale.US, "%.2f", savedSettings.budgetAmount),
+                            riskPercentPerBet = savedSettings.riskPercentPerBet,
                             useFullLeverageSlip3 = savedSettings.useFullLeverageSlip3,
                             activePreset = savedSettings.activePreset,
                             selectedDatesIso = savedSettings.selectedDatesIso,
@@ -488,7 +502,8 @@ class BetViewModel(
                                 fetchResult = cachedFootball,
                                 stakeMode = snapshot.stakeMode,
                                 totalBudget = snapshot.budgetAmount,
-                                adaptiveProfile = snapshot.adaptiveProfile
+                                adaptiveProfile = snapshot.adaptiveProfile,
+                                riskPercentPerBet = snapshot.riskPercentPerBet
                             )
                         }.getOrNull()
                     }
@@ -515,7 +530,8 @@ class BetViewModel(
                             BasketballQuantEngine.buildAnalysisBundle(
                                 fetchResult = cachedBasket,
                                 stakeMode = snapshot.stakeMode,
-                                totalBudget = snapshot.budgetAmount
+                                totalBudget = snapshot.budgetAmount,
+                                riskPercentPerBet = snapshot.riskPercentPerBet
                             )
                         }.getOrNull()
                     }
@@ -542,7 +558,8 @@ class BetViewModel(
                             TennisQuantEngine.buildAnalysisBundle(
                                 fetchResult = cachedTennis,
                                 stakeMode = snapshot.stakeMode,
-                                totalBudget = snapshot.budgetAmount
+                                totalBudget = snapshot.budgetAmount,
+                                riskPercentPerBet = snapshot.riskPercentPerBet
                             )
                         }.getOrNull()
                     }
@@ -565,6 +582,7 @@ class BetViewModel(
                 if (savedWatched.isNotEmpty()) {
                     _uiState.update { it.copy(watchedMatchKeys = savedWatched) }
                 }
+                rebuildExtraBasketTennisMultiples()
                 runCatching { refreshRadarSignals(triggerPushAlerts = false) }
                     .onFailure { Log.w(TAG, "Initial radar scan skipped: ${it.message}") }
             } catch (e: CancellationException) {
@@ -583,6 +601,7 @@ class BetViewModel(
                 sportMode = s.sportMode,
                 stakeMode = s.stakeMode,
                 budgetAmount = s.budgetAmount,
+                riskPercentPerBet = s.riskPercentPerBet,
                 useFullLeverageSlip3 = s.useFullLeverageSlip3,
                 activePreset = s.activePreset,
                 selectedDatesIso = s.selectedDatesIso
@@ -632,11 +651,16 @@ class BetViewModel(
     }
 
     fun setStakeMode(mode: StakeMode) {
-        val defaultBudget = if (mode == StakeMode.FREEBET) 5.0 else 20.0
+        val defaultBudget = if (mode == StakeMode.FREEBET) {
+            QuantEngine.DEFAULT_FREEBET_EUR
+        } else {
+            QuantEngine.DEFAULT_BANKROLL_EUR
+        }
         val currentState = _uiState.value
         val nextBudget = if (
-            (currentState.stakeMode == StakeMode.FREEBET && currentState.budgetAmount == 5.0) ||
-            (currentState.stakeMode == StakeMode.REAL_BANKROLL && currentState.budgetAmount == 20.0)
+            (currentState.stakeMode == StakeMode.FREEBET && currentState.budgetAmount == QuantEngine.DEFAULT_FREEBET_EUR) ||
+            (currentState.stakeMode == StakeMode.REAL_BANKROLL &&
+                (currentState.budgetAmount == QuantEngine.DEFAULT_BANKROLL_EUR || currentState.budgetAmount == 20.0))
         ) {
             defaultBudget
         } else {
@@ -650,7 +674,23 @@ class BetViewModel(
                 budgetInput = String.format(java.util.Locale.US, "%.2f", nextBudget),
                 savedSlipKeys = emptySet(),
                 savedBasketballSlipKeys = emptySet(),
-                savedTennisSlipKeys = emptySet()
+                savedTennisSlipKeys = emptySet(),
+                savedCrossSportSlipKeys = emptySet()
+            )
+        }
+        persistCurrentSettings()
+        recalculateLocallyIfReady()
+    }
+
+    fun setRiskPercentPerBet(percent: Double) {
+        val clamped = percent.coerceIn(0.5, 25.0)
+        _uiState.update {
+            it.copy(
+                riskPercentPerBet = clamped,
+                savedSlipKeys = emptySet(),
+                savedBasketballSlipKeys = emptySet(),
+                savedTennisSlipKeys = emptySet(),
+                savedCrossSportSlipKeys = emptySet()
             )
         }
         persistCurrentSettings()
@@ -666,7 +706,8 @@ class BetViewModel(
                 budgetAmount = parsed?.coerceIn(1.0, 50_000.0) ?: it.budgetAmount,
                 savedSlipKeys = emptySet(),
                 savedBasketballSlipKeys = emptySet(),
-                savedTennisSlipKeys = emptySet()
+                savedTennisSlipKeys = emptySet(),
+                savedCrossSportSlipKeys = emptySet()
             )
         }
         if (parsed != null && parsed >= 1.0) {
@@ -682,7 +723,8 @@ class BetViewModel(
                 budgetInput = String.format(java.util.Locale.US, "%.2f", amount),
                 savedSlipKeys = emptySet(),
                 savedBasketballSlipKeys = emptySet(),
-                savedTennisSlipKeys = emptySet()
+                savedTennisSlipKeys = emptySet(),
+                savedCrossSportSlipKeys = emptySet()
             )
         }
         persistCurrentSettings()
@@ -744,7 +786,7 @@ class BetViewModel(
                 val cached = lastBasketballFetchResult ?: return
                 viewModelScope.launch {
                     val bundle = withContext(Dispatchers.Default) {
-                        BasketballQuantEngine.buildAnalysisBundle(cached, snapshot.stakeMode, snapshot.budgetAmount)
+                        BasketballQuantEngine.buildAnalysisBundle(cached, snapshot.stakeMode, snapshot.budgetAmount, snapshot.riskPercentPerBet)
                     }
                     _uiState.update { it.copy(basketballState = BasketballUiState.Success(bundle)) }
                     _snackbarMessages.tryEmit("Última análise de Basquetebol restaurada.")
@@ -754,7 +796,7 @@ class BetViewModel(
                 val cached = lastTennisFetchResult ?: return
                 viewModelScope.launch {
                     val bundle = withContext(Dispatchers.Default) {
-                        TennisQuantEngine.buildAnalysisBundle(cached, snapshot.stakeMode, snapshot.budgetAmount)
+                        TennisQuantEngine.buildAnalysisBundle(cached, snapshot.stakeMode, snapshot.budgetAmount, snapshot.riskPercentPerBet)
                     }
                     _uiState.update { it.copy(tennisState = TennisUiState.Success(bundle)) }
                     _snackbarMessages.tryEmit("Última análise de Ténis restaurada.")
@@ -768,7 +810,8 @@ class BetViewModel(
                             cached,
                             snapshot.stakeMode,
                             snapshot.budgetAmount,
-                            snapshot.adaptiveProfile
+                            snapshot.adaptiveProfile,
+                            snapshot.riskPercentPerBet
                         )
                     }
                     _uiState.update {
@@ -787,7 +830,7 @@ class BetViewModel(
                 val cached = lastProSportFetchResults[sport] ?: return
                 viewModelScope.launch {
                     val bundle = withContext(Dispatchers.Default) {
-                        ProSportQuantEngine.buildAnalysisBundle(cached, snapshot.stakeMode, snapshot.budgetAmount)
+                        ProSportQuantEngine.buildAnalysisBundle(cached, snapshot.stakeMode, snapshot.budgetAmount, snapshot.riskPercentPerBet)
                     }
                     _uiState.update {
                         it.copy(proSportStates = it.proSportStates + (sport to ProSportUiState.Success(bundle)))
@@ -1006,6 +1049,7 @@ class BetViewModel(
                     )
                 )
             }
+            rebuildExtraBasketTennisMultiples()
             refreshRadarSignals(triggerPushAlerts = true)
         }
     }
@@ -1430,6 +1474,8 @@ class BetViewModel(
 
                 if (activeBundleChanged) {
                     recalculateLocallyIfReady()
+                } else {
+                    rebuildExtraBasketTennisMultiples()
                 }
                 refreshRadarSignals(triggerPushAlerts = true)
 
@@ -1554,7 +1600,7 @@ class BetViewModel(
                             openMatchJob = viewModelScope.launch {
                                 val stNow = _uiState.value
                                 val bundle = withContext(Dispatchers.Default) {
-                                    QuantEngine.buildAnalysisBundle(updatedFetch, stNow.stakeMode, stNow.budgetAmount, stNow.adaptiveProfile)
+                                    QuantEngine.buildAnalysisBundle(updatedFetch, stNow.stakeMode, stNow.budgetAmount, stNow.adaptiveProfile, stNow.riskPercentPerBet)
                                 }
                                 _uiState.update { st ->
                                     val desiredId = st.selectedMatchId ?: canonicalId
@@ -1607,7 +1653,8 @@ class BetViewModel(
                         fetchResult = nextFetch.copy(matches = listOf(targetRaw)),
                         stakeMode = snapshot.stakeMode,
                         totalBudget = snapshot.budgetAmount,
-                        adaptiveProfile = adaptive
+                        adaptiveProfile = adaptive,
+                        riskPercentPerBet = snapshot.riskPercentPerBet
                     )
                 }
                 _uiState.update {
@@ -1623,7 +1670,7 @@ class BetViewModel(
                 openMatchJob = viewModelScope.launch {
                     val stNow = _uiState.value
                     val bundle = withContext(Dispatchers.Default) {
-                        QuantEngine.buildAnalysisBundle(nextFetch, stNow.stakeMode, stNow.budgetAmount, stNow.adaptiveProfile)
+                        QuantEngine.buildAnalysisBundle(nextFetch, stNow.stakeMode, stNow.budgetAmount, stNow.adaptiveProfile, stNow.riskPercentPerBet)
                     }
                     _uiState.update { st ->
                         val desiredId = st.selectedMatchId ?: targetRaw.id
@@ -1697,8 +1744,9 @@ class BetViewModel(
                             )
                             lastBasketballFetchResult = updatedFetch
                             openMatchJob = viewModelScope.launch {
+                                val stNow = _uiState.value
                                 val bundle = withContext(Dispatchers.Default) {
-                                    BasketballQuantEngine.buildAnalysisBundle(updatedFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
+                                    BasketballQuantEngine.buildAnalysisBundle(updatedFetch, stNow.stakeMode, stNow.budgetAmount, stNow.riskPercentPerBet)
                                 }
                                 _uiState.update { st ->
                                     val desiredId = st.selectedBasketballMatchId ?: canonicalId
@@ -1741,7 +1789,8 @@ class BetViewModel(
                     BasketballQuantEngine.buildAnalysisBundle(
                         fetchResult = nextFetch.copy(matches = listOf(targetRaw)),
                         stakeMode = snapshot.stakeMode,
-                        totalBudget = snapshot.budgetAmount
+                        totalBudget = snapshot.budgetAmount,
+                        riskPercentPerBet = snapshot.riskPercentPerBet
                     )
                 }
                 _uiState.update {
@@ -1755,8 +1804,9 @@ class BetViewModel(
                 persistCurrentSettings()
 
                 openMatchJob = viewModelScope.launch {
+                    val stNow = _uiState.value
                     val bundle = withContext(Dispatchers.Default) {
-                        BasketballQuantEngine.buildAnalysisBundle(nextFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
+                        BasketballQuantEngine.buildAnalysisBundle(nextFetch, stNow.stakeMode, stNow.budgetAmount, stNow.riskPercentPerBet)
                     }
                     _uiState.update { st ->
                         val desiredId = st.selectedBasketballMatchId ?: targetRaw.id
@@ -1818,8 +1868,9 @@ class BetViewModel(
                             )
                             lastTennisFetchResult = updatedFetch
                             openMatchJob = viewModelScope.launch {
+                                val stNow = _uiState.value
                                 val bundle = withContext(Dispatchers.Default) {
-                                    TennisQuantEngine.buildAnalysisBundle(updatedFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
+                                    TennisQuantEngine.buildAnalysisBundle(updatedFetch, stNow.stakeMode, stNow.budgetAmount, stNow.riskPercentPerBet)
                                 }
                                 _uiState.update { st ->
                                     val desiredId = st.selectedTennisMatchId ?: canonicalId
@@ -1862,7 +1913,8 @@ class BetViewModel(
                     TennisQuantEngine.buildAnalysisBundle(
                         fetchResult = nextFetch.copy(matches = listOf(targetRaw)),
                         stakeMode = snapshot.stakeMode,
-                        totalBudget = snapshot.budgetAmount
+                        totalBudget = snapshot.budgetAmount,
+                        riskPercentPerBet = snapshot.riskPercentPerBet
                     )
                 }
                 _uiState.update {
@@ -1876,8 +1928,9 @@ class BetViewModel(
                 persistCurrentSettings()
 
                 openMatchJob = viewModelScope.launch {
+                    val stNow = _uiState.value
                     val bundle = withContext(Dispatchers.Default) {
-                        TennisQuantEngine.buildAnalysisBundle(nextFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
+                        TennisQuantEngine.buildAnalysisBundle(nextFetch, stNow.stakeMode, stNow.budgetAmount, stNow.riskPercentPerBet)
                     }
                     _uiState.update { st ->
                         val desiredId = st.selectedTennisMatchId ?: targetRaw.id
@@ -1965,7 +2018,8 @@ class BetViewModel(
                     ProSportQuantEngine.buildAnalysisBundle(
                         fetchResult = nextFetch.copy(matches = listOf(targetRaw)),
                         stakeMode = snapshot.stakeMode,
-                        totalBudget = snapshot.budgetAmount
+                        totalBudget = snapshot.budgetAmount,
+                        riskPercentPerBet = snapshot.riskPercentPerBet
                     )
                 }
                 _uiState.update {
@@ -1979,8 +2033,9 @@ class BetViewModel(
                 persistCurrentSettings()
 
                 openMatchJob = viewModelScope.launch {
+                    val stNow = _uiState.value
                     val bundle = withContext(Dispatchers.Default) {
-                        ProSportQuantEngine.buildAnalysisBundle(nextFetch, _uiState.value.stakeMode, _uiState.value.budgetAmount)
+                        ProSportQuantEngine.buildAnalysisBundle(nextFetch, stNow.stakeMode, stNow.budgetAmount, stNow.riskPercentPerBet)
                     }
                     _uiState.update { st ->
                         val desiredId = st.selectedProSportMatchIds[sport] ?: targetRaw.id
@@ -2214,7 +2269,8 @@ class BetViewModel(
                         fetchResult = fetched,
                         stakeMode = stateSnapshot.stakeMode,
                         totalBudget = stateSnapshot.budgetAmount,
-                        adaptiveProfile = stateSnapshot.adaptiveProfile
+                        adaptiveProfile = stateSnapshot.adaptiveProfile,
+                        riskPercentPerBet = stateSnapshot.riskPercentPerBet
                     )
                 }
 
@@ -2226,6 +2282,9 @@ class BetViewModel(
                         selectedMatchId = firstId,
                         analysisState = AnalysisUiState.Success(bundle)
                     )
+                }
+                if (_uiState.value.extraBasketTennisSlips.size < 3 && !_uiState.value.isLoadingExtraMultiples) {
+                    loadBasketAndTennisForExtras(silent = true)
                 }
                 refreshRadarSignals(triggerPushAlerts = true)
             } catch (e: TimeoutCancellationException) {
@@ -2325,7 +2384,8 @@ class BetViewModel(
                     BasketballQuantEngine.buildAnalysisBundle(
                         fetchResult = fetched,
                         stakeMode = stateSnapshot.stakeMode,
-                        totalBudget = stateSnapshot.budgetAmount
+                        totalBudget = stateSnapshot.budgetAmount,
+                        riskPercentPerBet = stateSnapshot.riskPercentPerBet
                     )
                 }
 
@@ -2338,6 +2398,7 @@ class BetViewModel(
                         basketballState = BasketballUiState.Success(bundle)
                     )
                 }
+                rebuildExtraBasketTennisMultiples()
                 refreshRadarSignals(triggerPushAlerts = true)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Basketball pipeline timed out", e)
@@ -2436,7 +2497,8 @@ class BetViewModel(
                     TennisQuantEngine.buildAnalysisBundle(
                         fetchResult = fetched,
                         stakeMode = stateSnapshot.stakeMode,
-                        totalBudget = stateSnapshot.budgetAmount
+                        totalBudget = stateSnapshot.budgetAmount,
+                        riskPercentPerBet = stateSnapshot.riskPercentPerBet
                     )
                 }
 
@@ -2449,6 +2511,7 @@ class BetViewModel(
                         tennisState = TennisUiState.Success(bundle)
                     )
                 }
+                rebuildExtraBasketTennisMultiples()
                 refreshRadarSignals(triggerPushAlerts = true)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Tennis pipeline timed out", e)
@@ -2539,7 +2602,8 @@ class BetViewModel(
                     ProSportQuantEngine.buildAnalysisBundle(
                         fetchResult = fetched,
                         stakeMode = stateSnapshot.stakeMode,
-                        totalBudget = stateSnapshot.budgetAmount
+                        totalBudget = stateSnapshot.budgetAmount,
+                        riskPercentPerBet = stateSnapshot.riskPercentPerBet
                     )
                 }
 
@@ -2597,7 +2661,8 @@ class BetViewModel(
                         fetchedFootball,
                         snapshot.stakeMode,
                         snapshot.budgetAmount,
-                        snapshot.adaptiveProfile
+                        snapshot.adaptiveProfile,
+                        snapshot.riskPercentPerBet
                     )
                 }
                 _uiState.update { st ->
@@ -2614,7 +2679,12 @@ class BetViewModel(
             }
             if (fetchedBasket != null) {
                 val recomputedBk = withContext(Dispatchers.Default) {
-                    BasketballQuantEngine.buildAnalysisBundle(fetchedBasket, snapshot.stakeMode, snapshot.budgetAmount)
+                    BasketballQuantEngine.buildAnalysisBundle(
+                        fetchedBasket,
+                        snapshot.stakeMode,
+                        snapshot.budgetAmount,
+                        snapshot.riskPercentPerBet
+                    )
                 }
                 _uiState.update { st ->
                     val idx = findBasketballMatchIndex(recomputedBk.matches, st.selectedBasketballMatchId)
@@ -2630,7 +2700,12 @@ class BetViewModel(
             }
             if (fetchedTennis != null) {
                 val recomputedTn = withContext(Dispatchers.Default) {
-                    TennisQuantEngine.buildAnalysisBundle(fetchedTennis, snapshot.stakeMode, snapshot.budgetAmount)
+                    TennisQuantEngine.buildAnalysisBundle(
+                        fetchedTennis,
+                        snapshot.stakeMode,
+                        snapshot.budgetAmount,
+                        snapshot.riskPercentPerBet
+                    )
                 }
                 _uiState.update { st ->
                     val idx = findTennisMatchIndex(recomputedTn.matches, st.selectedTennisMatchId)
@@ -2646,7 +2721,12 @@ class BetViewModel(
             }
             fetchedExtras.forEach { (sport, fetched) ->
                 val recomputedPro = withContext(Dispatchers.Default) {
-                    ProSportQuantEngine.buildAnalysisBundle(fetched, snapshot.stakeMode, snapshot.budgetAmount)
+                    ProSportQuantEngine.buildAnalysisBundle(
+                        fetched,
+                        snapshot.stakeMode,
+                        snapshot.budgetAmount,
+                        snapshot.riskPercentPerBet
+                    )
                 }
                 _uiState.update { st ->
                     val desiredId = st.selectedProSportMatchIds[sport]
@@ -2660,6 +2740,133 @@ class BetViewModel(
                         proSportStates = st.proSportStates + (sport to ProSportUiState.Success(recomputedPro))
                     )
                 }
+            }
+            rebuildExtraBasketTennisMultiples()
+        }
+    }
+
+    private fun rebuildExtraBasketTennisMultiples() {
+        val snapshot = _uiState.value
+        val basketFromBundle = (snapshot.basketballState as? BasketballUiState.Success)?.bundle?.matches.orEmpty()
+        val basketFromToday = snapshot.allTodaySlate.basketballMatches
+        val mergedBasket = LinkedHashMap<String, BasketballMatchAnalysis>().apply {
+            basketFromBundle.forEach { put(it.rawMatch.id, it) }
+            basketFromToday.forEach { putIfAbsent(it.rawMatch.id, it) }
+        }.values.toList()
+
+        val tennisFromBundle = (snapshot.tennisState as? TennisUiState.Success)?.bundle?.matches.orEmpty()
+        val tennisFromToday = snapshot.allTodaySlate.tennisMatches
+        val mergedTennis = LinkedHashMap<String, TennisMatchAnalysis>().apply {
+            tennisFromBundle.forEach { put(it.rawMatch.id, it) }
+            tennisFromToday.forEach { putIfAbsent(it.rawMatch.id, it) }
+        }.values.toList()
+
+        val extras = CrossSportMultiplesEngine.buildExtraMultiples(
+            basketballMatches = mergedBasket,
+            tennisMatches = mergedTennis,
+            stakeMode = snapshot.stakeMode,
+            totalBudget = snapshot.budgetAmount,
+            riskPercentPerBet = snapshot.riskPercentPerBet
+        )
+        _uiState.update { it.copy(extraBasketTennisSlips = extras) }
+    }
+
+    fun loadBasketAndTennisForExtras(silent: Boolean = false) {
+        if (_uiState.value.isLoadingExtraMultiples) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingExtraMultiples = true) }
+            try {
+                val snapshot = _uiState.value
+                val cycleInfo = QuantEngine.buildCycleInfoForDates(snapshot.selectedDatesIso)
+                val needBasket = (snapshot.basketballState as? BasketballUiState.Success)?.bundle?.matches.orEmpty().size < 2 &&
+                    snapshot.allTodaySlate.basketballMatches.size < 2
+                val needTennis = (snapshot.tennisState as? TennisUiState.Success)?.bundle?.matches.orEmpty().size < 2 &&
+                    snapshot.allTodaySlate.tennisMatches.size < 2
+
+                supervisorScope {
+                    val bkJob = if (needBasket) {
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                withTimeoutOrNull(18_000L) {
+                                    basketballRepository.fetchBasketballMatches(cycleInfo = cycleInfo)
+                                }
+                            }.getOrNull()
+                        }
+                    } else null
+
+                    val tnJob = if (needTennis) {
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                withTimeoutOrNull(18_000L) {
+                                    tennisRepository.fetchTennisMatches(cycleInfo = cycleInfo)
+                                }
+                            }.getOrNull()
+                        }
+                    } else null
+
+                    val bkFetched = bkJob?.await()
+                    val tnFetched = tnJob?.await()
+
+                    val latestState = _uiState.value
+                    if (bkFetched != null && bkFetched.matches.isNotEmpty()) {
+                        lastBasketballFetchResult = bkFetched
+                        cacheStore?.let { store ->
+                            withContext(Dispatchers.IO) { runCatching { store.saveLatestBasketballAnalysis(bkFetched) } }
+                        }
+                        val bkBundle = withContext(Dispatchers.Default) {
+                            BasketballQuantEngine.buildAnalysisBundle(
+                                fetchResult = bkFetched,
+                                stakeMode = latestState.stakeMode,
+                                totalBudget = latestState.budgetAmount,
+                                riskPercentPerBet = latestState.riskPercentPerBet
+                            )
+                        }
+                        _uiState.update { st ->
+                            st.copy(
+                                selectedBasketballMatchId = st.selectedBasketballMatchId ?: bkBundle.matches.firstOrNull()?.rawMatch?.id,
+                                basketballState = BasketballUiState.Success(bkBundle)
+                            )
+                        }
+                    }
+
+                    if (tnFetched != null && tnFetched.matches.isNotEmpty()) {
+                        lastTennisFetchResult = tnFetched
+                        cacheStore?.let { store ->
+                            withContext(Dispatchers.IO) { runCatching { store.saveLatestTennisAnalysis(tnFetched) } }
+                        }
+                        val tnBundle = withContext(Dispatchers.Default) {
+                            TennisQuantEngine.buildAnalysisBundle(
+                                fetchResult = tnFetched,
+                                stakeMode = latestState.stakeMode,
+                                totalBudget = latestState.budgetAmount,
+                                riskPercentPerBet = latestState.riskPercentPerBet
+                            )
+                        }
+                        _uiState.update { st ->
+                            st.copy(
+                                selectedTennisMatchId = st.selectedTennisMatchId ?: tnBundle.matches.firstOrNull()?.rawMatch?.id,
+                                tennisState = TennisUiState.Success(tnBundle)
+                            )
+                        }
+                    }
+                }
+                rebuildExtraBasketTennisMultiples()
+                val generated = _uiState.value.extraBasketTennisSlips.size
+                if (!silent) {
+                    _snackbarMessages.tryEmit(
+                        if (generated > 0) "$generated múltipla(s) extra de Basquetebol & Ténis pronta(s)!"
+                        else "Sem jogos de Basquetebol/Ténis disponíveis para estas datas."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Extra Basket/Tennis load failed: ${e.message}")
+                if (!silent) {
+                    _snackbarMessages.tryEmit("Não foi possível carregar jogos extra de Basket/Ténis agora.")
+                }
+            } finally {
+                _uiState.update { it.copy(isLoadingExtraMultiples = false) }
             }
         }
     }
@@ -3080,6 +3287,52 @@ class BetViewModel(
                 st.copy(savedProSportSlipKeys = st.savedProSportSlipKeys + (sport to (cur + keys)))
             }
             _snackbarMessages.tryEmit("Os boletins de ${sport.label} foram registados no histórico.")
+        }
+    }
+
+    fun saveWhatsAppTipToHistory(
+        sport: SportMode,
+        matchTitle: String,
+        selectionSummary: String,
+        odd: Double,
+        stake: Double,
+        trueProbability: Double,
+        isLive: Boolean,
+        trackedLegs: List<com.example.quant.TrackedLegRecord> = emptyList()
+    ) {
+        viewModelScope.launch {
+            historyRepository.saveWhatsAppTip(
+                sport = sport,
+                matchTitle = matchTitle,
+                selectionSummary = selectionSummary,
+                odd = odd,
+                stake = stake,
+                trueProbability = trueProbability,
+                isLive = isLive,
+                trackedLegs = trackedLegs
+            )
+            _snackbarMessages.tryEmit("Tip guardada no ROI! Quando terminar, marca Ganho/Perdido e copia o resultado.")
+        }
+    }
+
+    fun saveCrossSportSlipToHistory(slip: CrossSportSlip) {
+        val cycleLabel = "EXTRA • ${_uiState.value.cycleInfo.startDateIso}"
+        viewModelScope.launch {
+            historyRepository.saveCrossSportSlip(slip, cycleLabel)
+            _uiState.update { it.copy(savedCrossSportSlipKeys = it.savedCrossSportSlipKeys + slip.type.code) }
+            _snackbarMessages.tryEmit("${slip.title} guardado no histórico ROI.")
+        }
+    }
+
+    fun saveAllCrossSportSlips() {
+        val slips = _uiState.value.extraBasketTennisSlips.filter { it.selections.isNotEmpty() }
+        if (slips.isEmpty()) return
+        val cycleLabel = "EXTRA • ${_uiState.value.cycleInfo.startDateIso}"
+        val keys = slips.map { it.type.code }.toSet()
+        viewModelScope.launch {
+            historyRepository.saveCrossSportSlips(slips, cycleLabel)
+            _uiState.update { it.copy(savedCrossSportSlipKeys = it.savedCrossSportSlipKeys + keys) }
+            _snackbarMessages.tryEmit("As ${slips.size} múltiplas extra de Basket & Ténis foram guardadas no ROI.")
         }
     }
 

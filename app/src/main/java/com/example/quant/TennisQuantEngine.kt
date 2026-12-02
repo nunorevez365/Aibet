@@ -637,10 +637,11 @@ object TennisQuantEngine {
     fun buildAnalysisBundle(
         fetchResult: TennisFetchResult,
         stakeMode: StakeMode,
-        totalBudget: Double
+        totalBudget: Double,
+        riskPercentPerBet: Double = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET
     ): TennisAnalysisBundle {
         val analyses = fetchResult.matches.map { analyzeMatch(it) }
-        val allocation = QuantEngine.computeStakeAllocation(stakeMode, totalBudget)
+        val allocation = QuantEngine.computeStakeAllocation(stakeMode, totalBudget, riskPercentPerBet)
 
         // BOLETIM 1: Resultados Mais Prováveis (Vencedor Claro ou Vence ≥1 Set) — ZERO Handicaps!
         val slip1Legs = selectMostProbableSlip1Legs(analyses)
@@ -732,9 +733,13 @@ object TennisQuantEngine {
                 .ifEmpty { m.markets.filter { it.market in allowed } }
             pool.maxByOrNull { eval ->
                 val mlBonus = if (eval.market == TennisMarketType.P1_ML || eval.market == TennisMarketType.P2_ML) 0.04 else 0.0
-                (eval.trueProbability * 1.38) + (m.sentiment.score / 100.0) * 0.35 + (eval.edge * 0.90) + mlBonus
+                val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, "${m.rawMatch.circuito} ${m.rawMatch.torneio}")
+                (eval.trueProbability * 1.38) + (m.sentiment.score / 100.0) * 0.35 + (eval.edge * 0.90) + mlBonus + pop
             }
-        }.sortedByDescending { it.trueProbability * 1.3 + (it.sentimentScore / 100.0) * 0.35 + it.edge * 0.7 }
+        }.sortedByDescending {
+            val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, it.competition)
+            it.trueProbability * 1.3 + (it.sentimentScore / 100.0) * 0.35 + it.edge * 0.7 + pop
+        }
 
         return candidates.take(min(3, max(2, candidates.size)))
     }

@@ -80,6 +80,7 @@ fun BetclicTicketFooterActions(
     val clipboard = LocalClipboardManager.current
     val appStrings = LocalAppStrings.current
     val adminPublisher = LocalAdminSlipPublisher.current
+    val whatsAppPublisher = LocalWhatsAppTipPublisher.current
     var justCopied by remember(title, combinedOdd) { mutableStateOf(false) }
 
     LaunchedEffect(justCopied) {
@@ -242,6 +243,60 @@ fun BetclicTicketFooterActions(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (whatsAppPublisher != null && legSummaries.isNotEmpty()) {
+            OutlinedButton(
+                onClick = {
+                    val selectionsText = legSummaries.mapIndexed { idx, leg -> "${idx + 1}. $leg" }.joinToString("\n")
+                    val inferredSport = when {
+                        title.contains("Basquet", ignoreCase = true) || title.contains("NBA", ignoreCase = true) -> com.example.quant.SportMode.BASKETBALL
+                        title.contains("Ténis", ignoreCase = true) || title.contains("Tennis", ignoreCase = true) -> com.example.quant.SportMode.TENNIS
+                        title.contains("NHL", ignoreCase = true) || title.contains("Hóquei", ignoreCase = true) -> com.example.quant.SportMode.HOCKEY
+                        title.contains("NFL", ignoreCase = true) -> com.example.quant.SportMode.AMERICAN_FOOTBALL
+                        title.contains("MLB", ignoreCase = true) -> com.example.quant.SportMode.BASEBALL
+                        title.contains("UFC", ignoreCase = true) || title.contains("MMA", ignoreCase = true) -> com.example.quant.SportMode.MMA
+                        else -> com.example.quant.SportMode.FOOTBALL
+                    }
+                    whatsAppPublisher(
+                        WhatsAppTipDraft(
+                            sport = inferredSport,
+                            matchTitle = title,
+                            selectionLabel = selectionsText,
+                            odd = combinedOdd,
+                            fairMinOdd = fairMinOdd,
+                            probability = combinedTrueProb,
+                            isLive = false,
+                            stake = stake,
+                            gradeLabel = qualityLabel,
+                            alreadySavedToHistory = isSaved
+                        )
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("${copyTestTag}_whatsapp"),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                    contentColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = tr("Publicar Tip no WhatsApp", "Publish Tip to WhatsApp"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }

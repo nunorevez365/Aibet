@@ -15,6 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.quant.AdaptiveQuantCalibrator
 import com.example.quant.BasketballSlip
 import com.example.quant.BetStatus
+import com.example.quant.CrossSportSlip
 import com.example.quant.GeneratedSlip
 import com.example.quant.ProSportSlip
 import com.example.quant.RoiSummary
@@ -198,6 +199,56 @@ class BetHistoryRepository(private val dao: BetSlipDao) {
         dao.insertSlips(slips.map { it.toEntity(cycleLabel) })
     }
 
+    suspend fun saveWhatsAppTip(
+        sport: SportMode,
+        matchTitle: String,
+        selectionSummary: String,
+        odd: Double,
+        stake: Double,
+        trueProbability: Double,
+        isLive: Boolean,
+        trackedLegs: List<TrackedLegRecord> = emptyList()
+    ): Long {
+        val sportIcon = when (sport) {
+            SportMode.FOOTBALL -> "⚽"
+            SportMode.BASKETBALL -> "🏀"
+            SportMode.TENNIS -> "🎾"
+            SportMode.HOCKEY -> "🏒"
+            SportMode.AMERICAN_FOOTBALL -> "🏈"
+            SportMode.BASEBALL -> "⚾"
+            SportMode.MMA -> "🥊"
+        }
+        val modeTag = if (isLive) "LIVE" else "PRÉ"
+        val safeOdd = odd.coerceAtLeast(1.01)
+        val safeProb = trueProbability.coerceIn(0.0, 1.0)
+        val ev = if (safeProb > 0.0) (safeProb * safeOdd) - 1.0 else 0.0
+        val entity = BetSlipEntity(
+            cycleLabel = "$sportIcon $modeTag • WhatsApp",
+            slipCategory = "WHATSAPP_TIP",
+            title = matchTitle,
+            selectionsSummary = selectionSummary,
+            combinedOdd = safeOdd,
+            stake = stake.coerceAtLeast(0.5),
+            isFreebet = false,
+            expectedValue = ev,
+            trueProbability = safeProb,
+            legsJson = if (trackedLegs.isNotEmpty()) {
+                AdaptiveQuantCalibrator.encodeLegsJson(trackedLegs)
+            } else {
+                ""
+            }
+        )
+        return dao.insertSlip(entity)
+    }
+
+    suspend fun saveCrossSportSlip(slip: CrossSportSlip, cycleLabel: String): Long {
+        return dao.insertSlip(slip.toEntity(cycleLabel))
+    }
+
+    suspend fun saveCrossSportSlips(slips: List<CrossSportSlip>, cycleLabel: String) {
+        slips.forEach { dao.insertSlip(it.toEntity(cycleLabel)) }
+    }
+
     suspend fun updateOutcome(slip: BetSlipEntity, newStatus: BetStatus) {
         val computedNetProfit = when (newStatus) {
             BetStatus.PENDING -> 0.0
@@ -331,6 +382,58 @@ private fun GeneratedSlip.toEntity(cycleLabel: String): BetSlipEntity {
     }
     return BetSlipEntity(
         cycleLabel = cycleLabel,
+        slipCategory = type.code,
+        title = title,
+        selectionsSummary = summary,
+        combinedOdd = combinedOdd,
+        stake = stake,
+        isFreebet = stakeMode == StakeMode.FREEBET,
+        expectedValue = expectedValue,
+        trueProbability = combinedTrueProb,
+        legsJson = AdaptiveQuantCalibrator.encodeLegsJson(trackedLegs)
+    )
+}
+
+private fun CrossSportSlip.toEntity(cycleLabel: String): BetSlipEntity {
+    val summary = selections.joinToString("\n") { leg ->
+        val sportEmoji = if (leg.sport == SportMode.BASKETBALL) "🏀" else "🎾"
+        val edgeSign = if (leg.edge >= 0) "+" else ""
+        String.format(
+            Locale.US,
+            "%s %s (%s) • %s @ %.2f (Edge %s%.1f%%)",
+            sportEmoji,
+            leg.matchLabel,
+            leg.competition,
+            leg.lineLabel,
+            leg.odd,
+            edgeSign,
+            leg.edge * 100.0
+        )
+    }
+    val trackedLegs = selections.map { leg ->
+        val (h, a) = parseMatchTeams(leg.matchLabel)
+        val family = if (leg.sport == SportMode.BASKETBALL) {
+            AdaptiveQuantCalibrator.FAMILY_BASKETBALL
+        } else {
+            AdaptiveQuantCalibrator.FAMILY_TENNIS
+        }
+        TrackedLegRecord(
+            sport = leg.sport.name,
+            matchId = leg.matchId,
+            competition = leg.competition,
+            homeTeam = h,
+            awayTeam = a,
+            marketCode = leg.marketCode,
+            marketLabel = leg.lineLabel,
+            numericLine = leg.numericLine,
+            odd = leg.odd,
+            predictedProb = leg.trueProbability,
+            kickoffIsoDate = inferIsoDateFromKickoffWet(leg.kickoffWet),
+            marketFamily = family
+        )
+    }
+    return BetSlipEntity(
+        cycleLabel = "🏀🎾 $cycleLabel",
         slipCategory = type.code,
         title = title,
         selectionsSummary = summary,

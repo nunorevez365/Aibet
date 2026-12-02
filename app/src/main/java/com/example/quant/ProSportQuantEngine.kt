@@ -928,9 +928,10 @@ object ProSportQuantEngine {
     fun buildAnalysisBundle(
         fetchResult: ProSportFetchResult,
         stakeMode: StakeMode,
-        totalBudget: Double
+        totalBudget: Double,
+        riskPercentPerBet: Double = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET
     ): ProSportAnalysisBundle {
-        val allocation = QuantEngine.computeStakeAllocation(stakeMode, totalBudget)
+        val allocation = QuantEngine.computeStakeAllocation(stakeMode, totalBudget, riskPercentPerBet)
         val analyses = fetchResult.matches.map { analyzeMatch(it) }
 
         val healthyPool = analyses.filter { it.sentiment.level != SentimentLevel.CAUTION }

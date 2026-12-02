@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.quant.AnalysisBundle
 import com.example.quant.BasketballSlip
+import com.example.quant.CrossSportSlip
 import com.example.quant.CyclePreset
 import com.example.quant.GeneratedSlip
 import com.example.quant.GroundingSource
@@ -113,6 +114,7 @@ fun BoletinsTab(
     onStakeModeChange: (StakeMode) -> Unit,
     onBudgetInputChange: (String) -> Unit,
     onBudgetPresetClick: (Double) -> Unit,
+    onRiskPercentChange: (Double) -> Unit = {},
     onToggleSlip3Variant: (Boolean) -> Unit,
     onSaveSlip: (GeneratedSlip) -> Unit,
     onSaveAllSlips: () -> Unit,
@@ -122,6 +124,9 @@ fun BoletinsTab(
     onSaveAllTennisSlips: () -> Unit,
     onSaveProSportSlip: (ProSportSlip) -> Unit = {},
     onSaveAllProSportSlips: (SportMode) -> Unit = {},
+    onLoadExtraMultiples: () -> Unit = {},
+    onSaveCrossSportSlip: (CrossSportSlip) -> Unit = {},
+    onSaveAllCrossSportSlips: () -> Unit = {},
     onOpenMatrixById: (SportMode, String) -> Unit,
     onOpenAllToday: () -> Unit = {}
 ) {
@@ -201,9 +206,11 @@ fun BoletinsTab(
                 stakeMode = uiState.stakeMode,
                 budgetInput = uiState.budgetInput,
                 budgetAmount = uiState.budgetAmount,
+                riskPercentPerBet = uiState.riskPercentPerBet,
                 onStakeModeChange = onStakeModeChange,
                 onBudgetInputChange = onBudgetInputChange,
-                onBudgetPresetClick = onBudgetPresetClick
+                onBudgetPresetClick = onBudgetPresetClick,
+                onRiskPercentChange = onRiskPercentChange
             )
         }
 
@@ -759,6 +766,103 @@ fun BoletinsTab(
             }
         }
         }
+
+        // === 3 EXTRA MULTIPLES: BASKETBALL & TENNIS ===
+        if (uiState.extraBasketTennisSlips.isEmpty()) {
+            item(key = "extra_basket_tennis_loader") {
+                CrossSportMultiplesLoaderCard(
+                    isLoading = uiState.isLoadingExtraMultiples,
+                    onLoadExtras = onLoadExtraMultiples
+                )
+            }
+        } else {
+            item(key = "extra_basket_tennis_header") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = tr(
+                                "Múltiplas Extra • Basquetebol & Ténis (${uiState.extraBasketTennisSlips.size})",
+                                "Extra Multiples • Basketball & Tennis (${uiState.extraBasketTennisSlips.size})"
+                            ),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = tr(
+                                "3 combinações extra com gestão automática (${uiState.riskPercentPerBet.toInt()}% da banca) e pesquisa Betclic em 1 toque",
+                                "3 extra combos with automatic risk management (${uiState.riskPercentPerBet.toInt()}% bankroll) & 1-tap Betclic finder"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onSaveAllCrossSportSlips,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("save_all_extra_multiples_button"),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.BookmarkAdded,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = tr(
+                                    "Guardar ${uiState.extraBasketTennisSlips.size} Extra",
+                                    "Save ${uiState.extraBasketTennisSlips.size} Extras"
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (uiState.extraBasketTennisSlips.size < 3 && !uiState.isLoadingExtraMultiples) {
+                            OutlinedButton(
+                                onClick = onLoadExtraMultiples,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("refresh_extra_multiples_button"),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = tr("Completar 3 múltiplas", "Complete 3 multiples"),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            items(
+                items = uiState.extraBasketTennisSlips,
+                key = { "extra_cross_${it.type.code}" }
+            ) { extraSlip ->
+                CrossSportSlipCard(
+                    slip = extraSlip,
+                    isSaved = uiState.savedCrossSportSlipKeys.contains(extraSlip.type.code),
+                    onSave = { onSaveCrossSportSlip(extraSlip) },
+                    onOpenMatchById = onOpenMatrixById
+                )
+            }
+        }
     }
 }
 
@@ -1116,16 +1220,23 @@ private fun BankrollControlCard(
     stakeMode: StakeMode,
     budgetInput: String,
     budgetAmount: Double,
+    riskPercentPerBet: Double,
     onStakeModeChange: (StakeMode) -> Unit,
     onBudgetInputChange: (String) -> Unit,
-    onBudgetPresetClick: (Double) -> Unit
+    onBudgetPresetClick: (Double) -> Unit,
+    onRiskPercentChange: (Double) -> Unit
 ) {
-    val allocation = QuantEngine.computeStakeAllocation(stakeMode, budgetAmount)
+    val allocation = QuantEngine.computeStakeAllocation(stakeMode, budgetAmount, riskPercentPerBet)
     val presets = if (stakeMode == StakeMode.FREEBET) {
         listOf(5.0, 10.0, 15.0, 25.0)
     } else {
-        listOf(20.0, 50.0, 100.0, 250.0)
+        listOf(25.0, 50.0, 100.0, 250.0)
     }
+    val orderedModes = listOf(StakeMode.REAL_BANKROLL, StakeMode.FREEBET)
+    val riskPctInt = riskPercentPerBet.toInt()
+    val protectedPctInt = if (budgetAmount > 0.0) {
+        ((allocation.protectedCash / budgetAmount) * 100.0).toInt().coerceIn(0, 100)
+    } else 0
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1141,7 +1252,7 @@ private fun BankrollControlCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                StakeMode.entries.forEach { mode ->
+                orderedModes.forEach { mode ->
                     val selected = stakeMode == mode
                     Surface(
                         onClick = { onStakeModeChange(mode) },
@@ -1274,6 +1385,80 @@ private fun BankrollControlCard(
                 }
             }
 
+            // Risk per bet selector (Real Bankroll only)
+            if (stakeMode == StakeMode.REAL_BANKROLL) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = tr("Risco por Aposta (Gestão Profissional)", "Risk per Bet (Pro Bankroll Control)"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${riskPctInt}% = ${QuantFormatters.euro(allocation.slip1Stake)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QuantEngine.RISK_PERCENT_PRESETS.forEach { pct ->
+                            val isSelected = kotlin.math.abs(riskPercentPerBet - pct) < 0.01
+                            val isRecommended = kotlin.math.abs(pct - QuantEngine.DEFAULT_RISK_PERCENT_PER_BET) < 0.01
+                            Surface(
+                                onClick = { onRiskPercentChange(pct) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("risk_preset_${pct.toInt()}"),
+                                shape = MaterialTheme.shapes.small,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    }
+                                )
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isRecommended) "${pct.toInt()}% ★" else "${pct.toInt()}%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.secondary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Live Stake Allocation Breakdown Strip
             Surface(
                 shape = MaterialTheme.shapes.small,
@@ -1298,11 +1483,19 @@ private fun BankrollControlCard(
                         if (stakeMode == StakeMode.REAL_BANKROLL) {
                             Text(
                                 text = tr(
-                                    "Caixa Intocável (50%): ${QuantFormatters.euro(allocation.protectedCash)}",
-                                    "Protected Reserve (50%): ${QuantFormatters.euro(allocation.protectedCash)}"
+                                    "Caixa Protegida ($protectedPctInt%): ${QuantFormatters.euro(allocation.protectedCash)}",
+                                    "Protected Reserve ($protectedPctInt%): ${QuantFormatters.euro(allocation.protectedCash)}"
                                 ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = tr(
+                                    "Padrão recomendado 3% por aposta para proteger a banca. Se quiseres arriscar mais, escolhe 5%–10% ou edita a stake ao partilhar.",
+                                    "Recommended 3% default per bet to protect your bankroll. Pick 5%–10% or edit stake when sharing to risk more."
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             Text(
@@ -1318,19 +1511,19 @@ private fun BankrollControlCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AllocationPill(
-                            label = tr("B1 (40%)", "S1 (40%)"),
+                            label = if (stakeMode == StakeMode.REAL_BANKROLL) tr("B1 ($riskPctInt%)", "S1 ($riskPctInt%)") else tr("B1 (40%)", "S1 (40%)"),
                             value = QuantFormatters.euro(allocation.slip1Stake),
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )
                         AllocationPill(
-                            label = tr("B2 (40%)", "S2 (40%)"),
+                            label = if (stakeMode == StakeMode.REAL_BANKROLL) tr("B2 ($riskPctInt%)", "S2 ($riskPctInt%)") else tr("B2 (40%)", "S2 (40%)"),
                             value = QuantFormatters.euro(allocation.slip2Stake),
                             accent = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.weight(1f)
                         )
                         AllocationPill(
-                            label = tr("B3 (20%)", "S3 (20%)"),
+                            label = if (stakeMode == StakeMode.REAL_BANKROLL) tr("B3 ($riskPctInt%)", "S3 ($riskPctInt%)") else tr("B3 (20%)", "S3 (20%)"),
                             value = QuantFormatters.euro(allocation.slip3Stake),
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f)
@@ -2038,75 +2231,86 @@ private fun GeneratedSlipCard(
                         shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = leg.matchLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${loc(leg.competition)} • ${leg.kickoffWet}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = loc(leg.effectiveDisplayName),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = accentColor,
+                                        text = leg.matchLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "P=${QuantFormatters.percent(leg.trueProbability)}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = "${loc(leg.competition)} • ${leg.kickoffWet}",
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = loc(leg.effectiveDisplayName),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = accentColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "P=${QuantFormatters.percent(leg.trueProbability)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = QuantFormatters.odd(leg.odd),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontFamily = MonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = "Edge ${QuantFormatters.signedPercentFraction(leg.edge)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (leg.edge >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                                         maxLines = 1,
                                         softWrap = false
                                     )
                                 }
                             }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = QuantFormatters.odd(leg.odd),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontFamily = MonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Text(
-                                    text = "Edge ${QuantFormatters.signedPercentFraction(leg.edge)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (leg.edge >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            BetclicLegFinderStrip(
+                                sport = SportMode.FOOTBALL,
+                                matchLabel = leg.matchLabel,
+                                competition = leg.competition,
+                                kickoffWet = leg.kickoffWet,
+                                marketLabel = leg.effectiveDisplayName
+                            )
                         }
                     }
                 }
@@ -2144,7 +2348,7 @@ private fun GeneratedSlipCard(
                 edgePercent = slip.edgePercent,
                 stake = slip.stake,
                 legSummaries = slip.selections.map {
-                    "${it.matchLabel} → ${loc(it.effectiveDisplayName)} (@${QuantFormatters.odd(it.odd)})"
+                    "${it.matchLabel} [${loc(it.competition)} • ${it.kickoffWet}] → ${loc(it.effectiveDisplayName)} (@${QuantFormatters.odd(it.odd)})"
                 },
                 accentColor = accentColor,
                 isSaved = isSaved,

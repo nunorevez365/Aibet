@@ -498,10 +498,11 @@ object BasketballQuantEngine {
     fun buildAnalysisBundle(
         fetchResult: BasketballFetchResult,
         stakeMode: StakeMode,
-        totalBudget: Double
+        totalBudget: Double,
+        riskPercentPerBet: Double = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET
     ): BasketballAnalysisBundle {
         val analyses = fetchResult.matches.map { analyzeMatch(it) }
-        val allocation = QuantEngine.computeStakeAllocation(stakeMode, totalBudget)
+        val allocation = QuantEngine.computeStakeAllocation(stakeMode, totalBudget, riskPercentPerBet)
 
         // BOLETIM 1: Mais Pontos Seguro com Desvio Padrão (−1.0σ / −1.5σ) — foco máximo em taxa de acerto!
         val slip1Legs = selectSafeOverSlip1Legs(analyses)
@@ -592,7 +593,10 @@ object BasketballQuantEngine {
     private fun selectSafeOverSlip1Legs(analyses: List<BasketballMatchAnalysis>): List<BasketballMarketEvaluation> {
         val pool = healthyBasketPool(analyses)
         val candidates = pool
-            .sortedByDescending { it.sentiment.score * 0.6 + (it.projectedCombinedTotal - it.rawMatch.totalLine) * 4.0 }
+            .sortedByDescending {
+                val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.BASKETBALL, it.rawMatch.competicao) * 100.0
+                it.sentiment.score * 0.6 + (it.projectedCombinedTotal - it.rawMatch.totalLine) * 4.0 + pop
+            }
             .mapNotNull { match ->
                 match.markets.firstOrNull { it.market == BasketballMarketType.OVER_SAFE_1SD && it.odd >= 1.15 }
                     ?: match.markets.firstOrNull { it.market == BasketballMarketType.OVER_SAFE_1SD }

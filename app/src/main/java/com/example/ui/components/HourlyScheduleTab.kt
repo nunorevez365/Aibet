@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Clear
@@ -1524,6 +1525,75 @@ private fun HourlyMatchAnalysisCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+
+            // 1-Tap Publish Tip to Private WhatsApp Group (Live & Pre-Live)
+            val whatsAppPublisher = LocalWhatsAppTipPublisher.current
+            if (whatsAppPublisher != null) {
+                val matchTitle = when (entry) {
+                    is HourlyMatchEntry.Football -> "${entry.analysis.rawMatch.equipaCasa} vs ${entry.analysis.rawMatch.equipaFora}"
+                    is HourlyMatchEntry.Basketball -> "${entry.analysis.rawMatch.equipaCasa} vs ${entry.analysis.rawMatch.equipaFora}"
+                    is HourlyMatchEntry.Tennis -> "${entry.analysis.rawMatch.jogador1} vs ${entry.analysis.rawMatch.jogador2}"
+                    is HourlyMatchEntry.ProSport -> "${entry.analysis.rawMatch.equipaCasa} vs ${entry.analysis.rawMatch.equipaFora}"
+                }
+                val topPick = entry.bestPick
+                val tipSelection = topPick?.label ?: tipsterSummary.first.primaryPickLabel
+                val tipOdd = topPick?.odd ?: tipsterSummary.first.primaryPickOdd
+                val tipProb = topPick?.probability ?: tipsterSummary.first.primaryPickProb
+                val liveOrTime = if (entry.isLive) {
+                    "LIVE ${entry.liveScoreText.ifBlank { "" }}".trim()
+                } else {
+                    entry.kickoffLabel
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        whatsAppPublisher(
+                            WhatsAppTipDraft(
+                                sport = entry.sport,
+                                matchId = entry.rawId,
+                                competition = competition,
+                                matchTitle = matchTitle,
+                                selectionLabel = tipSelection,
+                                odd = tipOdd,
+                                probability = tipProb,
+                                isLive = entry.isLive,
+                                liveScoreOrTime = liveOrTime,
+                                stake = 10.0,
+                                recommendedUnits = tipsterSummary.first.recommendedUnits,
+                                gradeLabel = "${tipsterSummary.first.grade.badge} (${tipsterSummary.first.grade.label})"
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("hourly_whatsapp_tip_${entry.uniqueKey}"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f),
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (entry.isLive) {
+                            tr("Publicar Tip LIVE no WhatsApp", "Publish LIVE Tip to WhatsApp")
+                        } else {
+                            tr("Publicar Tip no WhatsApp", "Publish Tip to WhatsApp")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }

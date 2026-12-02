@@ -250,9 +250,13 @@ fun MainScreen(
     }
 
     val hideNavChrome = communityState.isProfileLoading || communityState.isLockedByLicense
+    var pendingWhatsAppDraft by remember { mutableStateOf<com.example.ui.components.WhatsAppTipDraft?>(null) }
 
     CompositionLocalProvider(
-        LocalAdminSlipPublisher provides adminSlipPublisher
+        LocalAdminSlipPublisher provides adminSlipPublisher,
+        com.example.ui.components.LocalWhatsAppTipPublisher provides { draft ->
+            pendingWhatsAppDraft = draft
+        }
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -465,6 +469,7 @@ fun MainScreen(
                                                 onStakeModeChange = viewModel::setStakeMode,
                                                 onBudgetInputChange = viewModel::onBudgetInputChanged,
                                                 onBudgetPresetClick = viewModel::selectBudgetPreset,
+                                                onRiskPercentChange = viewModel::setRiskPercentPerBet,
                                                 onToggleSlip3Variant = viewModel::setUseFullLeverageSlip3,
                                                 onSaveSlip = viewModel::saveSlipToHistory,
                                                 onSaveAllSlips = viewModel::saveAllActiveSlips,
@@ -474,6 +479,9 @@ fun MainScreen(
                                                 onSaveAllTennisSlips = viewModel::saveAllActiveTennisSlips,
                                                 onSaveProSportSlip = viewModel::saveProSportSlipToHistory,
                                                 onSaveAllProSportSlips = viewModel::saveAllActiveProSportSlips,
+                                                onLoadExtraMultiples = { viewModel.loadBasketAndTennisForExtras(silent = false) },
+                                                onSaveCrossSportSlip = viewModel::saveCrossSportSlipToHistory,
+                                                onSaveAllCrossSportSlips = viewModel::saveAllCrossSportSlips,
                                                 onOpenMatrixById = { sport, matchId ->
                                                     viewModel.openMatchByIdFromHourly(sport, matchId)
                                                     selectedTab = 2
@@ -575,6 +583,48 @@ fun MainScreen(
         }
     }
 
+    pendingWhatsAppDraft?.let { activeDraft ->
+        val riskPctInt = uiState.riskPercentPerBet.toInt()
+        val riskHint = if (uiState.stakeMode == com.example.quant.StakeMode.REAL_BANKROLL) {
+            tr(
+                "Gestão automática: ${riskPctInt}% da banca (${QuantFormatters.euro(uiState.recommendedSingleStake)}) — edita acima se quiseres arriscar mais.",
+                "Auto risk management: ${riskPctInt}% of bankroll (${QuantFormatters.euro(uiState.recommendedSingleStake)}) — edit above to risk more."
+            )
+        } else {
+            tr(
+                "Modo Freebet ativo (${QuantFormatters.euro(uiState.recommendedSingleStake)}) — edita a stake livremente.",
+                "Freebet mode active (${QuantFormatters.euro(uiState.recommendedSingleStake)}) — edit stake freely."
+            )
+        }
+        com.example.ui.components.WhatsAppTipPublishDialog(
+            draft = activeDraft,
+            defaultRiskStake = uiState.recommendedSingleStake,
+            riskHintLabel = riskHint,
+            onDismiss = { pendingWhatsAppDraft = null },
+            onSaveTipToHistory = { draft, selectionText, odd, stake, noteText ->
+                val summary = buildString {
+                    if (draft.competition.isNotBlank()) {
+                        appendLine(draft.competition)
+                    }
+                    append(selectionText.trim())
+                    if (noteText.isNotBlank()) {
+                        append("\nNota: ${noteText.trim()}")
+                    }
+                }
+                viewModel.saveWhatsAppTipToHistory(
+                    sport = draft.sport,
+                    matchTitle = draft.matchTitle,
+                    selectionSummary = summary,
+                    odd = odd,
+                    stake = stake,
+                    trueProbability = draft.probability,
+                    isLive = draft.isLive,
+                    trackedLegs = draft.trackedLegs
+                )
+            }
+        )
+    }
+
     if (showVersionDialog) {
         AlertDialog(
             onDismissRequest = { showVersionDialog = false },
@@ -599,11 +649,11 @@ fun MainScreen(
                 Text(
                     text = tr(
                         stringResource(R.string.app_version_changelog),
-                        "• VIP System, Google Account & Cloud Licenses (v2.4.0): native sign-in, real-time license validation, single-use redeemable keys, and automatic expiration lock.\n" +
-                            "• Exclusive Admin Panel: manage users (+7d/+30d/+90d/Revoke/Block), generate license keys in 1 tap, publish Official VIP Tips to all apps, post global banners, and moderate VIP Chat.\n" +
-                            "• Direct Telegram Channel Publishing: configure your Bot Token and Channel ID in the Admin Panel and send any slip or VIP tip in 1 tap.\n" +
-                            "• Bilingual Portuguese & English (PT / EN): switch language anytime from the top bar.\n" +
-                            "• Includes BetQuant AI Auto-Adaptive Engine, automatic result checking, Live Radar, Top-6 Exact Scores, and full 1st/2nd Half analysis."
+                        "• Default Real Bankroll & Auto Risk Control (v2.5.0): opens in Real Bankroll mode with automatic 3% stake per bet (2%/3%/5%/10% quick presets + editable stake when sharing).\n" +
+                            "• 3 Extra Basketball & Tennis Multiples: dedicated Safe Basketball, Elite Tennis, and Hybrid Combo slips with auto risk stake and ROI auto-settlement.\n" +
+                            "• Betclic.pt Match Finder: every slip leg shows Sport › Competition › Kickoff › Market and a 1-tap search keyword copy pill, prioritizing major Betclic leagues.\n" +
+                            "• Community Tip Sharing: all licensed members can copy or share any slip, live pick, or Official VIP Tip to WhatsApp in 1 tap, plus GREEN/RED result copying in ROI.\n" +
+                            "• Includes Cloud VIP Licenses, Admin Panel, Telegram publishing, bilingual PT/EN UI, Live Radar, and Auto-Adaptive Quant Engine."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

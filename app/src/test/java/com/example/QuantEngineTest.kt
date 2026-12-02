@@ -39,11 +39,19 @@ class QuantEngineTest {
         assertEquals(1.0, freebet.slip3Stake, 1e-6)
         assertEquals(0.0, freebet.protectedCash, 1e-6)
 
-        val real = QuantEngine.computeStakeAllocation(StakeMode.REAL_BANKROLL, 20.0)
-        assertEquals(10.0, real.protectedCash, 1e-6)
-        assertEquals(4.0, real.slip1Stake, 1e-6)
-        assertEquals(4.0, real.slip2Stake, 1e-6)
-        assertEquals(2.0, real.slip3Stake, 1e-6)
+        // Default 3% risk per bet on 100€ Real Bankroll -> 3€ x 3 slips, 91€ protected reserve
+        val realDefault = QuantEngine.computeStakeAllocation(StakeMode.REAL_BANKROLL, 100.0)
+        assertEquals(3.0, realDefault.slip1Stake, 1e-6)
+        assertEquals(3.0, realDefault.slip2Stake, 1e-6)
+        assertEquals(3.0, realDefault.slip3Stake, 1e-6)
+        assertEquals(91.0, realDefault.protectedCash, 1e-6)
+
+        // Custom 5% risk per bet on 100€ Real Bankroll -> 5€ x 3 slips, 85€ protected reserve
+        val real5Pct = QuantEngine.computeStakeAllocation(StakeMode.REAL_BANKROLL, 100.0, 5.0)
+        assertEquals(5.0, real5Pct.slip1Stake, 1e-6)
+        assertEquals(5.0, real5Pct.slip2Stake, 1e-6)
+        assertEquals(5.0, real5Pct.slip3Stake, 1e-6)
+        assertEquals(85.0, real5Pct.protectedCash, 1e-6)
     }
 
     @Test
@@ -970,5 +978,142 @@ class QuantEngineTest {
         val liveNhl = org.json.JSONObject("""{"id":"nhl1","competitions":[{"status":{"type":{"state":"in"}}}]}""")
         assertTrue("Live NHL event must override pre NHL event", proDs.shouldReplaceEvent(preNhl, liveNhl))
         assertTrue("Pre NHL event must never override live NHL event", !proDs.shouldReplaceEvent(liveNhl, preNhl))
+    }
+
+    @Test
+    fun v250_riskManagement_betclicMatchFinder_and_extraBasketTennisMultiples() {
+        // 1. Automatic single-bet risk sizing across presets (2%, 3%, 5%, 10%)
+        assertEquals(3.0, QuantEngine.computeSingleBetStake(StakeMode.REAL_BANKROLL, 100.0, 3.0), 1e-6)
+        assertEquals(2.0, QuantEngine.computeSingleBetStake(StakeMode.REAL_BANKROLL, 100.0, 2.0), 1e-6)
+        assertEquals(5.0, QuantEngine.computeSingleBetStake(StakeMode.REAL_BANKROLL, 100.0, 5.0), 1e-6)
+        assertEquals(10.0, QuantEngine.computeSingleBetStake(StakeMode.REAL_BANKROLL, 100.0, 10.0), 1e-6)
+        assertEquals(1.5, QuantEngine.computeSingleBetStake(StakeMode.REAL_BANKROLL, 50.0, 3.0), 1e-6)
+
+        // 2. Betclic.pt Match Finder keyword extraction & league popularity boost
+        assertEquals(
+            "Benfica",
+            com.example.quant.BetclicMatchFinderHelper.extractSearchKeyword("SL Benfica vs FC Porto", com.example.quant.SportMode.FOOTBALL)
+        )
+        assertEquals(
+            "Lakers",
+            com.example.quant.BetclicMatchFinderHelper.extractSearchKeyword("Los Angeles Lakers vs Denver Nuggets", com.example.quant.SportMode.BASKETBALL)
+        )
+        assertEquals(
+            "Alcaraz",
+            com.example.quant.BetclicMatchFinderHelper.extractSearchKeyword("Carlos Alcaraz vs Taylor Fritz", com.example.quant.SportMode.TENNIS)
+        )
+        assertTrue(
+            "Major Betclic leagues must receive positive popularity tie-breaker",
+            com.example.quant.BetclicMatchFinderHelper.betclicPopularityBonus(com.example.quant.SportMode.FOOTBALL, "UEFA Champions League") > 0.0
+        )
+        assertTrue(
+            "NBA must receive positive popularity tie-breaker",
+            com.example.quant.BetclicMatchFinderHelper.betclicPopularityBonus(com.example.quant.SportMode.BASKETBALL, "NBA") > 0.0
+        )
+        assertTrue(
+            "ATP Tour must receive positive popularity tie-breaker",
+            com.example.quant.BetclicMatchFinderHelper.betclicPopularityBonus(com.example.quant.SportMode.TENNIS, "ATP Masters 1000") > 0.0
+        )
+        val path = com.example.quant.BetclicMatchFinderHelper.formatBetclicPath(
+            sport = com.example.quant.SportMode.BASKETBALL,
+            competition = "NBA",
+            kickoffWet = "2026-12-02 23:30 WET",
+            marketLabel = "Mais de 218.5 Pontos",
+            isEn = false
+        )
+        assertTrue("Betclic path must include sport, competition and kickoff", path.contains("Basquetebol") && path.contains("NBA") && path.contains("23:30"))
+
+        // 3. 3 Extra Multiples for Basketball & Tennis with automatic 3% stake
+        val bkMatches = listOf(
+            com.example.quant.RawBasketballMatchData(
+                id = "bk1", dataHoraWet = "2026-12-02 23:00 WET", competicao = "NBA",
+                equipaCasa = "Boston Celtics", equipaFora = "Miami Heat",
+                expectedPtsHome = 119.5, expectedPtsAway = 109.5, paceNotes = "Ritmo forte",
+                homeWinRate = 0.74, awayWinRate = 0.54, isNbaFormat = true,
+                totalLine = 224.5, homeSpreadLine = -6.5, q1TotalLine = 56.5, htTotalLine = 113.5,
+                homeTeamTotalLine = 116.5, altSafeTotalLine = 218.5,
+                oddHomeMl = 1.42, oddAwayMl = 2.85, oddHomeSpread = 1.90, oddAwaySpread = 1.88,
+                oddTotalOver = 1.90, oddTotalUnder = 1.88, oddQ1Over = 1.88, oddQ1Under = 1.88,
+                oddHtOver = 1.87, oddHomeTeamOver = 1.88, oddAltSafeOver = 1.42
+            ),
+            com.example.quant.RawBasketballMatchData(
+                id = "bk2", dataHoraWet = "2026-12-02 23:30 WET", competicao = "NBA",
+                equipaCasa = "Los Angeles Lakers", equipaFora = "Denver Nuggets",
+                expectedPtsHome = 116.0, expectedPtsAway = 117.5, paceNotes = "Ritmo alto",
+                homeWinRate = 0.58, awayWinRate = 0.64, isNbaFormat = true,
+                totalLine = 228.5, homeSpreadLine = 1.5, q1TotalLine = 57.5, htTotalLine = 115.5,
+                homeTeamTotalLine = 113.5, altSafeTotalLine = 222.5,
+                oddHomeMl = 2.02, oddAwayMl = 1.82, oddHomeSpread = 1.88, oddAwaySpread = 1.90,
+                oddTotalOver = 1.88, oddTotalUnder = 1.88, oddQ1Over = 1.87, oddQ1Under = 1.87,
+                oddHtOver = 1.87, oddHomeTeamOver = 1.86, oddAltSafeOver = 1.40
+            ),
+            com.example.quant.RawBasketballMatchData(
+                id = "bk3", dataHoraWet = "2026-12-02 20:00 WET", competicao = "EuroLeague",
+                equipaCasa = "Real Madrid", equipaFora = "Olympiacos",
+                expectedPtsHome = 87.5, expectedPtsAway = 80.5, paceNotes = "Sólido",
+                homeWinRate = 0.72, awayWinRate = 0.62, isNbaFormat = false,
+                totalLine = 164.5, homeSpreadLine = -4.5, q1TotalLine = 41.5, htTotalLine = 82.5,
+                homeTeamTotalLine = 84.5, altSafeTotalLine = 158.5,
+                oddHomeMl = 1.55, oddAwayMl = 2.45, oddHomeSpread = 1.90, oddAwaySpread = 1.88,
+                oddTotalOver = 1.88, oddTotalUnder = 1.88, oddQ1Over = 1.87, oddQ1Under = 1.87,
+                oddHtOver = 1.87, oddHomeTeamOver = 1.86, oddAltSafeOver = 1.40
+            )
+        ).map { com.example.quant.BasketballQuantEngine.analyzeMatch(it) }
+
+        val tnMatches = listOf(
+            com.example.quant.RawTennisMatchData(
+                id = "tn1", dataHoraWet = "2026-12-02 15:00 WET", torneio = "ATP Masters 1000",
+                ronda = "Quartos de Final", circuito = "ATP", superficie = com.example.quant.TennisSurface.HARD,
+                bestOfSets = 3, jogador1 = "Carlos Alcaraz", jogador2 = "Taylor Fritz",
+                ranking1 = 2, ranking2 = 10, serveHoldProb1 = 0.85, serveHoldProb2 = 0.80,
+                surfaceNotes = "Hard rápido", totalGamesLine = 22.5, p1GameHandicapLine = -2.5,
+                oddP1Ml = 1.38, oddP2Ml = 3.05, oddP1Set1 = 1.46, oddP2Set1 = 2.75,
+                oddGamesOver = 1.88, oddGamesUnder = 1.88, oddP1GameHc = 1.88, oddP2GameHc = 1.88,
+                oddP1StraightSets = 1.95, oddOverSets = 2.35, oddTiebreakYes = 1.95
+            ),
+            com.example.quant.RawTennisMatchData(
+                id = "tn2", dataHoraWet = "2026-12-02 16:30 WET", torneio = "ATP Masters 1000",
+                ronda = "Quartos de Final", circuito = "ATP", superficie = com.example.quant.TennisSurface.INDOOR,
+                bestOfSets = 3, jogador1 = "Jannik Sinner", jogador2 = "Andrey Rublev",
+                ranking1 = 1, ranking2 = 8, serveHoldProb1 = 0.88, serveHoldProb2 = 0.78,
+                surfaceNotes = "Indoor dominante", totalGamesLine = 21.5, p1GameHandicapLine = -3.5,
+                oddP1Ml = 1.28, oddP2Ml = 3.65, oddP1Set1 = 1.35, oddP2Set1 = 3.15,
+                oddGamesOver = 1.90, oddGamesUnder = 1.88, oddP1GameHc = 1.88, oddP2GameHc = 1.88,
+                oddP1StraightSets = 1.72, oddOverSets = 2.55, oddTiebreakYes = 2.20
+            ),
+            com.example.quant.RawTennisMatchData(
+                id = "tn3", dataHoraWet = "2026-12-02 18:00 WET", torneio = "WTA 1000",
+                ronda = "Meia-Final", circuito = "WTA", superficie = com.example.quant.TennisSurface.HARD,
+                bestOfSets = 3, jogador1 = "Iga Swiatek", jogador2 = "Jessica Pegula",
+                ranking1 = 1, ranking2 = 6, serveHoldProb1 = 0.76, serveHoldProb2 = 0.69,
+                surfaceNotes = "Consistência", totalGamesLine = 21.5, p1GameHandicapLine = -3.5,
+                oddP1Ml = 1.40, oddP2Ml = 2.95, oddP1Set1 = 1.48, oddP2Set1 = 2.65,
+                oddGamesOver = 1.86, oddGamesUnder = 1.92, oddP1GameHc = 1.88, oddP2GameHc = 1.88,
+                oddP1StraightSets = 2.00, oddOverSets = 2.35, oddTiebreakYes = 2.55
+            )
+        ).map { com.example.quant.TennisQuantEngine.analyzeMatch(it) }
+
+        val extras = com.example.quant.CrossSportMultiplesEngine.buildExtraMultiples(
+            basketballMatches = bkMatches,
+            tennisMatches = tnMatches,
+            stakeMode = StakeMode.REAL_BANKROLL,
+            totalBudget = 100.0,
+            riskPercentPerBet = 3.0
+        )
+        assertEquals("Must build all 3 extra multiples (Basket, Tennis, Hybrid)", 3, extras.size)
+        assertEquals(com.example.quant.CrossSportSlipType.BASKET_SAFE, extras[0].type)
+        assertEquals(com.example.quant.CrossSportSlipType.TENNIS_ELITE, extras[1].type)
+        assertEquals(com.example.quant.CrossSportSlipType.BASKET_TENNIS_COMBO, extras[2].type)
+        extras.forEach { slip ->
+            assertEquals("Each extra multiple must use 3% risk stake (3.00€)", 3.0, slip.stake, 1e-6)
+            assertTrue("Each extra multiple must have >= 2 legs", slip.selections.size >= 2)
+            assertTrue("Combined odd must be > 1.20", slip.combinedOdd > 1.20)
+            assertTrue("Combined prob must be in (0, 1)", slip.combinedTrueProb in 0.05..0.99)
+        }
+        assertTrue(
+            "Hybrid combo must mix Basketball and Tennis legs",
+            extras[2].selections.any { it.sport == com.example.quant.SportMode.BASKETBALL } &&
+                extras[2].selections.any { it.sport == com.example.quant.SportMode.TENNIS }
+        )
     }
 }

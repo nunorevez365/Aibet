@@ -20,10 +20,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Sync
@@ -38,9 +41,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -50,8 +59,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,11 +73,14 @@ import com.example.data.BetSlipEntity
 import com.example.quant.AdaptiveLearningProfile
 import com.example.quant.BetStatus
 import com.example.quant.RoiSummary
+import com.example.ui.AppLanguage
 import com.example.ui.HistoryFilter
+import com.example.ui.LocalAppStrings
 import com.example.ui.QuantFormatters
 import com.example.ui.loc
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.tr
+import kotlinx.coroutines.delay
 
 @Composable
 fun HistoryRoiTab(
@@ -96,7 +111,7 @@ fun HistoryRoiTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "roi_dashboard") {
-            RoiPerformanceCard(roiSummary = roiSummary)
+            RoiPerformanceCard(roiSummary = roiSummary, slips = slips)
         }
 
         item(key = "adaptive_auto_settle_card") {
@@ -151,7 +166,21 @@ fun HistoryRoiTab(
 }
 
 @Composable
-private fun RoiPerformanceCard(roiSummary: RoiSummary) {
+private fun RoiPerformanceCard(
+    roiSummary: RoiSummary,
+    slips: List<BetSlipEntity>
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val language = LocalAppStrings.current.language
+    var copiedBalance by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedBalance) {
+        if (copiedBalance) {
+            delay(2_200L)
+            copiedBalance = false
+        }
+    }
     val profitColor = if (roiSummary.totalNetProfit >= 0.0) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -308,6 +337,90 @@ private fun RoiPerformanceCard(roiSummary: RoiSummary) {
                     modifier = Modifier.weight(1f)
                 )
             }
+
+            if (roiSummary.totalSlips > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val summaryText = WhatsAppShareHelper.formatRoiSummaryMessage(
+                                roiSummary = roiSummary,
+                                slips = slips,
+                                language = language
+                            )
+                            clipboard.setText(AnnotatedString(summaryText))
+                            copiedBalance = true
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("roi_copy_balance_button"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (copiedBalance) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (copiedBalance) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            tint = if (copiedBalance) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (copiedBalance) tr("Copiado!", "Copied!") else tr("Copiar Balanço", "Copy Report"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (copiedBalance) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val summaryText = WhatsAppShareHelper.formatRoiSummaryMessage(
+                                roiSummary = roiSummary,
+                                slips = slips,
+                                language = language
+                            )
+                            WhatsAppShareHelper.shareToWhatsApp(
+                                context = context,
+                                text = summaryText,
+                                chooserTitle = if (language == AppLanguage.EN) "Share ROI Report on WhatsApp" else "Partilhar Balanço no WhatsApp"
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("roi_share_whatsapp_balance_button"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = tr("WhatsApp Balanço", "WhatsApp Report"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -356,6 +469,18 @@ private fun SavedSlipHistoryCard(
     onDelete: () -> Unit
 ) {
     val status = BetStatus.fromDb(slip.status)
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val language = LocalAppStrings.current.language
+    var copiedResult by remember(slip.id, slip.status) { mutableStateOf(false) }
+
+    LaunchedEffect(copiedResult) {
+        if (copiedResult) {
+            delay(2_200L)
+            copiedResult = false
+        }
+    }
+
     val statusColor = when (status) {
         BetStatus.WON -> MaterialTheme.colorScheme.primary
         BetStatus.LOST -> MaterialTheme.colorScheme.error
@@ -550,6 +675,97 @@ private fun SavedSlipHistoryCard(
                         .weight(1f)
                         .testTag("mark_pending_${slip.id}")
                 )
+            }
+
+            // 1-Tap Copy & WhatsApp Result (GREEN ✅ / RED ❌ / Pending ⏳)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val copyLabel = when {
+                    copiedResult -> tr("Resultado Copiado!", "Result Copied!")
+                    status == BetStatus.WON -> tr("Copiar GREEN", "Copy GREEN")
+                    status == BetStatus.LOST -> tr("Copiar RED", "Copy RED")
+                    else -> tr("Copiar Tip", "Copy Tip")
+                }
+                val waLabel = when (status) {
+                    BetStatus.WON -> tr("WhatsApp GREEN", "WhatsApp GREEN")
+                    BetStatus.LOST -> tr("WhatsApp RED", "WhatsApp RED")
+                    BetStatus.PENDING -> tr("WhatsApp Tip", "WhatsApp Tip")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val msg = WhatsAppShareHelper.formatResultMessage(slip, language)
+                        clipboard.setText(AnnotatedString(msg))
+                        copiedResult = true
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("copy_result_slip_${slip.id}"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (copiedResult) MaterialTheme.colorScheme.primary else statusColor.copy(alpha = 0.65f)
+                    )
+                ) {
+                    Icon(
+                        imageVector = if (copiedResult) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        tint = if (copiedResult) MaterialTheme.colorScheme.primary else statusColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = copyLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (copiedResult) MaterialTheme.colorScheme.primary else statusColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        val msg = WhatsAppShareHelper.formatResultMessage(slip, language)
+                        WhatsAppShareHelper.shareToWhatsApp(
+                            context = context,
+                            text = msg,
+                            chooserTitle = if (language == AppLanguage.EN) "Share Result on WhatsApp" else "Partilhar Resultado no WhatsApp"
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1.05f)
+                        .heightIn(min = 48.dp)
+                        .testTag("whatsapp_result_slip_${slip.id}"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = statusColor,
+                        contentColor = if (status == BetStatus.LOST) {
+                            MaterialTheme.colorScheme.onError
+                        } else {
+                            MaterialTheme.colorScheme.onPrimary
+                        }
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = waLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
