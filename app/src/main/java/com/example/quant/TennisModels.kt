@@ -104,7 +104,9 @@ data class TennisMarketEvaluation(
     val evPerEuroReal: Double,
     val evPerEuroFreebet: Double,
     val quarterKellyFraction: Double,
-    val sentimentScore: Int = 60
+    val sentimentScore: Int = 60,
+    val isLive: Boolean = false,
+    val liveScoreText: String = ""
 ) {
     val isPositiveEdge: Boolean get() = edge > 0.0
 }

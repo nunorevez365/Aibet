@@ -766,6 +766,12 @@ object QuantEngine {
         val fullKelly = if (b > 0.0) ((b * trueProb) - q) / b else 0.0
         val quarterKelly = max(0.0, fullKelly * QUARTER_KELLY_MULTIPLIER).coerceAtMost(MAX_KELLY_CAP)
 
+        val liveNote = if (raw.isLive && !raw.isKickoffElapsedNoFeed && raw.liveScoreText.isNotBlank()) {
+            "Ao Vivo ${raw.liveScoreText} • Valor Live Verificado"
+        } else {
+            ""
+        }
+
         return MarketEvaluation(
             matchId = raw.id,
             matchLabel = matchLabel,
@@ -781,8 +787,46 @@ object QuantEngine {
             quarterKellyFraction = quarterKelly,
             sentimentScore = sentimentScore,
             customCode = customCode,
-            customDisplayName = customDisplayName
+            customDisplayName = customDisplayName,
+            isLive = raw.isLive && !raw.isKickoffElapsedNoFeed,
+            liveScoreText = if (raw.isLive && !raw.isKickoffElapsedNoFeed) raw.liveScoreText else "",
+            liveWorthinessNote = liveNote
         )
+    }
+
+    enum class MatchSlipEligibility {
+        PRE_MATCH_CLEAN,
+        LIVE_WORTHY,
+        EXCLUDED_STARTED_OR_UNWORTHY
+    }
+
+    /**
+     * Real-time kickoff & live-score worthiness check executed at the exact moment slips are generated:
+     * - EXCLUDED: already started with no score feed, kickoff < 3 min away or already elapsed,
+     *   OR live match past 58', OR already >= 3 total goals, OR already >= 2-goal margin (odds dead/volatile).
+     * - LIVE_WORTHY: confirmed live score with minute < 58', totalGoals <= 2, goalDiff <= 1 (e.g. 0-0, 1-0, 0-1, 1-1).
+     * - PRE_MATCH_CLEAN: upcoming fixture with kickoff safely in the future (preferred 100% first for slips).
+     */
+    fun evaluateMatchSlipEligibility(
+        raw: RawMatchData,
+        nowMillis: Long = System.currentTimeMillis()
+    ): MatchSlipEligibility {
+        if (raw.isKickoffElapsedNoFeed) return MatchSlipEligibility.EXCLUDED_STARTED_OR_UNWORTHY
+        if (!raw.isLive) {
+            if (raw.kickoffMillis > 0L && nowMillis >= raw.kickoffMillis - 3L * 60_000L) {
+                return MatchSlipEligibility.EXCLUDED_STARTED_OR_UNWORTHY
+            }
+            return MatchSlipEligibility.PRE_MATCH_CLEAN
+        }
+        val (hNow, aNow) = parseLiveScore(raw.liveScoreText)
+        val (minute, isHt) = parseLiveClock(raw.liveScoreText)
+        val totalGoals = hNow + aNow
+        val goalDiff = abs(hNow - aNow)
+        val effectiveMin = if (isHt) 45 else minute
+        if (effectiveMin >= 58 || totalGoals >= 3 || goalDiff >= 2) {
+            return MatchSlipEligibility.EXCLUDED_STARTED_OR_UNWORTHY
+        }
+        return MatchSlipEligibility.LIVE_WORTHY
     }
 
     /**
@@ -797,7 +841,8 @@ object QuantEngine {
         stakeMode: StakeMode,
         totalBudget: Double,
         adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT,
-        riskPercentPerBet: Double = DEFAULT_RISK_PERCENT_PER_BET
+        riskPercentPerBet: Double = DEFAULT_RISK_PERCENT_PER_BET,
+        nowMillis: Long = System.currentTimeMillis()
     ): AnalysisBundle {
         val safeBudget = totalBudget.coerceAtLeast(1.0)
         val analyzedMatches = fetchResult.matches.map { analyzeMatch(it, adaptiveProfile) }
@@ -851,22 +896,37 @@ object QuantEngine {
         fun leagueRel(competition: String): Double =
             adaptiveProfile.leagueReliabilityFor(competition)
 
-        // Anti-Trap, Betclic/Betano PT Verification & Live-Playability Pool
-        fun isLateLockedLive(m: MatchQuantAnalysis): Boolean {
-            if (m.rawMatch.isKickoffElapsedNoFeed) return true
-            if (!m.rawMatch.isLive) return false
-            val minMatch = Regex("(\\d{1,3})\\s*['+]").find(m.rawMatch.liveScoreText)
-            val minute = minMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 35
-            return minute >= 78
+        // Real-Time Kickoff & Live-Score Worthiness Partitioning (v2.7.2):
+        // 1) Strictly exclude elapsed-no-feed, <3 min to kickoff, late live (>=58'), >=3 goals, or >=2 goal margin.
+        // 2) Prioritize 100% PRE-MATCH fixtures first; only tap LIVE_WORTHY fixtures when pre-match games run out.
+        val eligibilityById = analyzedMatches.associate {
+            it.rawMatch.id to evaluateMatchSlipEligibility(it.rawMatch, nowMillis)
         }
-
-        val playablePool = analyzedMatches.filter { !isLateLockedLive(it) }
+        val preMatchCleanAll = analyzedMatches.filter {
+            eligibilityById[it.rawMatch.id] == MatchSlipEligibility.PRE_MATCH_CLEAN
+        }
+        val liveWorthyAll = analyzedMatches.filter {
+            eligibilityById[it.rawMatch.id] == MatchSlipEligibility.LIVE_WORTHY
+        }
+        val playablePool = (preMatchCleanAll + liveWorthyAll)
+            .ifEmpty { analyzedMatches.filter { !it.rawMatch.isKickoffElapsedNoFeed } }
             .ifEmpty { analyzedMatches }
+
         val bookieVerifiedPool = playablePool.filter {
             BetclicMatchFinderHelper.isBetclicBetanoPtVerified(SportMode.FOOTBALL, it.rawMatch.competicao)
         }.let { if (it.size >= 4) it else playablePool }
         val nonCautionPool = bookieVerifiedPool.filter { it.sentiment.level != SentimentLevel.CAUTION }
             .let { if (it.size >= 4) it else bookieVerifiedPool }
+        // Dedicated Pre-Match-First subpools so live games NEVER jump ahead of clean upcoming games!
+        val preMatchPrimaryPool = nonCautionPool.filter {
+            eligibilityById[it.rawMatch.id] == MatchSlipEligibility.PRE_MATCH_CLEAN
+        }
+        val preMatchVerifiedPool = bookieVerifiedPool.filter {
+            eligibilityById[it.rawMatch.id] == MatchSlipEligibility.PRE_MATCH_CLEAN
+        }
+        val liveWorthyFallbackPool = nonCautionPool.filter {
+            eligibilityById[it.rawMatch.id] == MatchSlipEligibility.LIVE_WORTHY
+        }
 
         val isDefensive = adaptiveProfile.modeBadge == "AUTO-DEFESA"
         val adaptiveMaxOdd = adaptiveProfile.maxSelectionOdd.coerceIn(1.65, 2.15)
@@ -977,122 +1037,99 @@ object QuantEngine {
             val chosen = mutableListOf<MarketEvaluation>()
             val chosenMatchIdsThisSlip = LinkedHashSet<String>()
 
-            // PASS 1A: Pick Leg 1 from strictly fresh matches (ZERO overlap with any previous slip!)
-            val freshLeg1 = nonCautionPool
-                .filter { it.rawMatch.id !in usedMatchIds }
-                .mapNotNull { m ->
-                    pickBestMarketForMatch(
-                        m = m,
-                        preferredMarkets = preferredMarkets,
-                        probFloor = probFloor,
-                        minOdd = minOdd,
-                        maxOdd = maxOdd,
-                        probWeight = probWeight,
-                        edgeWeight = edgeWeight,
-                        sentimentBoost = sentimentBoost,
-                        preferValueBonus = preferValueBonus,
-                        requireUnusedFamily = false
-                    )?.let { m to it }
+            // Helper that picks the best candidate from a prioritized sequence of pools:
+            // 1) Pre-Match Non-Caution -> 2) Pre-Match Verified -> 3) Live-Worthy Fallback (early close live only!)
+            fun pickNextLeg(
+                sourcePools: List<List<MatchQuantAnalysis>>,
+                curProbFloor: Double,
+                curMinOdd: Double,
+                curMaxOdd: Double,
+                leg1OddForComplement: Double?,
+                allowReuseUpToTwo: Boolean
+            ): Pair<MatchQuantAnalysis, MarketEvaluation>? {
+                for (pool in sourcePools) {
+                    val candidates = pool
+                        .filter { m ->
+                            m.rawMatch.id !in chosenMatchIdsThisSlip &&
+                                if (allowReuseUpToTwo) {
+                                    (matchUsageCount[m.rawMatch.id] ?: 0) < 2
+                                } else {
+                                    m.rawMatch.id !in usedMatchIds
+                                }
+                        }
+                        .mapNotNull { m ->
+                            val effectiveMinOdd = if (m.rawMatch.isLive) max(curMinOdd, 1.32) else curMinOdd
+                            val effectiveProbFloor = if (m.rawMatch.isLive) max(curProbFloor, 0.62) else curProbFloor
+                            pickBestMarketForMatch(
+                                m = m,
+                                preferredMarkets = preferredMarkets,
+                                probFloor = effectiveProbFloor,
+                                minOdd = effectiveMinOdd,
+                                maxOdd = curMaxOdd,
+                                probWeight = probWeight,
+                                edgeWeight = edgeWeight,
+                                sentimentBoost = sentimentBoost,
+                                preferValueBonus = preferValueBonus,
+                                requireUnusedFamily = allowReuseUpToTwo
+                            )?.let { m to it }
+                        }
+                        .sortedByDescending { (m, eval) ->
+                            val targetBonus = if (leg1OddForComplement != null) {
+                                val comb = leg1OddForComplement * eval.odd
+                                if (comb in 2.02..2.55) 0.16 else 0.0
+                            } else 0.0
+                            scoreEval(m, eval, probWeight, edgeWeight, sentimentBoost, preferValueBonus) + targetBonus
+                        }
+                    if (candidates.isNotEmpty()) return candidates.first()
                 }
-                .sortedByDescending { (m, eval) ->
-                    scoreEval(m, eval, probWeight, edgeWeight, sentimentBoost, preferValueBonus)
-                }
+                return null
+            }
 
-            freshLeg1.firstOrNull()?.let { (m1, eval1) ->
+            val prioritizedFreshPools = listOf(preMatchPrimaryPool, preMatchVerifiedPool, liveWorthyFallbackPool)
+
+            // PASS 1A: Pick Leg 1 (strictly PRE-MATCH first, live-worthy only if pre-match exhausted!)
+            pickNextLeg(
+                sourcePools = prioritizedFreshPools,
+                curProbFloor = probFloor,
+                curMinOdd = minOdd,
+                curMaxOdd = maxOdd,
+                leg1OddForComplement = null,
+                allowReuseUpToTwo = false
+            )?.let { (m1, eval1) ->
                 chosen.add(eval1)
                 chosenMatchIdsThisSlip.add(m1.rawMatch.id)
             }
 
-            // PASS 1B: Pick Leg 2 with complementary odd so combined slip hits the ~@2.02-@2.50 +10% target corridor
-            if (chosen.size < targetLegs) {
+            // PASS 1B: Pick Leg 2 with complementary odd (~@2.02-@2.50 combined, strictly PRE-MATCH first!)
+            while (chosen.size < targetLegs) {
                 val leg1Odd = chosen.firstOrNull()?.odd ?: 1.42
                 val idealLeg2MinOdd = (2.04 / leg1Odd.coerceAtLeast(1.15)).coerceIn(minOdd, maxOdd)
-                val freshLeg2 = nonCautionPool
-                    .filter { it.rawMatch.id !in usedMatchIds && it.rawMatch.id !in chosenMatchIdsThisSlip }
-                    .mapNotNull { m ->
-                        pickBestMarketForMatch(
-                            m = m,
-                            preferredMarkets = preferredMarkets,
-                            probFloor = (probFloor - 0.05).coerceAtLeast(0.56),
-                            minOdd = idealLeg2MinOdd,
-                            maxOdd = maxOdd,
-                            probWeight = probWeight,
-                            edgeWeight = edgeWeight,
-                            sentimentBoost = sentimentBoost,
-                            preferValueBonus = preferValueBonus,
-                            requireUnusedFamily = false
-                        )?.let { m to it }
-                    }
-                    .sortedByDescending { (m, eval) ->
-                        val comb = leg1Odd * eval.odd
-                        val targetBonus = if (comb in 2.02..2.55) 0.16 else 0.0
-                        scoreEval(m, eval, probWeight, edgeWeight, sentimentBoost, preferValueBonus) + targetBonus
-                    }
-                for ((m, eval) in freshLeg2) {
-                    if (chosen.size >= targetLegs) break
-                    chosen.add(eval)
-                    chosenMatchIdsThisSlip.add(m.rawMatch.id)
-                }
+                val next = pickNextLeg(
+                    sourcePools = prioritizedFreshPools,
+                    curProbFloor = (probFloor - 0.05).coerceAtLeast(0.56),
+                    curMinOdd = idealLeg2MinOdd,
+                    curMaxOdd = maxOdd,
+                    leg1OddForComplement = leg1Odd,
+                    allowReuseUpToTwo = false
+                ) ?: break
+                chosen.add(next.second)
+                chosenMatchIdsThisSlip.add(next.first.rawMatch.id)
             }
 
-            // PASS 2: If fewer fresh matches exist in nonCautionPool, try remaining fresh matches in bookieVerifiedPool
-            if (chosen.size < targetLegs) {
-                val leg1Odd = chosen.firstOrNull()?.odd ?: 1.42
-                val idealLeg2MinOdd = (2.04 / leg1Odd.coerceAtLeast(1.15)).coerceIn(minOdd, maxOdd)
-                val extraFresh = bookieVerifiedPool
-                    .filter { it.rawMatch.id !in usedMatchIds && it.rawMatch.id !in chosenMatchIdsThisSlip }
-                    .mapNotNull { m ->
-                        pickBestMarketForMatch(
-                            m = m,
-                            preferredMarkets = preferredMarkets,
-                            probFloor = (probFloor - 0.05).coerceAtLeast(0.56),
-                            minOdd = idealLeg2MinOdd,
-                            maxOdd = maxOdd,
-                            probWeight = probWeight,
-                            edgeWeight = edgeWeight,
-                            sentimentBoost = sentimentBoost,
-                            preferValueBonus = preferValueBonus,
-                            requireUnusedFamily = false
-                        )?.let { m to it }
-                    }
-                    .sortedByDescending { (m, eval) ->
-                        scoreEval(m, eval, probWeight, edgeWeight, sentimentBoost, preferValueBonus)
-                    }
-                for ((m, eval) in extraFresh) {
-                    if (chosen.size >= targetLegs) break
-                    chosen.add(eval)
-                    chosenMatchIdsThisSlip.add(m.rawMatch.id)
-                }
-            }
-
-            // PASS 3 (Quiet-day fallback only): NEVER repeat the same market or market family; max 2 uses per match
+            // PASS 3 (Quiet-day fallback only): NEVER repeat same market/family; max 2 uses per match (pre-match first!)
             if (chosen.size < targetLegs && allowSecondaryMarketReuseOnQuietDay) {
-                val reuseCandidates = nonCautionPool
-                    .filter {
-                        it.rawMatch.id !in chosenMatchIdsThisSlip &&
-                            (matchUsageCount[it.rawMatch.id] ?: 0) < 2
-                    }
-                    .mapNotNull { m ->
-                        pickBestMarketForMatch(
-                            m = m,
-                            preferredMarkets = preferredMarkets,
-                            probFloor = (probFloor - 0.03).coerceAtLeast(0.62),
-                            minOdd = minOdd,
-                            maxOdd = maxOdd,
-                            probWeight = probWeight,
-                            edgeWeight = edgeWeight,
-                            sentimentBoost = sentimentBoost,
-                            preferValueBonus = preferValueBonus,
-                            requireUnusedFamily = true
-                        )?.let { m to it }
-                    }
-                    .sortedByDescending { (m, eval) ->
-                        scoreEval(m, eval, probWeight, edgeWeight, sentimentBoost, preferValueBonus)
-                    }
-                for ((m, eval) in reuseCandidates) {
-                    if (chosen.size >= targetLegs) break
-                    chosen.add(eval)
-                    chosenMatchIdsThisSlip.add(m.rawMatch.id)
+                while (chosen.size < targetLegs) {
+                    val leg1Odd = chosen.firstOrNull()?.odd ?: 1.42
+                    val next = pickNextLeg(
+                        sourcePools = prioritizedFreshPools,
+                        curProbFloor = (probFloor - 0.04).coerceAtLeast(0.58),
+                        curMinOdd = minOdd,
+                        curMaxOdd = maxOdd,
+                        leg1OddForComplement = leg1Odd,
+                        allowReuseUpToTwo = true
+                    ) ?: break
+                    chosen.add(next.second)
+                    chosenMatchIdsThisSlip.add(next.first.rawMatch.id)
                 }
             }
 

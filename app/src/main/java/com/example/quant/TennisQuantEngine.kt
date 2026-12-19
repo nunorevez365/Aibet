@@ -630,7 +630,9 @@ object TennisQuantEngine {
             evPerEuroReal = evReal,
             evPerEuroFreebet = evFreebet,
             quarterKellyFraction = min(quarterKelly, MAX_KELLY_CAP),
-            sentimentScore = sentimentScore
+            sentimentScore = sentimentScore,
+            isLive = raw.isLive,
+            liveScoreText = if (raw.isLive) raw.liveScoreText else ""
         )
     }
 
@@ -639,11 +641,23 @@ object TennisQuantEngine {
         stakeMode: StakeMode,
         totalBudget: Double,
         riskPercentPerBet: Double = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET,
-        adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT
+        adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT,
+        nowMillis: Long = System.currentTimeMillis()
     ): TennisAnalysisBundle {
         val analyses = fetchResult.matches.map { analyzeMatch(it) }
-        val pool = analyses.filter { it.sentiment.level != SentimentLevel.CAUTION }
-            .let { if (it.size >= 4) it else analyses }
+        val openPool = analyses.filter { m ->
+            val raw = m.rawMatch
+            if (!raw.isLive) {
+                return@filter raw.kickoffMillis == 0L || nowMillis < raw.kickoffMillis - 3L * 60_000L
+            }
+            val upper = raw.liveScoreText.uppercase(Locale.ROOT)
+            val isLateSets = upper.contains("SET 2") || upper.contains("SET 3") ||
+                upper.contains("2.º SET") || upper.contains("3.º SET") ||
+                upper.contains("FINAL") || upper.contains("FT")
+            !isLateSets
+        }.ifEmpty { analyses }
+        val pool = openPool.filter { it.sentiment.level != SentimentLevel.CAUTION }
+            .let { if (it.size >= 4) it else openPool }
         val isDefensive = adaptiveProfile.modeBadge == "AUTO-DEFESA"
         val probBoost = if (isDefensive) 0.03 else 0.0
         val maxOdd = if (isDefensive) 1.72 else 2.02
@@ -678,16 +692,24 @@ object TennisQuantEngine {
                 }
             }
 
-            // PASS 1: Strictly fresh matches
-            val fresh = pool
-                .filter { it.rawMatch.id !in usedMatchIds }
+            // PASS 1: Strictly fresh matches — PRE-MATCH first, early Set 1 LIVE only as fallback
+            val preMatchFresh = pool
+                .filter { !it.rawMatch.isLive && it.rawMatch.id !in usedMatchIds }
                 .mapNotNull { m -> bestMarketFor(m)?.let { m to it } }
                 .sortedByDescending { (m, e) ->
                     val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, "${m.rawMatch.circuito} ${m.rawMatch.torneio}")
                     (e.trueProbability * 1.45 + (m.sentiment.score / 100.0) * 0.32 + e.edge * 0.90 + pop) *
                         adaptiveProfile.leagueReliabilityFor(m.rawMatch.torneio)
                 }
-            for ((m, e) in fresh) {
+            val liveFresh = pool
+                .filter { it.rawMatch.isLive && it.rawMatch.id !in usedMatchIds }
+                .mapNotNull { m -> bestMarketFor(m)?.let { m to it } }
+                .sortedByDescending { (m, e) ->
+                    val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, "${m.rawMatch.circuito} ${m.rawMatch.torneio}")
+                    (e.trueProbability * 1.45 + (m.sentiment.score / 100.0) * 0.32 + e.edge * 0.90 + pop) *
+                        adaptiveProfile.leagueReliabilityFor(m.rawMatch.torneio)
+                }
+            for ((m, e) in (preMatchFresh + liveFresh)) {
                 if (chosen.size >= 2) break
                 if (m.rawMatch.id in slipIds) continue
                 chosen.add(e)

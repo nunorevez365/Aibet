@@ -491,7 +491,9 @@ object BasketballQuantEngine {
             evPerEuroReal = evReal,
             evPerEuroFreebet = evFreebet,
             quarterKellyFraction = min(quarterKelly, MAX_KELLY_CAP),
-            sentimentScore = sentimentScore
+            sentimentScore = sentimentScore,
+            isLive = raw.isLive,
+            liveScoreText = if (raw.isLive) raw.liveScoreText else ""
         )
     }
 
@@ -500,10 +502,11 @@ object BasketballQuantEngine {
         stakeMode: StakeMode,
         totalBudget: Double,
         riskPercentPerBet: Double = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET,
-        adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT
+        adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT,
+        nowMillis: Long = System.currentTimeMillis()
     ): BasketballAnalysisBundle {
         val analyses = fetchResult.matches.map { analyzeMatch(it) }
-        val pool = healthyBasketPool(analyses)
+        val pool = healthyBasketPool(analyses, nowMillis)
         val isDefensive = adaptiveProfile.modeBadge == "AUTO-DEFESA"
         val probBoost = if (isDefensive) 0.03 else 0.0
         val maxOdd = if (isDefensive) 1.72 else 1.98
@@ -534,16 +537,24 @@ object BasketballQuantEngine {
                 }
             }
 
-            // PASS 1: Strictly fresh matches
-            val fresh = pool
-                .filter { it.rawMatch.id !in usedMatchIds }
+            // PASS 1: Strictly fresh matches — PRE-MATCH first, early close LIVE only as fallback
+            val preMatchFresh = pool
+                .filter { !it.rawMatch.isLive && it.rawMatch.id !in usedMatchIds }
                 .mapNotNull { m -> bestMarketFor(m)?.let { m to it } }
                 .sortedByDescending { (m, e) ->
                     val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.BASKETBALL, m.rawMatch.competicao)
                     (e.trueProbability * 1.45 + (m.sentiment.score / 100.0) * 0.30 + e.edge * 0.90 + pop) *
                         adaptiveProfile.leagueReliabilityFor(m.rawMatch.competicao)
                 }
-            for ((m, e) in fresh) {
+            val liveFresh = pool
+                .filter { it.rawMatch.isLive && it.rawMatch.id !in usedMatchIds }
+                .mapNotNull { m -> bestMarketFor(m)?.let { m to it } }
+                .sortedByDescending { (m, e) ->
+                    val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.BASKETBALL, m.rawMatch.competicao)
+                    (e.trueProbability * 1.45 + (m.sentiment.score / 100.0) * 0.30 + e.edge * 0.90 + pop) *
+                        adaptiveProfile.leagueReliabilityFor(m.rawMatch.competicao)
+                }
+            for ((m, e) in (preMatchFresh + liveFresh)) {
                 if (chosen.size >= 2) break
                 if (m.rawMatch.id in slipIds) continue
                 chosen.add(e)
@@ -661,12 +672,25 @@ object BasketballQuantEngine {
         )
     }
 
-    private fun healthyBasketPool(analyses: List<BasketballMatchAnalysis>): List<BasketballMatchAnalysis> {
+    private fun healthyBasketPool(
+        analyses: List<BasketballMatchAnalysis>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<BasketballMatchAnalysis> {
         val openPool = analyses.filter { m ->
-            if (!m.rawMatch.isLive) return@filter true
-            val upper = m.rawMatch.liveScoreText.uppercase(Locale.ROOT)
-            val isLateQ4 = upper.contains("Q4") || upper.contains("4TH") || upper.contains("OT")
-            !isLateQ4
+            val raw = m.rawMatch
+            if (!raw.isLive) {
+                // Exclude stale pre-match games whose kickoff already passed (< 3 min away)
+                return@filter raw.kickoffMillis == 0L || nowMillis < raw.kickoffMillis - 3L * 60_000L
+            }
+            val upper = raw.liveScoreText.uppercase(Locale.ROOT)
+            val isSecondHalfOrLate = upper.contains("Q3") || upper.contains("3RD") ||
+                upper.contains("Q4") || upper.contains("4TH") ||
+                upper.contains("2ND HALF") || upper.contains("OT") || upper.contains("FINAL")
+            val scoreMatch = Regex("(\\d+)\\s*-\\s*(\\d+)").find(raw.liveScoreText)
+            val h = scoreMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val a = scoreMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+            val isBlowout = abs(h - a) >= 16
+            !isSecondHalfOrLate && !isBlowout
         }.ifEmpty { analyses }
         val bookiePool = openPool.filter {
             BetclicMatchFinderHelper.isBetclicBetanoPtVerified(SportMode.BASKETBALL, it.rawMatch.competicao)

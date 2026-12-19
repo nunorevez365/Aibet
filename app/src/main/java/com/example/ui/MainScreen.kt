@@ -654,10 +654,9 @@ fun MainScreen(
                 Text(
                     text = tr(
                         stringResource(R.string.app_version_changelog),
-                        "• Daily +10% Net Target & Real Stop-Win / Stop-Loss (v2.7.1): Live daily P&L tracker counting both wins and losses settled today, triggering STOP-WIN at +10% (+€1.00 on €10) to lock in real profits and STOP-LOSS at -15% to protect 85% of your bankroll.\n" +
-                            "• +10% Net Sweet-Spot Calibration (4/6 Wins = +10%+ Net): All 6 independent zero-repeat slips are calibrated around the ~@2.00–@2.35 corridor so 3/6 holds breakeven and 4/6 reaches +10% net, with honest simulated P(>€0) and P(≥+10%) telemetry.\n" +
-                            "• True Self-Adjusting AI (Market Cooldowns): Blocks cold market families & leagues, caps risk in AUTO-DEFENSE (@1.16–@1.72), and recalibrates Football, Basketball, and Tennis live.\n" +
-                            "• Default €10 / 5% Bankroll Management (€0.50 × 6 = €3.00 deployed • €7.00 reserve), Betclic.pt & Betano.pt 40+ league coverage, 1-tap WhatsApp copy, Private Chat header link, Cloud VIP Licenses, and Live Radar."
+                        "• Real-Time Kickoff & Live-Score Gate + 100% Pre-Match Priority (v2.7.2): At slip generation time, the engine now checks live clock, exact score, and kickoff status—automatically excluding already-started games without live feed, matches past 58\', matches with 3+ goals or 2+ goal margins, prioritizing 100% PRE-MATCH fixtures first, and tagging every slip leg and WhatsApp copy with PRE-MATCH or LIVE + score.\n" +
+                            "• Daily +10% Net Target & Real Stop-Win / Stop-Loss (v2.7.1): Live daily P&L tracker counting both wins and losses settled today, triggering STOP-WIN at +10% (+€1.00 on €10) and STOP-LOSS at -15% to protect 85% of your bankroll.\n" +
+                            "• +10% Net Sweet-Spot Calibration & Self-Adjusting AI: 6 independent zero-repeat slips, cold-market cooldowns, default €10 / 5% bankroll management (€0.50 × 6), Betclic.pt & Betano.pt 40+ league coverage, 1-tap WhatsApp copy, Private Chat header link, and Cloud VIP Licenses."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

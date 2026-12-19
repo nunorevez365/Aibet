@@ -561,4 +561,133 @@ class V250RiskAndMultiplesTest {
                 extras[2].selections.any { it.sport == SportMode.TENNIS }
         )
     }
+
+    @Test
+    fun v272_liveScoreEligibility_excludesStartedLateOrMultiGoalGamesAndPrioritizes100PercentPreMatch() {
+        val now = 1_800_000_000_000L
+        fun match(
+            id: String,
+            kickoffOffsetMin: Long,
+            isLive: Boolean = false,
+            liveScoreText: String = "",
+            isKickoffElapsedNoFeed: Boolean = false
+        ) = RawMatchData(
+            id = id,
+            dataHoraWet = "2026-12-19 18:00 WET",
+            competicao = "Premier League",
+            equipaCasa = "Club H $id",
+            equipaFora = "Club A $id",
+            xgCasaEstimado = 2.25,
+            xgForaEstimado = 0.70,
+            lesoesChave = "Sem baixas",
+            eloCasaEstimado = 1880.0,
+            eloForaEstimado = 1540.0,
+            odd1 = 1.38,
+            oddX = 4.90,
+            odd2 = 8.40,
+            oddOver25 = 1.66,
+            oddUnder35 = 1.48,
+            oddBtts = 2.05,
+            marketSentimentScore = 82,
+            isLive = isLive,
+            liveScoreText = liveScoreText,
+            kickoffMillis = now + kickoffOffsetMin * 60_000L,
+            isKickoffElapsedNoFeed = isKickoffElapsedNoFeed
+        )
+
+        // Direct eligibility classification checks
+        assertEquals(
+            QuantEngine.MatchSlipEligibility.PRE_MATCH_CLEAN,
+            QuantEngine.evaluateMatchSlipEligibility(match("pre_ok", kickoffOffsetMin = 45), now)
+        )
+        assertEquals(
+            QuantEngine.MatchSlipEligibility.EXCLUDED_STARTED_OR_UNWORTHY,
+            QuantEngine.evaluateMatchSlipEligibility(match("elapsed_no_feed", kickoffOffsetMin = -15, isKickoffElapsedNoFeed = true), now)
+        )
+        assertEquals(
+            QuantEngine.MatchSlipEligibility.EXCLUDED_STARTED_OR_UNWORTHY,
+            QuantEngine.evaluateMatchSlipEligibility(match("starting_now", kickoffOffsetMin = 1), now)
+        )
+        assertEquals(
+            QuantEngine.MatchSlipEligibility.LIVE_WORTHY,
+            QuantEngine.evaluateMatchSlipEligibility(match("live_0_0", kickoffOffsetMin = -20, isLive = true, liveScoreText = "0-0 (20')"), now)
+        )
+        assertEquals(
+            QuantEngine.MatchSlipEligibility.LIVE_WORTHY,
+            QuantEngine.evaluateMatchSlipEligibility(match("live_1_0", kickoffOffsetMin = -32, isLive = true, liveScoreText = "1-0 (32')"), now)
+        )
+        assertEquals(
+            QuantEngine.MatchSlipEligibility.EXCLUDED_STARTED_OR_UNWORTHY,
+            QuantEngine.evaluateMatchSlipEligibility(match("live_late", kickoffOffsetMin = -68, isLive = true, liveScoreText = "1-0 (64')"), now)
+        )
+        assertEquals(
+            QuantEngine.MatchSlipEligibility.EXCLUDED_STARTED_OR_UNWORTHY,
+            QuantEngine.evaluateMatchSlipEligibility(match("live_two_goal_lead", kickoffOffsetMin = -30, isLive = true, liveScoreText = "2-0 (30')"), now)
+        )
+        assertEquals(
+            QuantEngine.MatchSlipEligibility.EXCLUDED_STARTED_OR_UNWORTHY,
+            QuantEngine.evaluateMatchSlipEligibility(match("live_three_goals", kickoffOffsetMin = -42, isLive = true, liveScoreText = "2-1 (42')"), now)
+        )
+
+        // Scenario A: 12 clean pre-match games + 4 live games (including worthy & already-scored) -> 100% PRE-MATCH slips!
+        val mixedPool = (1..12).map { i -> match("pre_$i", kickoffOffsetMin = 60L + i * 15L) } + listOf(
+            match("live_early_ok", kickoffOffsetMin = -15, isLive = true, liveScoreText = "0-0 (15')"),
+            match("live_scored_2_0", kickoffOffsetMin = -35, isLive = true, liveScoreText = "2-0 (35')"),
+            match("live_scored_2_1", kickoffOffsetMin = -50, isLive = true, liveScoreText = "2-1 (50')"),
+            match("already_started_no_feed", kickoffOffsetMin = -25, isKickoffElapsedNoFeed = true)
+        )
+        val preMatchBundle = QuantEngine.buildAnalysisBundle(
+            fetchResult = GroundedFetchResult(
+                cycleInfo = testCycle(),
+                matches = mixedPool,
+                sources = emptyList(),
+                searchQueries = emptyList(),
+                modelSummaryNote = "v2.7.2 pre-match priority test"
+            ),
+            stakeMode = StakeMode.REAL_BANKROLL,
+            totalBudget = 10.0,
+            riskPercentPerBet = 5.0,
+            nowMillis = now
+        )
+        val preMatchLegs = preMatchBundle.slips.flatMap { it.selections }
+        assertEquals(6, preMatchBundle.slips.size)
+        assertTrue("When >=12 pre-match fixtures exist, ALL slip legs must be 100% pre-match", preMatchLegs.all { !it.isLive })
+        assertFalse(preMatchLegs.any { it.matchId.startsWith("live_") || it.matchId == "already_started_no_feed" })
+
+        // Scenario B: Quiet day with only 2 pre-match + 4 early close live-worthy + 3 scored/late unworthy live games
+        val quietDayPool = listOf(
+            match("q_pre_1", kickoffOffsetMin = 90),
+            match("q_pre_2", kickoffOffsetMin = 120),
+            match("q_live_ok_1", kickoffOffsetMin = -18, isLive = true, liveScoreText = "0-0 (18')"),
+            match("q_live_ok_2", kickoffOffsetMin = -28, isLive = true, liveScoreText = "1-0 (28')"),
+            match("q_live_ok_3", kickoffOffsetMin = -35, isLive = true, liveScoreText = "1-1 (35')"),
+            match("q_live_ok_4", kickoffOffsetMin = -22, isLive = true, liveScoreText = "0-1 (22')"),
+            match("q_live_bad_3_0", kickoffOffsetMin = -40, isLive = true, liveScoreText = "3-0 (40')"),
+            match("q_live_bad_late", kickoffOffsetMin = -72, isLive = true, liveScoreText = "1-1 (70')"),
+            match("q_elapsed_bad", kickoffOffsetMin = -10, isKickoffElapsedNoFeed = true)
+        )
+        val quietBundle = QuantEngine.buildAnalysisBundle(
+            fetchResult = GroundedFetchResult(
+                cycleInfo = testCycle(),
+                matches = quietDayPool,
+                sources = emptyList(),
+                searchQueries = emptyList(),
+                modelSummaryNote = "v2.7.2 live-worthy fallback test"
+            ),
+            stakeMode = StakeMode.REAL_BANKROLL,
+            totalBudget = 10.0,
+            riskPercentPerBet = 5.0,
+            nowMillis = now
+        )
+        val quietLegs = quietBundle.slips.flatMap { it.selections }
+        assertTrue("Quiet day slips must still generate picks", quietLegs.isNotEmpty())
+        assertFalse("Must NEVER include 3-0 live game", quietLegs.any { it.matchId == "q_live_bad_3_0" })
+        assertFalse("Must NEVER include 70' late live game", quietLegs.any { it.matchId == "q_live_bad_late" })
+        assertFalse("Must NEVER include elapsed no-feed game", quietLegs.any { it.matchId == "q_elapsed_bad" })
+        assertTrue("Slip 1 must prioritize the 2 pre-match games first", quietBundle.slips.first().selections.all { !it.isLive })
+        assertTrue(
+            "Live fallback legs must carry isLive=true and non-blank liveScoreText",
+            quietLegs.filter { it.matchId.startsWith("q_live_ok_") }.all { it.isLive && it.liveScoreText.isNotBlank() }
+        )
+    }
 }

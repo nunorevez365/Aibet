@@ -284,10 +284,14 @@ fun BoletinsTab(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                val bkAllLegs = activeSlips.flatMap { it.selections }
+                                val bkLiveLegs = bkAllLegs.count { it.isLive }
                                 DiversificationBadgeStrip(
                                     slipCount = activeSlips.size,
                                     uniqueMatches = bundle.uniqueMatchCount,
-                                    repeatedMatches = bundle.repeatedMatchCount
+                                    repeatedMatches = bundle.repeatedMatchCount,
+                                    preMatchLegCount = bkAllLegs.size - bkLiveLegs,
+                                    liveLegCount = bkLiveLegs
                                 )
                             }
                             OutlinedButton(
@@ -404,10 +408,14 @@ fun BoletinsTab(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                val tnAllLegs = activeSlips.flatMap { it.selections }
+                                val tnLiveLegs = tnAllLegs.count { it.isLive }
                                 DiversificationBadgeStrip(
                                     slipCount = activeSlips.size,
                                     uniqueMatches = bundle.uniqueMatchCount,
-                                    repeatedMatches = bundle.repeatedMatchCount
+                                    repeatedMatches = bundle.repeatedMatchCount,
+                                    preMatchLegCount = tnAllLegs.size - tnLiveLegs,
+                                    liveLegCount = tnLiveLegs
                                 )
                             }
                             OutlinedButton(
@@ -534,10 +542,14 @@ fun BoletinsTab(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            val fbAllLegs = activeSlips.flatMap { it.selections }
+                            val fbLiveLegs = fbAllLegs.count { it.isLive }
                             DiversificationBadgeStrip(
                                 slipCount = activeSlips.size,
                                 uniqueMatches = bundle.uniqueMatchCount,
-                                repeatedMatches = bundle.repeatedMatchCount
+                                repeatedMatches = bundle.repeatedMatchCount,
+                                preMatchLegCount = fbAllLegs.size - fbLiveLegs,
+                                liveLegCount = fbLiveLegs
                             )
                         }
                         OutlinedButton(
@@ -2112,11 +2124,43 @@ private fun MonteCarloTelemetryCard(
 private fun DiversificationBadgeStrip(
     slipCount: Int,
     uniqueMatches: Int,
-    repeatedMatches: Int
+    repeatedMatches: Int,
+    preMatchLegCount: Int = 0,
+    liveLegCount: Int = 0
 ) {
     val isZeroRepeat = repeatedMatches == 0 && uniqueMatches > 0
-    val badgeColor = if (isZeroRepeat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-    val bgColor = if (isZeroRepeat) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+    val badgeColor = when {
+        liveLegCount > 0 -> MaterialTheme.colorScheme.secondary
+        isZeroRepeat -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    val bgColor = when {
+        liveLegCount > 0 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+        isZeroRepeat -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+    }
+    val summaryText = when {
+        liveLegCount == 0 && preMatchLegCount > 0 && isZeroRepeat -> tr(
+            "$slipCount Boletins • 100% Pré-Jogo • Zero Repetições",
+            "$slipCount Slips • 100% Pre-Match • Zero Repeats"
+        )
+        liveLegCount == 0 && preMatchLegCount > 0 -> tr(
+            "$slipCount Boletins • 100% Pré-Jogo • $uniqueMatches Jogos",
+            "$slipCount Slips • 100% Pre-Match • $uniqueMatches Matches"
+        )
+        liveLegCount > 0 -> tr(
+            "$slipCount Boletins • $preMatchLegCount Pré-Jogo • $liveLegCount Ao Vivo (Valor OK)",
+            "$slipCount Slips • $preMatchLegCount Pre-Match • $liveLegCount Live (Value OK)"
+        )
+        isZeroRepeat -> tr(
+            "$slipCount Boletins • $uniqueMatches Jogos Únicos • Zero Repetições",
+            "$slipCount Slips • $uniqueMatches Unique Matches • Zero Repeats"
+        )
+        else -> tr(
+            "$slipCount Boletins • $uniqueMatches Jogos • Zero Mercados Repetidos",
+            "$slipCount Slips • $uniqueMatches Matches • Zero Repeated Markets"
+        )
+    }
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = bgColor,
@@ -2134,16 +2178,64 @@ private fun DiversificationBadgeStrip(
                 modifier = Modifier.size(14.dp)
             )
             Text(
-                text = if (isZeroRepeat) {
-                    tr("$slipCount Boletins • $uniqueMatches Jogos Únicos • Zero Repetições", "$slipCount Slips • $uniqueMatches Unique Matches • Zero Repeats")
-                } else {
-                    tr("$slipCount Boletins • $uniqueMatches Jogos • Zero Mercados Repetidos", "$slipCount Slips • $uniqueMatches Matches • Zero Repeated Markets")
-                },
+                text = summaryText,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = badgeColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SlipLegStatusPill(
+    isLive: Boolean,
+    liveScoreText: String
+) {
+    val bgColor = if (isLive) {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+    }
+    val fgColor = if (isLive) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val label = if (isLive) {
+        val scorePart = liveScoreText.trim()
+        if (scorePart.isNotEmpty()) tr("AO VIVO • $scorePart", "LIVE • $scorePart")
+        else tr("AO VIVO", "LIVE")
+    } else {
+        tr("PRÉ-JOGO", "PRE-MATCH")
+    }
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, fgColor.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (isLive) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(fgColor)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = fgColor,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -2339,13 +2431,23 @@ private fun GeneratedSlipCard(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = "${loc(leg.competition)} • ${leg.kickoffWet}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        SlipLegStatusPill(
+                                            isLive = leg.isLive,
+                                            liveScoreText = leg.liveScoreText
+                                        )
+                                        Text(
+                                            text = "${loc(leg.competition)} • ${leg.kickoffWet}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -2435,7 +2537,14 @@ private fun GeneratedSlipCard(
                 edgePercent = slip.edgePercent,
                 stake = slip.stake,
                 legSummaries = slip.selections.map {
-                    "${it.matchLabel} [${loc(it.competition)} • ${it.kickoffWet}] → ${loc(it.effectiveDisplayName)} (@${QuantFormatters.odd(it.odd)})"
+                    val statusTag = if (it.isLive && it.liveScoreText.isNotBlank()) {
+                        "AO VIVO ${it.liveScoreText} • "
+                    } else if (it.isLive) {
+                        "AO VIVO • "
+                    } else {
+                        "PRÉ-JOGO • "
+                    }
+                    "${it.matchLabel} [$statusTag${loc(it.competition)} • ${it.kickoffWet}] → ${loc(it.effectiveDisplayName)} (@${QuantFormatters.odd(it.odd)})"
                 },
                 accentColor = accentColor,
                 isSaved = isSaved,

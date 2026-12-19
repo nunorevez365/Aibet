@@ -234,13 +234,23 @@ fun TennisSlipCard(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = "${loc(leg.competition)} • ${leg.kickoffWet}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        SlipLegStatusPill(
+                                            isLive = leg.isLive,
+                                            liveScoreText = leg.liveScoreText
+                                        )
+                                        Text(
+                                            text = "${loc(leg.competition)} • ${leg.kickoffWet}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -325,7 +335,14 @@ fun TennisSlipCard(
                 edgePercent = slip.edgePercent,
                 stake = slip.stake,
                 legSummaries = slip.selections.map {
-                    "${it.matchLabel} [${loc(it.competition)} • ${it.kickoffWet}] → ${loc(it.lineLabel)} (@${QuantFormatters.odd(it.odd)})"
+                    val statusTag = if (it.isLive && it.liveScoreText.isNotBlank()) {
+                        "AO VIVO ${it.liveScoreText} • "
+                    } else if (it.isLive) {
+                        "AO VIVO • "
+                    } else {
+                        "PRÉ-JOGO • "
+                    }
+                    "${it.matchLabel} [$statusTag${loc(it.competition)} • ${it.kickoffWet}] → ${loc(it.lineLabel)} (@${QuantFormatters.odd(it.odd)})"
                 },
                 accentColor = accentColor,
                 isSaved = isSaved,

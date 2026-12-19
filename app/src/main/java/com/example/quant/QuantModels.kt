@@ -118,7 +118,10 @@ data class MarketEvaluation(
     val quarterKellyFraction: Double,
     val sentimentScore: Int = 60,
     val customCode: String? = null,
-    val customDisplayName: String? = null
+    val customDisplayName: String? = null,
+    val isLive: Boolean = false,
+    val liveScoreText: String = "",
+    val liveWorthinessNote: String = ""
 ) {
     val isPositiveEdge: Boolean get() = edge > 0.0
     val isValueOdd: Boolean get() = edge >= 0.025 && trueProbability >= 0.40 && odd >= 1.25

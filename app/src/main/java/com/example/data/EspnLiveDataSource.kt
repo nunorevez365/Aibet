@@ -281,21 +281,30 @@ class EspnLiveDataSource {
                 .distinct()
                 .sorted()
 
-            // Prioritize live ("in") games first, then Tier-1 PT/EU Betclic/Betano leagues, then kickoff time
-            val sortedMatches = allDatedMatches
+            // Prioritize upcoming PRE-MATCH fixtures first (kickoff > now + 5 min) so already-started
+            // live matches with goals scored never crowd out clean pre-match tickets, while keeping
+            // up to 10 confirmed live matches for live Matrix/Radar and quiet-day live-value fallback.
+            val nowFetchMs = System.currentTimeMillis()
+            val dedupedAll = allDatedMatches
                 .sortedWith(
-                    compareByDescending<DatedMatch> { it.isLive }
-                        .thenByDescending {
-                            com.example.quant.BetclicMatchFinderHelper.betclicPopularityBonus(
-                                com.example.quant.SportMode.FOOTBALL,
-                                it.match.competicao
-                            )
-                        }
-                        .thenBy { it.kickoffMillis }
+                    compareByDescending<DatedMatch> {
+                        com.example.quant.BetclicMatchFinderHelper.betclicPopularityBonus(
+                            com.example.quant.SportMode.FOOTBALL,
+                            it.match.competicao
+                        )
+                    }.thenBy { it.kickoffMillis }
                 )
+                .distinctBy { "${it.match.equipaCasa.lowercase(Locale.ROOT)}_${it.match.equipaFora.lowercase(Locale.ROOT)}" }
+
+            val upcomingPreMatch = dedupedAll
+                .filter { !it.isLive && !it.match.isKickoffElapsedNoFeed && (it.kickoffMillis == 0L || it.kickoffMillis > nowFetchMs + 5L * 60_000L) }
+                .take(30)
+            val confirmedLive = dedupedAll
+                .filter { it.isLive && !it.match.isKickoffElapsedNoFeed }
+                .take(10)
+            val sortedMatches = (upcomingPreMatch + confirmedLive)
                 .map { it.match }
-                .distinctBy { "${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
-                .take(36)
+                .take(38)
 
             val diag = when {
                 sortedMatches.size >= 2 -> null
