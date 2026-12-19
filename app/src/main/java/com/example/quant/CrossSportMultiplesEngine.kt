@@ -11,25 +11,50 @@ import kotlin.math.round
  */
 object BetclicMatchFinderHelper {
 
-    private val FOOTBALL_MAJOR_KEYWORDS = listOf(
-        "liga portugal", "primeira liga", "premier league", "laliga", "la liga",
-        "serie a", "bundesliga", "ligue 1", "champions league", "europa league",
-        "conference league", "taça de portugal", "taca de portugal", "fa cup",
-        "copa del rey", "eredivisie", "brasileirão", "brasileirao", "championship"
+    private val FOOTBALL_TIER1_KEYWORDS = listOf(
+        "liga portugal", "primeira liga", "liga portugal 2", "taça de portugal", "taca de portugal",
+        "taça da liga", "taca da liga", "premier league", "championship", "fa cup", "efl cup",
+        "laliga", "la liga", "copa del rey", "serie a", "serie b", "coppa italia",
+        "bundesliga", "2. bundesliga", "dfb-pokal", "ligue 1", "ligue 2", "coupe de france",
+        "champions league", "europa league", "conference league", "nations league",
+        "eredivisie", "pro league", "bélgica", "belgica", "süper lig", "super lig", "turquia",
+        "premiership", "escócia", "escocia", "grécia", "grecia", "suíça", "suica",
+        "áustria", "austria", "dinamarca", "polónia", "polonia", "ekstraklasa",
+        "brasileirão", "brasileirao", "libertadores", "sudamericana", "argentina",
+        "arábia saudita", "arabia saudita", "saudi", "mls", "liga mx", "euro", "mundial"
     )
 
-    private val BASKETBALL_MAJOR_KEYWORDS = listOf(
+    private val FOOTBALL_TIER2_BOOKIE_KEYWORDS = listOf(
+        "league one", "league two", "eerste divisie", "eliteserien", "noruega",
+        "allsvenskan", "suécia", "suecia", "chéquia", "chequia", "roménia", "romenia",
+        "j1 league", "japão", "k league", "coreia", "a-league", "austrália",
+        "copa do brasil", "colômbia", "chile", "uruguai", "equador", "peru",
+        "wsl", "liga f", "frauen-bundesliga", "champions f", "amigáveis internacionais"
+    )
+
+    private val BASKETBALL_TIER1_KEYWORDS = listOf(
         "nba", "euroleague", "euroliga", "eurocup", "acb", "liga endesa",
-        "wnba", "ncaa", "fiba", "bbl", "lnb", "liga betclic"
+        "wnba", "fiba", "bbl", "lnb", "liga betclic", "nbl"
+    )
+
+    private val BASKETBALL_TIER2_KEYWORDS = listOf(
+        "ncaa div. i", "mens-college-basketball"
     )
 
     private val TENNIS_MAJOR_KEYWORDS = listOf(
         "atp", "wta", "grand slam", "australian open", "roland garros",
-        "wimbledon", "us open", "masters", "davis cup", "united cup", "finals"
+        "wimbledon", "us open", "masters", "davis cup", "united cup", "finals", "challenger"
     )
 
     private val PRO_MAJOR_KEYWORDS = listOf(
         "nhl", "nfl", "mlb", "ufc"
+    )
+
+    private val OBSCURE_NON_BOOKIE_KEYWORDS = listOf(
+        "ncaa f.", "ncaa women", "women's college", "womens college", "womens-college",
+        "g league", "g-league", "nba-development", "college-hockey", "college-baseball",
+        "u19", "u20", "u21", "u23", "sub-19", "sub-20", "sub-21", "sub-23",
+        "youth", "reserve", "primavera", "national league", "expansion", "femenil"
     )
 
     private val TEAM_PREFIX_TOKENS = setOf(
@@ -43,23 +68,67 @@ object BetclicMatchFinderHelper {
     )
 
     /**
-     * Gentle tie-breaker bonus (+0.045) for major leagues always featured on Betclic.pt
-     * so popular, easy-to-find matches win ties against minor leagues with similar probability.
+     * Normalizes accents/diacritics so searches like "vitoria", "atletico", "sao paulo"
+     * match "Vitória SC", "Atlético Madrid", "São Paulo" immediately.
      */
-    fun betclicPopularityBonus(sport: SportMode, competition: String): Double {
+    fun normalizeSearchText(text: String): String {
+        val decomposed = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase(Locale.ROOT)
+            .trim()
+    }
+
+    /**
+     * Returns true for obscure/college/reserve leagues that are typically NOT listed
+     * on Betclic.pt or Betano.pt.
+     */
+    fun isObscureNonBookieLeague(competition: String): Boolean {
         val norm = competition.lowercase(Locale.ROOT)
-        val hits = when (sport) {
-            SportMode.FOOTBALL -> FOOTBALL_MAJOR_KEYWORDS.any { norm.contains(it) }
-            SportMode.BASKETBALL -> BASKETBALL_MAJOR_KEYWORDS.any { norm.contains(it) }
+        return OBSCURE_NON_BOOKIE_KEYWORDS.any { norm.contains(it) }
+    }
+
+    /**
+     * Returns true when a competition belongs to the core verified Betclic.pt & Betano.pt
+     * Portuguese bookmaker catalog so users can reliably find the match in seconds.
+     */
+    fun isBetclicBetanoPtVerified(sport: SportMode, competition: String): Boolean {
+        val norm = competition.lowercase(Locale.ROOT)
+        if (isObscureNonBookieLeague(norm)) return false
+        return when (sport) {
+            SportMode.FOOTBALL -> FOOTBALL_TIER1_KEYWORDS.any { norm.contains(it) } ||
+                FOOTBALL_TIER2_BOOKIE_KEYWORDS.any { norm.contains(it) }
+            SportMode.BASKETBALL -> BASKETBALL_TIER1_KEYWORDS.any { norm.contains(it) }
             SportMode.TENNIS -> TENNIS_MAJOR_KEYWORDS.any { norm.contains(it) }
             else -> PRO_MAJOR_KEYWORDS.any { norm.contains(it) }
         }
-        return if (hits) 0.045 else 0.0
+    }
+
+    /**
+     * Priority bonus for verified Betclic.pt & Betano.pt competitions, and penalty for
+     * obscure non-bookie leagues so every generated slip is effortless to find and place.
+     */
+    fun betclicPopularityBonus(sport: SportMode, competition: String): Double {
+        val norm = competition.lowercase(Locale.ROOT)
+        if (isObscureNonBookieLeague(norm)) return -0.09
+        return when (sport) {
+            SportMode.FOOTBALL -> when {
+                FOOTBALL_TIER1_KEYWORDS.any { norm.contains(it) } -> 0.065
+                FOOTBALL_TIER2_BOOKIE_KEYWORDS.any { norm.contains(it) } -> 0.025
+                else -> -0.04
+            }
+            SportMode.BASKETBALL -> when {
+                BASKETBALL_TIER1_KEYWORDS.any { norm.contains(it) } -> 0.075
+                BASKETBALL_TIER2_KEYWORDS.any { norm.contains(it) } -> 0.01
+                else -> -0.06
+            }
+            SportMode.TENNIS -> if (TENNIS_MAJOR_KEYWORDS.any { norm.contains(it) }) 0.06 else 0.0
+            else -> if (PRO_MAJOR_KEYWORDS.any { norm.contains(it) }) 0.065 else -0.05
+        }
     }
 
     /**
      * Extracts the cleanest, highest-recall single keyword to paste straight into
-     * Betclic.pt's search box (e.g., "Los Angeles Lakers vs Denver Nuggets" -> "Lakers",
+     * Betclic.pt / Betano.pt's search box (e.g., "Los Angeles Lakers vs Denver Nuggets" -> "Lakers",
      * "SL Benfica vs FC Porto" -> "Benfica", "Carlos Alcaraz vs Taylor Fritz" -> "Alcaraz").
      */
     fun extractSearchKeyword(matchLabel: String, sport: SportMode = SportMode.FOOTBALL): String {
@@ -78,19 +147,16 @@ object BetclicMatchFinderHelper {
         if (tokens.isEmpty()) return firstSide
 
         return when (sport) {
-            // In Tennis, player surname is uniquely searchable on Betclic (e.g., "Alcaraz", "Sinner")
             SportMode.TENNIS -> {
                 val surname = tokens.lastOrNull { it.length >= 3 } ?: tokens.last()
                 surname
             }
-            // In Basketball / US Pro Sports, team nickname (last word like "Lakers", "Celtics", "Bruins") is cleanest
             SportMode.BASKETBALL, SportMode.HOCKEY, SportMode.AMERICAN_FOOTBALL, SportMode.BASEBALL -> {
                 val nickname = tokens.lastOrNull { it.length >= 3 && it.lowercase(Locale.ROOT) !in setOf("fc", "bc", "cb", "club") }
                     ?: tokens.last()
                 nickname
             }
             SportMode.MMA -> tokens.lastOrNull { it.length >= 3 } ?: tokens.last()
-            // In Football, skip generic prefixes like "SL", "FC", "SC" and pick the distinctive club name
             SportMode.FOOTBALL -> {
                 val distinctive = tokens.firstOrNull { token ->
                     val low = token.lowercase(Locale.ROOT)
@@ -104,7 +170,7 @@ object BetclicMatchFinderHelper {
     }
 
     /**
-     * Compact Betclic navigation guide showing Sport › Competition › Kickoff/Live › Market Category.
+     * Compact Betclic / Betano PT navigation guide showing Sport › Competition › Kickoff/Live › Market Category.
      */
     fun formatBetclicPath(
         sport: SportMode,
@@ -187,8 +253,8 @@ object BetclicMatchFinderHelper {
 enum class CrossSportSlipType(val code: String, val badgePt: String, val badgeEn: String) {
     BASKET_SAFE(
         code = "EXTRA_BASKET_SAFE",
-        badgePt = "MÚLTIPLA EXTRA 1 • 🏀 BASKET SEGURO",
-        badgeEn = "EXTRA MULTIPLE 1 • 🏀 SAFE BASKETBALL"
+        badgePt = "MÚLTIPLA EXTRA 1 • 🏀 BASKET PRECISÃO",
+        badgeEn = "EXTRA MULTIPLE 1 • 🏀 PRECISION BASKET"
     ),
     TENNIS_ELITE(
         code = "EXTRA_TENNIS_ELITE",
@@ -197,8 +263,8 @@ enum class CrossSportSlipType(val code: String, val badgePt: String, val badgeEn
     ),
     BASKET_TENNIS_COMBO(
         code = "EXTRA_BASKET_TENNIS_COMBO",
-        badgePt = "MÚLTIPLA EXTRA 3 • 🏀+🎾 COMBO HÍBRIDA",
-        badgeEn = "EXTRA MULTIPLE 3 • 🏀+🎾 HYBRID COMBO"
+        badgePt = "MÚLTIPLA EXTRA 3 • 🏀+🎾 COMBO PRECISÃO",
+        badgeEn = "EXTRA MULTIPLE 3 • 🏀+🎾 PRECISION COMBO"
     )
 }
 
@@ -234,9 +300,9 @@ data class CrossSportSlip(
 )
 
 /**
- * Generates 3 dedicated extra multiples focused on Basketball & Tennis games
- * (1 Basket Safe, 1 Tennis Elite, 1 Cross-Sport Basket + Tennis Hybrid) so users
- * always have high-probability Basket & Tennis tickets ready alongside Football.
+ * Generates 3 high-consistency extra multiples focused on Betclic.pt & Betano.pt Basketball & Tennis
+ * (2-leg Basket Precision, 2-leg Tennis Elite, 2-3 leg Cross-Sport Precision Combo) designed for
+ * high daily win-rate rather than low-probability lotteries.
  */
 object CrossSportMultiplesEngine {
 
@@ -253,14 +319,14 @@ object CrossSportMultiplesEngine {
         val basketHealthy = filterHealthyBasket(basketballMatches)
         val tennisHealthy = filterHealthyTennis(tennisMatches)
 
-        // EXTRA 1: Basketball Safe Multiple (2-3 safest NBA/EuroLeague/NCAA picks)
-        val basketSafeLegs = selectBasketSafeLegs(basketHealthy, maxLegs = 3)
+        // EXTRA 1: Basketball Precision Double (2 highest-probability Betclic/Betano PT picks)
+        val basketSafeLegs = selectBasketSafeLegs(basketHealthy, maxLegs = 2)
         if (basketSafeLegs.size >= 2) {
             slips.add(
                 createCrossSlip(
                     type = CrossSportSlipType.BASKET_SAFE,
-                    title = "Múltipla Extra Basket • Pontos Seguros & Favoritos",
-                    subtitle = "Seleções de Basquetebol de alta probabilidade priorizando ligas Betclic (NBA/Euroliga/NCAA)",
+                    title = "Múltipla Extra Basket • Dupla de Precisão",
+                    subtitle = "2 seleções de Basquetebol de altíssima probabilidade em ligas Betclic/Betano PT",
                     selections = basketSafeLegs,
                     stake = stake,
                     stakeMode = stakeMode
@@ -268,14 +334,14 @@ object CrossSportMultiplesEngine {
             )
         }
 
-        // EXTRA 2: Tennis Elite Multiple (2-3 highest probability ATP/WTA Winner / ≥1 Set legs)
-        val tennisEliteLegs = selectTennisEliteLegs(tennisHealthy, maxLegs = 3)
+        // EXTRA 2: Tennis Elite Double (2 highest probability ATP/WTA Winner / ≥1 Set legs)
+        val tennisEliteLegs = selectTennisEliteLegs(tennisHealthy, maxLegs = 2)
         if (tennisEliteLegs.size >= 2) {
             slips.add(
                 createCrossSlip(
                     type = CrossSportSlipType.TENNIS_ELITE,
-                    title = "Múltipla Extra Ténis • Vencedores & ≥1 Set",
-                    subtitle = "Encontros ATP/WTA de maior probabilidade real sem handicaps arriscados",
+                    title = "Múltipla Extra Ténis • Dupla Elite ATP/WTA",
+                    subtitle = "2 encontros ATP/WTA de maior probabilidade real sem handicaps arriscados",
                     selections = tennisEliteLegs,
                     stake = stake,
                     stakeMode = stakeMode
@@ -283,7 +349,7 @@ object CrossSportMultiplesEngine {
             )
         }
 
-        // EXTRA 3: Cross-Sport Hybrid Combo (2 Basket + 2 Tennis, or 3+ legs if one sport is thin)
+        // EXTRA 3: Cross-Sport Precision Combo (max 3 high-probability legs across Basket + Tennis)
         val usedBasketIds = basketSafeLegs.map { it.matchId }.toSet()
         val usedTennisIds = tennisEliteLegs.map { it.matchId }.toSet()
         val comboLegs = selectHybridBasketTennisLegs(
@@ -299,16 +365,16 @@ object CrossSportMultiplesEngine {
                 createCrossSlip(
                     type = CrossSportSlipType.BASKET_TENNIS_COMBO,
                     title = if (hasBoth) {
-                        "Múltipla Extra Híbrida • Basket & Ténis"
+                        "Múltipla Extra Híbrida • Basket & Ténis (${comboLegs.size} jogos)"
                     } else if (comboLegs.first().sport == SportMode.BASKETBALL) {
                         "Múltipla Extra Basket • Valor & 1.ª Parte"
                     } else {
                         "Múltipla Extra Ténis • 1.º Set & Jogos Seguros"
                     },
                     subtitle = if (hasBoth) {
-                        "Combinada cruzada de Basquetebol + Ténis com gestão automática de risco"
+                        "Combinada de precisão (${comboLegs.size} seleções) Basket + Ténis focada em consistência diária"
                     } else {
-                        "Alternativa diversificada com mercados de valor e fácil localização na Betclic"
+                        "Alternativa diversificada de alta taxa de acerto em ligas Betclic/Betano PT"
                     },
                     selections = comboLegs,
                     stake = stake,
@@ -326,8 +392,11 @@ object CrossSportMultiplesEngine {
             val upper = m.rawMatch.liveScoreText.uppercase(Locale.ROOT)
             !(upper.contains("Q4") || upper.contains("4TH") || upper.contains("OT"))
         }.ifEmpty { matches }
-        val nonCaution = open.filter { it.sentiment.level != SentimentLevel.CAUTION }
-        return if (nonCaution.size >= 2) nonCaution else open
+        val bookieVerified = open.filter {
+            BetclicMatchFinderHelper.isBetclicBetanoPtVerified(SportMode.BASKETBALL, it.rawMatch.competicao)
+        }.let { if (it.size >= 2) it else open.filter { m -> !BetclicMatchFinderHelper.isObscureNonBookieLeague(m.rawMatch.competicao) }.ifEmpty { open } }
+        val nonCaution = bookieVerified.filter { it.sentiment.level != SentimentLevel.CAUTION }
+        return if (nonCaution.size >= 2) nonCaution else bookieVerified
     }
 
     private fun filterHealthyTennis(matches: List<TennisMatchAnalysis>): List<TennisMatchAnalysis> {
@@ -348,10 +417,10 @@ object CrossSportMultiplesEngine {
         )
         return pool.mapNotNull { m ->
             val best = m.markets
-                .filter { it.market in allowed && it.trueProbability >= 0.66 && it.odd >= 1.16 }
+                .filter { it.market in allowed && it.trueProbability >= 0.72 && it.odd >= 1.16 }
                 .maxByOrNull { eval ->
                     val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.BASKETBALL, m.rawMatch.competicao)
-                    (eval.trueProbability * 1.25) + (m.sentiment.score / 100.0) * 0.30 + (eval.edge * 0.90) + pop
+                    (eval.trueProbability * 1.45) + (m.sentiment.score / 100.0) * 0.30 + (eval.edge * 0.90) + pop
                 }
                 ?: m.markets.firstOrNull { it.market == BasketballMarketType.OVER_SAFE_1SD }
                 ?: m.markets.firstOrNull { it.market == BasketballMarketType.ALT_TOTAL_SAFE }
@@ -373,7 +442,7 @@ object CrossSportMultiplesEngine {
                 )
             }
         }.sortedByDescending { leg ->
-            leg.trueProbability * 1.25 + (leg.sentimentScore / 100.0) * 0.30 + leg.edge * 0.8 +
+            leg.trueProbability * 1.40 + (leg.sentimentScore / 100.0) * 0.30 + leg.edge * 0.8 +
                 BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.BASKETBALL, leg.competition)
         }.take(min(maxLegs, max(2, pool.size)))
     }
@@ -391,11 +460,11 @@ object CrossSportMultiplesEngine {
         )
         return pool.mapNotNull { m ->
             val best = m.markets
-                .filter { it.market in allowed && it.trueProbability >= 0.64 && it.odd >= 1.15 }
+                .filter { it.market in allowed && it.trueProbability >= 0.68 && it.odd >= 1.15 }
                 .maxByOrNull { eval ->
                     val mlBonus = if (eval.market == TennisMarketType.P1_ML || eval.market == TennisMarketType.P2_ML) 0.04 else 0.0
                     val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, "${m.rawMatch.circuito} ${m.rawMatch.torneio}")
-                    (eval.trueProbability * 1.30) + (m.sentiment.score / 100.0) * 0.32 + (eval.edge * 0.85) + mlBonus + pop
+                    (eval.trueProbability * 1.45) + (m.sentiment.score / 100.0) * 0.32 + (eval.edge * 0.85) + mlBonus + pop
                 }
                 ?: m.markets.filter { it.market in allowed }.maxByOrNull { it.trueProbability }
             best?.let { eval ->
@@ -416,7 +485,7 @@ object CrossSportMultiplesEngine {
                 )
             }
         }.sortedByDescending { leg ->
-            leg.trueProbability * 1.30 + (leg.sentimentScore / 100.0) * 0.32 + leg.edge * 0.8 +
+            leg.trueProbability * 1.45 + (leg.sentimentScore / 100.0) * 0.32 + leg.edge * 0.8 +
                 BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, leg.competition)
         }.take(min(maxLegs, max(2, pool.size)))
     }
@@ -429,29 +498,29 @@ object CrossSportMultiplesEngine {
     ): List<CrossSportLeg> {
         val basketComboAllowed = setOf(
             BasketballMarketType.ALT_TOTAL_SAFE,
+            BasketballMarketType.OVER_SAFE_1SD,
             BasketballMarketType.HT_OVER_SAFE_SD,
             BasketballMarketType.Q1_OVER_SAFE_SD,
             BasketballMarketType.HOME_ML,
-            BasketballMarketType.AWAY_ML,
-            BasketballMarketType.OVER_SAFE_1SD
+            BasketballMarketType.AWAY_ML
         )
         val tennisComboAllowed = setOf(
             TennisMarketType.P1_ML,
             TennisMarketType.P2_ML,
-            TennisMarketType.P1_SET1,
-            TennisMarketType.P2_SET1,
-            TennisMarketType.GAMES_SAFE_OVER,
             TennisMarketType.P1_WIN_A_SET,
-            TennisMarketType.P2_WIN_A_SET
+            TennisMarketType.P2_WIN_A_SET,
+            TennisMarketType.GAMES_SAFE_OVER,
+            TennisMarketType.P1_SET1,
+            TennisMarketType.P2_SET1
         )
 
         val basketPicks = basketPool.mapNotNull { m ->
             val pick = m.markets
-                .filter { it.market in basketComboAllowed && it.trueProbability >= 0.62 && it.odd in 1.18..2.35 }
+                .filter { it.market in basketComboAllowed && it.trueProbability >= 0.68 && it.odd in 1.18..2.15 }
                 .maxByOrNull { eval ->
                     val fresh = if (m.rawMatch.id !in preferUnusedBasketIds) 0.08 else 0.0
                     val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.BASKETBALL, m.rawMatch.competicao)
-                    eval.trueProbability * 1.15 + (m.sentiment.score / 100.0) * 0.25 + eval.edge * 1.10 + fresh + pop
+                    eval.trueProbability * 1.30 + (m.sentiment.score / 100.0) * 0.25 + eval.edge * 1.05 + fresh + pop
                 }
                 ?: m.markets.firstOrNull { it.market == BasketballMarketType.ALT_TOTAL_SAFE }
             pick?.let { eval ->
@@ -473,17 +542,17 @@ object CrossSportMultiplesEngine {
             }
         }.sortedByDescending { leg ->
             val fresh = if (leg.matchId !in preferUnusedBasketIds) 0.10 else 0.0
-            leg.trueProbability + leg.edge + fresh +
+            leg.trueProbability * 1.25 + leg.edge + fresh +
                 BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.BASKETBALL, leg.competition)
         }
 
         val tennisPicks = tennisPool.mapNotNull { m ->
             val pick = m.markets
-                .filter { it.market in tennisComboAllowed && it.trueProbability >= 0.60 && it.odd in 1.18..2.35 }
+                .filter { it.market in tennisComboAllowed && it.trueProbability >= 0.66 && it.odd in 1.18..2.15 }
                 .maxByOrNull { eval ->
                     val fresh = if (m.rawMatch.id !in preferUnusedTennisIds) 0.08 else 0.0
                     val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, "${m.rawMatch.circuito} ${m.rawMatch.torneio}")
-                    eval.trueProbability * 1.15 + (m.sentiment.score / 100.0) * 0.25 + eval.edge * 1.10 + fresh + pop
+                    eval.trueProbability * 1.30 + (m.sentiment.score / 100.0) * 0.25 + eval.edge * 1.05 + fresh + pop
                 }
                 ?: m.markets.filter { it.market in tennisComboAllowed }.maxByOrNull { it.trueProbability }
             pick?.let { eval ->
@@ -505,18 +574,22 @@ object CrossSportMultiplesEngine {
             }
         }.sortedByDescending { leg ->
             val fresh = if (leg.matchId !in preferUnusedTennisIds) 0.10 else 0.0
-            leg.trueProbability + leg.edge + fresh +
+            leg.trueProbability * 1.25 + leg.edge + fresh +
                 BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, leg.competition)
         }
 
+        // Precision 3-leg cap (e.g., 2 best Basket + 1 best Tennis or 1 Basket + 2 Tennis) for high hit-rate!
         return when {
             basketPicks.isNotEmpty() && tennisPicks.isNotEmpty() -> {
-                val bTake = basketPicks.take(2)
-                val tTake = tennisPicks.take(2)
-                (bTake + tTake).take(4)
+                val topBasket = basketPicks.first()
+                val topTennis = tennisPicks.first()
+                val thirdCandidates = listOfNotNull(basketPicks.getOrNull(1), tennisPicks.getOrNull(1))
+                    .filter { it.trueProbability >= 0.68 }
+                    .maxByOrNull { it.trueProbability + it.edge }
+                listOfNotNull(topBasket, topTennis, thirdCandidates)
             }
-            basketPicks.size >= 2 -> basketPicks.take(3)
-            tennisPicks.size >= 2 -> tennisPicks.take(3)
+            basketPicks.size >= 2 -> basketPicks.take(2)
+            tennisPicks.size >= 2 -> tennisPicks.take(2)
             else -> emptyList()
         }
     }

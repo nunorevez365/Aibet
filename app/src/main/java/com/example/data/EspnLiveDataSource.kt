@@ -76,20 +76,51 @@ class EspnLiveDataSource {
     )
 
     private val leagueCatalog = listOf(
+        // Portugal (Betclic.pt & Betano.pt)
         LeagueConfig("por.1", "Liga Portugal Betclic", 1.35, 1640.0),
-        LeagueConfig("eng.1", "Premier League", 1.48, 1740.0),
-        LeagueConfig("esp.1", "LaLiga", 1.34, 1710.0),
-        LeagueConfig("ger.1", "Bundesliga", 1.56, 1700.0),
-        LeagueConfig("ita.1", "Serie A", 1.32, 1700.0),
-        LeagueConfig("fra.1", "Ligue 1", 1.38, 1660.0),
+        LeagueConfig("por.2", "Liga Portugal 2", 1.28, 1500.0),
+        LeagueConfig("por.taca.portugal", "Taça de Portugal", 1.38, 1580.0),
+        LeagueConfig("por.taca.liga", "Taça da Liga", 1.38, 1580.0),
+        // UEFA & Seleções
         LeagueConfig("uefa.champions", "UEFA Champions League", 1.48, 1780.0),
         LeagueConfig("uefa.europa", "UEFA Europa League", 1.42, 1690.0),
         LeagueConfig("uefa.europa.conf", "UEFA Conference League", 1.38, 1620.0),
-        LeagueConfig("ned.1", "Eredivisie", 1.55, 1620.0),
+        LeagueConfig("uefa.nations", "UEFA Nations League", 1.35, 1700.0),
+        // Top 5 Europa + 2.ªs Divisões & Taças (sempre na Betclic & Betano PT)
+        LeagueConfig("eng.1", "Premier League", 1.48, 1740.0),
+        LeagueConfig("eng.2", "Championship", 1.36, 1590.0),
         LeagueConfig("eng.fa", "FA Cup", 1.40, 1660.0),
         LeagueConfig("eng.league_cup", "EFL Cup", 1.40, 1660.0),
+        LeagueConfig("esp.1", "LaLiga", 1.34, 1710.0),
+        LeagueConfig("esp.2", "LaLiga 2", 1.24, 1540.0),
         LeagueConfig("esp.copa_del_rey", "Copa del Rey", 1.38, 1650.0),
-        LeagueConfig("uefa.nations", "UEFA Nations League", 1.35, 1700.0)
+        LeagueConfig("ita.1", "Serie A", 1.32, 1700.0),
+        LeagueConfig("ita.2", "Serie B", 1.26, 1530.0),
+        LeagueConfig("ita.coppa_italia", "Coppa Italia", 1.36, 1650.0),
+        LeagueConfig("ger.1", "Bundesliga", 1.56, 1700.0),
+        LeagueConfig("ger.2", "2. Bundesliga", 1.50, 1560.0),
+        LeagueConfig("ger.dfb_pokal", "DFB-Pokal", 1.52, 1640.0),
+        LeagueConfig("fra.1", "Ligue 1", 1.38, 1660.0),
+        LeagueConfig("fra.2", "Ligue 2", 1.24, 1520.0),
+        LeagueConfig("fra.coupe_de_france", "Coupe de France", 1.40, 1600.0),
+        // Principais Ligas Europeias Betclic.pt & Betano.pt
+        LeagueConfig("ned.1", "Eredivisie", 1.55, 1620.0),
+        LeagueConfig("bel.1", "Pro League Bélgica", 1.44, 1590.0),
+        LeagueConfig("tur.1", "Turquia Süper Lig", 1.44, 1590.0),
+        LeagueConfig("sco.1", "Escócia Premiership", 1.40, 1550.0),
+        LeagueConfig("gre.1", "Grécia Super League", 1.32, 1540.0),
+        LeagueConfig("aut.1", "Áustria Bundesliga", 1.46, 1560.0),
+        LeagueConfig("sui.1", "Suíça Super League", 1.46, 1550.0),
+        LeagueConfig("den.1", "Dinamarca Superliga", 1.44, 1550.0),
+        LeagueConfig("pol.1", "Polónia Ekstraklasa", 1.34, 1510.0),
+        // Américas & Arábia (Betclic.pt & Betano.pt)
+        LeagueConfig("bra.1", "Brasileirão Série A", 1.30, 1620.0),
+        LeagueConfig("arg.1", "Argentina Liga Profesional", 1.18, 1580.0),
+        LeagueConfig("ksa.1", "Arábia Saudita Pro League", 1.48, 1560.0),
+        LeagueConfig("conmebol.libertadores", "Copa Libertadores", 1.32, 1630.0),
+        LeagueConfig("conmebol.sudamericana", "Copa Sudamericana", 1.26, 1560.0),
+        LeagueConfig("usa.1", "MLS", 1.50, 1560.0),
+        LeagueConfig("mex.1", "México Liga MX", 1.40, 1570.0)
     )
 
     private val extendedCatalogBySlug: Map<String, LeagueConfig> = (
@@ -213,27 +244,35 @@ class EspnLiveDataSource {
     suspend fun fetchConfirmedMatches(selectedCycleInfo: TemporalCycleInfo): EspnFetchPayload =
         withContext(Dispatchers.IO) {
             val allowedDatesWet = selectedCycleInfo.exactDatesIso.toSet()
-            val compactDays = selectedCycleInfo.exactDatesIso
-                .mapNotNull { isoToCompactDate(it) }
-                .distinct()
+            // Expand query days by -1/+1 around selected Lisbon dates so US-Eastern ESPN buckets
+            // NEVER miss late-evening European or post-midnight Americas games; strict Europe/Lisbon
+            // filtering still guarantees only matches on `allowedDatesWet` are kept.
+            val compactDays = expandCompactDaysAround(selectedCycleInfo.exactDatesIso)
 
+            val tier1PrioritySlugs = setOf(
+                "por.1", "por.2", "por.taca.portugal", "por.taca.liga",
+                "uefa.champions", "uefa.europa", "uefa.europa.conf", "uefa.nations",
+                "eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "ned.1", "bel.1", "tur.1"
+            )
             val orderedLeagues = if (selectedCycleInfo.cycle == TemporalCycle.CYCLE_A_MIDWEEK) {
-                val prioritySlugs = setOf("uefa.champions", "uefa.europa", "uefa.europa.conf", "eng.league_cup", "esp.copa_del_rey", "uefa.nations")
-                leagueCatalog.sortedBy { if (it.slug in prioritySlugs) 0 else 1 }
+                val midweekSlugs = setOf("uefa.champions", "uefa.europa", "uefa.europa.conf", "eng.league_cup", "esp.copa_del_rey", "por.taca.portugal", "por.taca.liga", "uefa.nations")
+                leagueCatalog.sortedBy { if (it.slug in midweekSlugs) 0 else if (it.slug in tier1PrioritySlugs) 1 else 2 }
             } else {
-                leagueCatalog
+                leagueCatalog.sortedBy { if (it.slug in tier1PrioritySlugs) 0 else 1 }
             }
 
             val successHttp = AtomicInteger(0)
             val failedHttp = AtomicInteger(0)
 
-            val outcomes = fetchAcrossLeagues(
-                leagues = orderedLeagues,
-                compactDays = compactDays,
-                allowedDatesWet = allowedDatesWet,
-                successHttp = successHttp,
-                failedHttp = failedHttp
-            )
+            val outcomes = withTimeoutOrNull(13_500L) {
+                fetchAcrossLeagues(
+                    leagues = orderedLeagues,
+                    compactDays = compactDays,
+                    allowedDatesWet = allowedDatesWet,
+                    successHttp = successHttp,
+                    failedHttp = failedHttp
+                )
+            } ?: emptyList()
 
             val allDatedMatches = outcomes.flatMap { it.matches }
             val allSources = outcomes.mapNotNull { it.source }.distinctBy { it.uri }
@@ -242,12 +281,21 @@ class EspnLiveDataSource {
                 .distinct()
                 .sorted()
 
-            // Prioritize live ("in") games first, then upcoming ("pre") strictly chronologically by Portugal hour
+            // Prioritize live ("in") games first, then Tier-1 PT/EU Betclic/Betano leagues, then kickoff time
             val sortedMatches = allDatedMatches
-                .sortedWith(compareByDescending<DatedMatch> { it.isLive }.thenBy { it.kickoffMillis })
+                .sortedWith(
+                    compareByDescending<DatedMatch> { it.isLive }
+                        .thenByDescending {
+                            com.example.quant.BetclicMatchFinderHelper.betclicPopularityBonus(
+                                com.example.quant.SportMode.FOOTBALL,
+                                it.match.competicao
+                            )
+                        }
+                        .thenBy { it.kickoffMillis }
+                )
                 .map { it.match }
                 .distinctBy { "${it.equipaCasa.lowercase(Locale.ROOT)}_${it.equipaFora.lowercase(Locale.ROOT)}" }
-                .take(14)
+                .take(36)
 
             val diag = when {
                 sortedMatches.size >= 2 -> null
@@ -303,19 +351,13 @@ class EspnLiveDataSource {
                 .distinct()
             val todayWetIso = formatDateToPortugalIso(Date())
             val includesToday = todayWetIso in allowedDatesWet
+            val globalQueryDays = expandCompactDaysAround(todayCycleInfo.exactDatesIso)
             val lisbonCal = Calendar.getInstance(TimeZone.getTimeZone("Europe/Lisbon"))
-            val lisbonHour = lisbonCal.get(Calendar.HOUR_OF_DAY)
-            val yesterdayCompact = if (includesToday && lisbonHour < 6) {
+            val yesterdayCompact = run {
                 val prev = (lisbonCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
                 SimpleDateFormat("yyyyMMdd", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("Europe/Lisbon")
                 }.format(prev.time)
-            } else {
-                null
-            }
-            val globalQueryDays = buildList {
-                addAll(compactDays)
-                if (yesterdayCompact != null && yesterdayCompact !in this) add(yesterdayCompact)
             }
             val cacheBuster = System.currentTimeMillis() / 5_000L
 
@@ -512,6 +554,12 @@ class EspnLiveDataSource {
                         defaultAvgGoalsPerTeam = 1.35,
                         baseElo = 1560.0
                     )
+                    // Skip obscure college/youth/reserve leagues pulled from soccer/all that don't exist on Betclic/Betano PT
+                    if (slug !in extendedCatalogBySlug &&
+                        com.example.quant.BetclicMatchFinderHelper.isObscureNonBookieLeague(config.displayName)
+                    ) {
+                        continue
+                    }
                     val standings = standingsCache[slug].orEmpty()
                     allDated.addAll(
                         parseScoreboardEvents(
@@ -615,7 +663,7 @@ class EspnLiveDataSource {
         successHttp: AtomicInteger,
         failedHttp: AtomicInteger
     ): List<LeagueFetchOutcome> = coroutineScope {
-        val semaphore = Semaphore(8)
+        val semaphore = Semaphore(16)
 
         val jobs = leagues.map { league ->
             async {
@@ -626,7 +674,7 @@ class EspnLiveDataSource {
                     // 1. Query day-by-day using single-date `?dates=YYYYMMDD` (avoids ESPN HTTP 400 on hyphenated ranges)
                     for (dayCompact in compactDays) {
                         val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/${league.slug}/scoreboard?dates=$dayCompact"
-                        val body = semaphore.withPermit { httpGet(url, successHttp, failedHttp) } ?: continue
+                        val body = semaphore.withPermit { httpGet(url, successHttp, failedHttp, timeoutMs = 4_800) } ?: continue
                         collectScoreboardEvents(body, uniqueEventsById, observedDates)
                     }
 
@@ -1406,6 +1454,28 @@ class EspnLiveDataSource {
     internal fun isoToCompactDate(isoDate: String): String? {
         val cleaned = isoDate.trim().replace("-", "")
         return if (cleaned.length == 8 && cleaned.all { it.isDigit() }) cleaned else null
+    }
+
+    /**
+     * Expands selected Portugal WET/WEST ISO dates to include (D-1, D, D+1) compact query buckets
+     * so ESPN's US-Eastern day partitioning never omits post-midnight or early-morning Betclic/Betano games.
+     */
+    internal fun expandCompactDaysAround(isoDates: List<String>): List<String> {
+        val tz = TimeZone.getTimeZone("Europe/Lisbon")
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+        val compactFmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = tz }
+        val set = LinkedHashSet<String>()
+        for (iso in isoDates) {
+            val d = runCatching { isoFmt.parse(iso) }.getOrNull() ?: continue
+            for (delta in listOf(-1, 0, 1)) {
+                val cal = Calendar.getInstance(tz).apply {
+                    time = d
+                    add(Calendar.DAY_OF_MONTH, delta)
+                }
+                set.add(compactFmt.format(cal.time))
+            }
+        }
+        return set.toList()
     }
 
     private fun formatIsoToShortPt(isoDate: String): String {

@@ -29,9 +29,9 @@ object QuantEngine {
     const val DIXON_COLES_RHO = -0.13
     const val ELO_HOME_ADVANTAGE = 65.0
     const val MONTE_CARLO_ITERATIONS = 100_000
-    const val DEFAULT_BANKROLL_EUR = 100.0
+    const val DEFAULT_BANKROLL_EUR = 10.0
     const val DEFAULT_FREEBET_EUR = 5.0
-    const val DEFAULT_RISK_PERCENT_PER_BET = 3.0
+    const val DEFAULT_RISK_PERCENT_PER_BET = 5.0
     val RISK_PERCENT_PRESETS = listOf(2.0, 3.0, 5.0, 10.0)
     private const val QUARTER_KELLY_MULTIPLIER = 0.25
     private const val MAX_KELLY_CAP = 0.10
@@ -786,9 +786,11 @@ object QuantEngine {
     }
 
     /**
-     * Probability-First + Market-Sentiment + Self-Learning Adaptive 3-Slip Portfolio Builder.
-     * Automatically adapts leg selection, market-family weights, and minimum Betclic odds margin
-     * from [adaptiveProfile] whenever historical settled slips miss or excel.
+     * Probability-First + Market-Sentiment + Self-Learning Adaptive 6-Slip Zero-Repeat Portfolio Builder (v2.7.0).
+     * Eliminates correlated multi-slip blowups by reserving unique matches per slip (0 repeated matches whenever
+     * >= 12 matches are available, and never repeating the same match+market family even on quiet days).
+     * Automatically blocks repeatedly losing market families, penalizes cold leagues, and tightens odd caps
+     * whenever [adaptiveProfile] detects negative ROI or a losing streak.
      */
     fun buildAnalysisBundle(
         fetchResult: GroundedFetchResult,
@@ -799,9 +801,8 @@ object QuantEngine {
     ): AnalysisBundle {
         val safeBudget = totalBudget.coerceAtLeast(1.0)
         val analyzedMatches = fetchResult.matches.map { analyzeMatch(it, adaptiveProfile) }
-        val (stake1, stake2, stake3, protectedCash) = computeStakeAllocation(stakeMode, safeBudget, riskPercentPerBet)
 
-        val highProbMarkets = setOf(
+        val anchorMarkets = setOf(
             MarketType.DOUBLE_CHANCE_1X,
             MarketType.DOUBLE_CHANCE_X2,
             MarketType.OVER_15,
@@ -810,13 +811,47 @@ object QuantEngine {
             MarketType.AWAY_WIN,
             MarketType.DOUBLE_CHANCE_12
         )
+        val protectionMarkets = setOf(
+            MarketType.DOUBLE_CHANCE_1X,
+            MarketType.DOUBLE_CHANCE_X2,
+            MarketType.HOME_WIN,
+            MarketType.AWAY_WIN,
+            MarketType.DOUBLE_CHANCE_12,
+            MarketType.UNDER_35
+        )
+        val safeGoalsMarkets = setOf(
+            MarketType.OVER_15,
+            MarketType.UNDER_35,
+            MarketType.UNDER_25,
+            MarketType.OVER_25
+        )
+        val allNonDrawMarkets = setOf(
+            MarketType.DOUBLE_CHANCE_1X,
+            MarketType.DOUBLE_CHANCE_X2,
+            MarketType.DOUBLE_CHANCE_12,
+            MarketType.OVER_15,
+            MarketType.UNDER_35,
+            MarketType.HOME_WIN,
+            MarketType.AWAY_WIN,
+            MarketType.UNDER_25,
+            MarketType.OVER_25,
+            MarketType.BTTS,
+            MarketType.BTTS_NO
+        )
 
-        fun famReliability(eval: MarketEvaluation): Double {
-            val fam = AdaptiveQuantCalibrator.classifyFootballMarketFamily(eval.market.name)
-            return adaptiveProfile.reliabilityFor(fam)
-        }
+        fun famOf(eval: MarketEvaluation): String =
+            AdaptiveQuantCalibrator.classifyFootballMarketFamily(eval.market.name)
 
-        // Anti-Trap & Live-Playability Pool: exclude late live matches (>=78') and CAUTION traps
+        fun famReliability(eval: MarketEvaluation): Double =
+            adaptiveProfile.reliabilityFor(famOf(eval))
+
+        fun isBlocked(eval: MarketEvaluation): Boolean =
+            adaptiveProfile.isMarketBlocked(famOf(eval))
+
+        fun leagueRel(competition: String): Double =
+            adaptiveProfile.leagueReliabilityFor(competition)
+
+        // Anti-Trap, Betclic/Betano PT Verification & Live-Playability Pool
         fun isLateLockedLive(m: MatchQuantAnalysis): Boolean {
             if (m.rawMatch.isKickoffElapsedNoFeed) return true
             if (!m.rawMatch.isLive) return false
@@ -824,148 +859,457 @@ object QuantEngine {
             val minute = minMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 35
             return minute >= 78
         }
+
         val playablePool = analyzedMatches.filter { !isLateLockedLive(it) }
             .ifEmpty { analyzedMatches }
-        val nonCautionPool = playablePool.filter { it.sentiment.level != SentimentLevel.CAUTION }
-            .let { if (it.size >= 2) it else playablePool }
+        val bookieVerifiedPool = playablePool.filter {
+            BetclicMatchFinderHelper.isBetclicBetanoPtVerified(SportMode.FOOTBALL, it.rawMatch.competicao)
+        }.let { if (it.size >= 4) it else playablePool }
+        val nonCautionPool = bookieVerifiedPool.filter { it.sentiment.level != SentimentLevel.CAUTION }
+            .let { if (it.size >= 4) it else bookieVerifiedPool }
 
-        // Adaptive hit-probability floor & odd margin floors
-        val slip1ProbFloor = (0.68 + (adaptiveProfile.minSelectionProbFloor - 0.50).coerceAtLeast(0.0) * 0.50).coerceIn(0.66, 0.74)
-        val slip2OddMin = adaptiveProfile.minOddMargin.coerceIn(1.30, 1.50)
-        val slip2ProbFloor = adaptiveProfile.minSelectionProbFloor.coerceIn(0.52, 0.62)
+        val isDefensive = adaptiveProfile.modeBadge == "AUTO-DEFESA"
+        val adaptiveMaxOdd = adaptiveProfile.maxSelectionOdd.coerceIn(1.65, 2.15)
+        val adaptiveMinOdd = adaptiveProfile.minOddMargin.coerceIn(1.14, 1.32)
+        val probBoost = if (isDefensive) 0.03 else 0.0
 
-        // BOLETIM 1: Alta Probabilidade & Consenso (2-3 jogos, ZERO Empates X)
-        val slip1Candidates = nonCautionPool.mapNotNull { m ->
-            val pool = m.markets.filter {
-                it.market in highProbMarkets &&
-                    it.trueProbability >= slip1ProbFloor &&
-                    it.odd >= 1.18
-            }.ifEmpty {
-                m.markets.filter { it.market != MarketType.DRAW && it.trueProbability >= 0.64 && it.odd >= 1.16 }
-            }.ifEmpty {
-                m.markets.filter { it.market != MarketType.DRAW && it.odd >= 1.12 }
-            }
-            pool.maxByOrNull { eval ->
-                val antiJuiceBonus = if (eval.edge >= 0.0) eval.edge * 1.25 else eval.edge * 1.65
-                val betclicPop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.FOOTBALL, m.rawMatch.competicao)
-                ((eval.trueProbability * 1.38) + (m.sentiment.score / 100.0) * 0.38 * adaptiveProfile.sentimentWeight + antiJuiceBonus + betclicPop) * famReliability(eval)
-            }
-        }.sortedByDescending {
-            val betclicPop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.FOOTBALL, it.competition)
-            (it.trueProbability * 1.32 + (it.sentimentScore / 100.0) * 0.36 + (it.edge * 0.95) + betclicPop) * famReliability(it)
-        }
-        val slip1Legs = slip1Candidates.take(min(3, max(2, slip1Candidates.size)))
-        val slip1MatchIds = slip1Legs.map { it.matchId }.toSet()
+        // Strict Zero-Repeat Reservation Trackers across all 6 slips
+        val usedMatchIds = LinkedHashSet<String>()
+        val usedMatchFamilyKeys = LinkedHashSet<String>()
+        val usedMatchMarketKeys = LinkedHashSet<String>()
+        val matchUsageCount = LinkedHashMap<String, Int>()
 
-        // BOLETIM 2: Valor +EV & Margem de Odd Betclic (garante margem de odd >= slip2OddMin)
-        val slip2BasePool = if (nonCautionPool.size >= 5) {
-            val fresh = nonCautionPool.filter { it.rawMatch.id !in slip1MatchIds }
-            if (fresh.size >= 3) fresh else nonCautionPool
-        } else {
-            nonCautionPool
-        }
-        val slip2Candidates = slip2BasePool.mapNotNull { m ->
-            val pool = m.markets.filter {
-                it.market != MarketType.DRAW &&
-                    it.trueProbability >= slip2ProbFloor &&
-                    it.odd in slip2OddMin..2.40
-            }.ifEmpty {
-                m.markets.filter { it.market != MarketType.DRAW && it.trueProbability >= 0.48 && it.odd >= 1.28 }
-            }.ifEmpty {
-                m.markets.filter { it.market != MarketType.DRAW }
+        fun scoreEval(
+            m: MatchQuantAnalysis,
+            eval: MarketEvaluation,
+            probWeight: Double,
+            edgeWeight: Double,
+            sentimentBoost: Double,
+            preferValueBonus: Boolean
+        ): Double {
+            val fam = famOf(eval)
+            val rel = adaptiveProfile.reliabilityFor(fam)
+            val lRel = leagueRel(m.rawMatch.competicao)
+            val blockedPenalty = if (adaptiveProfile.isMarketBlocked(fam)) 0.45 else 1.0
+            val boostedBonus = if (fam in adaptiveProfile.boostedMarketFamilies) 0.05 else 0.0
+            val antiJuice = if (eval.edge >= 0.0) eval.edge * edgeWeight else eval.edge * (edgeWeight * 1.25)
+            val valBonus = if (preferValueBonus && eval.isValueOdd) 0.08 else 0.0
+            val popBonus = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.FOOTBALL, m.rawMatch.competicao)
+            val sweetSpotBonus = when {
+                eval.odd in 1.42..1.68 -> 0.16
+                eval.odd in 1.35..1.42 -> 0.08
+                eval.odd in 1.68..1.85 -> 0.07
+                else -> 0.0
             }
-            pool.maxByOrNull { eval ->
-                val directFavBonus = if (eval.market == MarketType.HOME_WIN || eval.market == MarketType.AWAY_WIN) 0.05 else 0.0
-                val freshMatchBonus = if (m.rawMatch.id !in slip1MatchIds) 0.06 else 0.0
-                val valueBonus = if (eval.isValueOdd) 0.09 else 0.0
-                val betclicPop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.FOOTBALL, m.rawMatch.competicao)
-                ((eval.trueProbability * 1.05) + (m.sentiment.score / 100.0) * 0.32 * adaptiveProfile.sentimentWeight + (eval.edge * 1.55) + directFavBonus + freshMatchBonus + valueBonus + betclicPop) * famReliability(eval)
-            }
-        }.sortedByDescending {
-            val betclicPop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.FOOTBALL, it.competition)
-            (it.trueProbability * 1.02 + (it.sentimentScore / 100.0) * 0.30 + it.edge * 1.45 + betclicPop) * famReliability(it)
-        }
-        val slip2Legs = slip2Candidates.take(min(3, max(2, slip2Candidates.size)))
-
-        // BOLETIM 3: Múltipla Otimizada (Base 4 jogos / Completa) — Prioriza +EV com margem de odd rentável
-        val slip3Candidates = analyzedMatches.mapNotNull { m ->
-            val pool = m.markets.filter {
-                it.market != MarketType.DRAW &&
-                    it.trueProbability >= 0.48 &&
-                    it.odd in slip2OddMin..2.75
-            }.ifEmpty {
-                m.markets.filter { it.market != MarketType.DRAW && it.odd >= 1.25 }
-            }
-            pool.maxByOrNull { eval ->
-                val valueBonus = if (eval.isValueOdd) 0.08 else 0.0
-                ((eval.trueProbability * 0.88) + (m.sentiment.score / 100.0) * 0.28 + (eval.edge * 1.50) + valueBonus) * famReliability(eval)
-            } ?: m.markets.firstOrNull { it.market != MarketType.DRAW }
-        }.sortedByDescending {
-            (it.trueProbability + (it.sentimentScore / 100.0) * 0.26 + it.edge * 1.30) * famReliability(it)
+            val rawScore = (eval.trueProbability * probWeight) +
+                (m.sentiment.score / 100.0) * sentimentBoost * adaptiveProfile.sentimentWeight +
+                antiJuice + valBonus + boostedBonus + popBonus + sweetSpotBonus
+            return rawScore * rel * lRel * blockedPenalty
         }
 
-        val slip3BaseLegs = slip3Candidates.take(min(4, max(3, slip3Candidates.size)))
-        val slip3FullLegs = slip3Candidates
+        fun pickBestMarketForMatch(
+            m: MatchQuantAnalysis,
+            preferredMarkets: Set<MarketType>,
+            probFloor: Double,
+            minOdd: Double,
+            maxOdd: Double,
+            probWeight: Double,
+            edgeWeight: Double,
+            sentimentBoost: Double,
+            preferValueBonus: Boolean,
+            requireUnusedFamily: Boolean
+        ): MarketEvaluation? {
+            fun eligible(eval: MarketEvaluation): Boolean {
+                if (eval.market == MarketType.DRAW) return false
+                val mkKey = "${m.rawMatch.id}:${eval.market.name}"
+                if (mkKey in usedMatchMarketKeys) return false
+                if (requireUnusedFamily) {
+                    val famKey = "${m.rawMatch.id}:${famOf(eval)}"
+                    if (famKey in usedMatchFamilyKeys) return false
+                }
+                return true
+            }
+
+            val eligibleAll = m.markets.filter(::eligible)
+            if (eligibleAll.isEmpty()) return null
+
+            // Prefer non-blocked markets first so adaptive cooldown genuinely shifts away from losing markets!
+            val nonBlocked = eligibleAll.filter { !isBlocked(it) }.ifEmpty { eligibleAll }
+
+            val tier1 = nonBlocked.filter {
+                it.market in preferredMarkets &&
+                    it.trueProbability >= probFloor &&
+                    it.odd in minOdd..maxOdd
+            }
+            val tier2 = tier1.ifEmpty {
+                nonBlocked.filter {
+                    it.market in anchorMarkets &&
+                        it.trueProbability >= (probFloor - 0.06).coerceAtLeast(0.60) &&
+                        it.odd in 1.14..maxOdd
+                }
+            }
+            val tier3 = tier2.ifEmpty {
+                nonBlocked.filter {
+                    it.trueProbability >= 0.58 && it.odd in 1.12..(maxOdd + 0.15)
+                }
+            }
+            val finalPool = tier3.ifEmpty {
+                nonBlocked.filter { it.odd >= 1.12 }.ifEmpty { nonBlocked }
+            }
+
+            return finalPool.maxByOrNull {
+                scoreEval(m, it, probWeight, edgeWeight, sentimentBoost, preferValueBonus)
+            }
+        }
+
+        fun selectDistinctLegsForSlip(
+            targetLegs: Int,
+            preferredMarkets: Set<MarketType>,
+            probFloor: Double,
+            minOdd: Double,
+            maxOdd: Double,
+            probWeight: Double,
+            edgeWeight: Double,
+            sentimentBoost: Double,
+            preferValueBonus: Boolean,
+            allowSecondaryMarketReuseOnQuietDay: Boolean
+        ): List<MarketEvaluation> {
+            val chosen = mutableListOf<MarketEvaluation>()
+            val chosenMatchIdsThisSlip = LinkedHashSet<String>()
+
+            // PASS 1A: Pick Leg 1 from strictly fresh matches (ZERO overlap with any previous slip!)
+            val freshLeg1 = nonCautionPool
+                .filter { it.rawMatch.id !in usedMatchIds }
+                .mapNotNull { m ->
+                    pickBestMarketForMatch(
+                        m = m,
+                        preferredMarkets = preferredMarkets,
+                        probFloor = probFloor,
+                        minOdd = minOdd,
+                        maxOdd = maxOdd,
+                        probWeight = probWeight,
+                        edgeWeight = edgeWeight,
+                        sentimentBoost = sentimentBoost,
+                        preferValueBonus = preferValueBonus,
+                        requireUnusedFamily = false
+                    )?.let { m to it }
+                }
+                .sortedByDescending { (m, eval) ->
+                    scoreEval(m, eval, probWeight, edgeWeight, sentimentBoost, preferValueBonus)
+                }
+
+            freshLeg1.firstOrNull()?.let { (m1, eval1) ->
+                chosen.add(eval1)
+                chosenMatchIdsThisSlip.add(m1.rawMatch.id)
+            }
+
+            // PASS 1B: Pick Leg 2 with complementary odd so combined slip hits the ~@2.02-@2.50 +10% target corridor
+            if (chosen.size < targetLegs) {
+                val leg1Odd = chosen.firstOrNull()?.odd ?: 1.42
+                val idealLeg2MinOdd = (2.04 / leg1Odd.coerceAtLeast(1.15)).coerceIn(minOdd, maxOdd)
+                val freshLeg2 = nonCautionPool
+                    .filter { it.rawMatch.id !in usedMatchIds && it.rawMatch.id !in chosenMatchIdsThisSlip }
+                    .mapNotNull { m ->
+                        pickBestMarketForMatch(
+                            m = m,
+                            preferredMarkets = preferredMarkets,
+                            probFloor = (probFloor - 0.05).coerceAtLeast(0.56),
+                            minOdd = idealLeg2MinOdd,
+                            maxOdd = maxOdd,
+                            probWeight = probWeight,
+                            edgeWeight = edgeWeight,
+                            sentimentBoost = sentimentBoost,
+                            preferValueBonus = preferValueBonus,
+                            requireUnusedFamily = false
+                        )?.let { m to it }
+                    }
+                    .sortedByDescending { (m, eval) ->
+                        val comb = leg1Odd * eval.odd
+                        val targetBonus = if (comb in 2.02..2.55) 0.16 else 0.0
+                        scoreEval(m, eval, probWeight, edgeWeight, sentimentBoost, preferValueBonus) + targetBonus
+                    }
+                for ((m, eval) in freshLeg2) {
+                    if (chosen.size >= targetLegs) break
+                    chosen.add(eval)
+                    chosenMatchIdsThisSlip.add(m.rawMatch.id)
+                }
+            }
+
+            // PASS 2: If fewer fresh matches exist in nonCautionPool, try remaining fresh matches in bookieVerifiedPool
+            if (chosen.size < targetLegs) {
+                val leg1Odd = chosen.firstOrNull()?.odd ?: 1.42
+                val idealLeg2MinOdd = (2.04 / leg1Odd.coerceAtLeast(1.15)).coerceIn(minOdd, maxOdd)
+                val extraFresh = bookieVerifiedPool
+                    .filter { it.rawMatch.id !in usedMatchIds && it.rawMatch.id !in chosenMatchIdsThisSlip }
+                    .mapNotNull { m ->
+                        pickBestMarketForMatch(
+                            m = m,
+                            preferredMarkets = preferredMarkets,
+                            probFloor = (probFloor - 0.05).coerceAtLeast(0.56),
+                            minOdd = idealLeg2MinOdd,
+                            maxOdd = maxOdd,
+                            probWeight = probWeight,
+                            edgeWeight = edgeWeight,
+                            sentimentBoost = sentimentBoost,
+                            preferValueBonus = preferValueBonus,
+                            requireUnusedFamily = false
+                        )?.let { m to it }
+                    }
+                    .sortedByDescending { (m, eval) ->
+                        scoreEval(m, eval, probWeight, edgeWeight, sentimentBoost, preferValueBonus)
+                    }
+                for ((m, eval) in extraFresh) {
+                    if (chosen.size >= targetLegs) break
+                    chosen.add(eval)
+                    chosenMatchIdsThisSlip.add(m.rawMatch.id)
+                }
+            }
+
+            // PASS 3 (Quiet-day fallback only): NEVER repeat the same market or market family; max 2 uses per match
+            if (chosen.size < targetLegs && allowSecondaryMarketReuseOnQuietDay) {
+                val reuseCandidates = nonCautionPool
+                    .filter {
+                        it.rawMatch.id !in chosenMatchIdsThisSlip &&
+                            (matchUsageCount[it.rawMatch.id] ?: 0) < 2
+                    }
+                    .mapNotNull { m ->
+                        pickBestMarketForMatch(
+                            m = m,
+                            preferredMarkets = preferredMarkets,
+                            probFloor = (probFloor - 0.03).coerceAtLeast(0.62),
+                            minOdd = minOdd,
+                            maxOdd = maxOdd,
+                            probWeight = probWeight,
+                            edgeWeight = edgeWeight,
+                            sentimentBoost = sentimentBoost,
+                            preferValueBonus = preferValueBonus,
+                            requireUnusedFamily = true
+                        )?.let { m to it }
+                    }
+                    .sortedByDescending { (m, eval) ->
+                        scoreEval(m, eval, probWeight, edgeWeight, sentimentBoost, preferValueBonus)
+                    }
+                for ((m, eval) in reuseCandidates) {
+                    if (chosen.size >= targetLegs) break
+                    chosen.add(eval)
+                    chosenMatchIdsThisSlip.add(m.rawMatch.id)
+                }
+            }
+
+            // Reserve chosen matches & market families globally
+            for (leg in chosen) {
+                usedMatchIds.add(leg.matchId)
+                usedMatchFamilyKeys.add("${leg.matchId}:${famOf(leg)}")
+                usedMatchMarketKeys.add("${leg.matchId}:${leg.market.name}")
+                matchUsageCount[leg.matchId] = (matchUsageCount[leg.matchId] ?: 0) + 1
+            }
+            return chosen
+        }
 
         val adaptiveTag = if (adaptiveProfile.settledCount >= 2) " • ${adaptiveProfile.modeBadge}" else ""
+        val goalsBlocked = adaptiveProfile.isMarketBlocked(AdaptiveQuantCalibrator.FAMILY_FOOTBALL_GOALS)
 
-        val slip1 = buildSlip(
+        data class SlipBlueprint(
+            val type: BetSlipType,
+            val title: String,
+            val subtitle: String,
+            val legs: List<MarketEvaluation>
+        )
+
+        val blueprints = mutableListOf<SlipBlueprint>()
+
+        // BOLETIM 1: Dupla Âncora Máxima (2 jogos exclusivos de alta probabilidade com odd rentável)
+        val legs1 = selectDistinctLegsForSlip(
+            targetLegs = 2,
+            preferredMarkets = anchorMarkets,
+            probFloor = (0.71 + probBoost).coerceIn(0.69, 0.78),
+            minOdd = 1.28,
+            maxOdd = min(1.70, adaptiveMaxOdd),
+            probWeight = 1.62,
+            edgeWeight = 1.05,
+            sentimentBoost = 0.36,
+            preferValueBonus = false,
+            allowSecondaryMarketReuseOnQuietDay = false
+        )
+        if (legs1.isNotEmpty()) {
+            blueprints.add(
+                SlipBlueprint(
+                    type = BetSlipType.VALUE_EV,
+                    title = "Boletim 1 • Dupla Âncora Máxima$adaptiveTag",
+                    subtitle = "2 jogos exclusivos de máxima probabilidade Betclic/Betano PT • alvo odd ~@2.00+",
+                    legs = legs1
+                )
+            )
+        }
+
+        // BOLETIM 2: Dupla Proteção & Favoritos (2 jogos 100% diferentes do Boletim 1)
+        val legs2 = selectDistinctLegsForSlip(
+            targetLegs = 2,
+            preferredMarkets = protectionMarkets,
+            probFloor = (0.69 + probBoost).coerceIn(0.67, 0.76),
+            minOdd = max(1.30, adaptiveMinOdd),
+            maxOdd = min(1.78, adaptiveMaxOdd),
+            probWeight = 1.50,
+            edgeWeight = 1.15,
+            sentimentBoost = 0.34,
+            preferValueBonus = false,
+            allowSecondaryMarketReuseOnQuietDay = true
+        )
+        if (legs2.size >= 2 || (legs2.isNotEmpty() && analyzedMatches.size < 4)) {
+            blueprints.add(
+                SlipBlueprint(
+                    type = BetSlipType.SOLID_BASE,
+                    title = "Boletim 2 • Dupla Proteção & Favoritos",
+                    subtitle = "2 jogos distintos com dupla hipótese e favoritos sólidos sem repetição",
+                    legs = legs2
+                )
+            )
+        }
+
+        // BOLETIM 3: Dupla Golos Seguros (O1.5 / U3.5 — ou Âncora se Golos estiver em cooldown IA)
+        val legs3 = selectDistinctLegsForSlip(
+            targetLegs = 2,
+            preferredMarkets = if (goalsBlocked) protectionMarkets else safeGoalsMarkets,
+            probFloor = (0.67 + probBoost).coerceIn(0.65, 0.74),
+            minOdd = max(1.30, adaptiveMinOdd),
+            maxOdd = min(1.82, adaptiveMaxOdd),
+            probWeight = 1.46,
+            edgeWeight = 1.15,
+            sentimentBoost = 0.32,
+            preferValueBonus = false,
+            allowSecondaryMarketReuseOnQuietDay = true
+        )
+        if (legs3.size >= 2 || (legs3.isNotEmpty() && blueprints.size < 3)) {
+            blueprints.add(
+                SlipBlueprint(
+                    type = BetSlipType.ALL_IN_LEVERAGE,
+                    title = if (goalsBlocked) "Boletim 3 • Dupla Proteção (Auto-IA)" else "Boletim 3 • Dupla Golos Seguros",
+                    subtitle = if (goalsBlocked) {
+                        "IA evitou Golos por cooldown e selecionou 2 mercados seguros distintos"
+                    } else {
+                        "2 jogos exclusivos em Mais 1.5 / Menos 3.5 Golos de alta consistência"
+                    },
+                    legs = legs3
+                )
+            )
+        }
+
+        // BOLETIM 4: Dupla Consenso de Mercado (2 jogos novos alinhados com o sentimento)
+        val legs4 = selectDistinctLegsForSlip(
+            targetLegs = 2,
+            preferredMarkets = anchorMarkets,
+            probFloor = (0.66 + probBoost).coerceIn(0.64, 0.73),
+            minOdd = max(1.32, adaptiveMinOdd),
+            maxOdd = min(1.88, adaptiveMaxOdd),
+            probWeight = 1.40,
+            edgeWeight = 1.20,
+            sentimentBoost = 0.42,
+            preferValueBonus = false,
+            allowSecondaryMarketReuseOnQuietDay = true
+        )
+        if (legs4.size >= 2) {
+            blueprints.add(
+                SlipBlueprint(
+                    type = BetSlipType.PRECISION_4,
+                    title = "Boletim 4 • Dupla Consenso de Mercado",
+                    subtitle = "2 novos jogos com forte consenso de mercado e retorno equilibrado",
+                    legs = legs4
+                )
+            )
+        }
+
+        // BOLETIM 5: Dupla Valor +EV (2 jogos novos com edge matemático positivo)
+        val legs5 = selectDistinctLegsForSlip(
+            targetLegs = 2,
+            preferredMarkets = allNonDrawMarkets,
+            probFloor = (0.64 + probBoost).coerceIn(0.62, 0.72),
+            minOdd = max(1.34, adaptiveMinOdd),
+            maxOdd = adaptiveMaxOdd,
+            probWeight = 1.32,
+            edgeWeight = 1.50,
+            sentimentBoost = 0.32,
+            preferValueBonus = true,
+            allowSecondaryMarketReuseOnQuietDay = true
+        )
+        if (legs5.size >= 2) {
+            blueprints.add(
+                SlipBlueprint(
+                    type = BetSlipType.VALUE_5,
+                    title = "Boletim 5 • Dupla Valor +EV",
+                    subtitle = "2 novos jogos com vantagem matemática real (+EV) e risco controlado",
+                    legs = legs5
+                )
+            )
+        }
+
+        // BOLETIM 6: Dupla Oportunidade & Tendência (2 jogos novos para completar a carteira independente)
+        val legs6 = selectDistinctLegsForSlip(
+            targetLegs = 2,
+            preferredMarkets = allNonDrawMarkets,
+            probFloor = (0.62 + probBoost).coerceIn(0.60, 0.70),
+            minOdd = max(1.34, adaptiveMinOdd),
+            maxOdd = adaptiveMaxOdd,
+            probWeight = 1.35,
+            edgeWeight = 1.28,
+            sentimentBoost = 0.34,
+            preferValueBonus = true,
+            allowSecondaryMarketReuseOnQuietDay = true
+        )
+        if (legs6.size >= 2) {
+            blueprints.add(
+                SlipBlueprint(
+                    type = BetSlipType.OPPORTUNITY_6,
+                    title = "Boletim 6 • Dupla Oportunidade Segura",
+                    subtitle = "2 jogos independentes calibrados para meta diária +10% líquido",
+                    legs = legs6
+                )
+            )
+        }
+
+        val slipCount = blueprints.size.coerceAtLeast(1)
+        val portfolioAlloc = computePortfolioStakeAllocation(
+            stakeMode = stakeMode,
+            totalBudget = safeBudget,
+            riskPercentPerBet = riskPercentPerBet,
+            slipCount = slipCount
+        )
+
+        val portfolioSlips = blueprints.mapIndexed { idx, bp ->
+            buildSlip(
+                type = bp.type,
+                title = bp.title,
+                subtitle = bp.subtitle,
+                selections = bp.legs,
+                stake = portfolioAlloc.perSlipStakes.getOrElse(idx) { portfolioAlloc.perSlipStake },
+                stakeMode = stakeMode,
+                isFullLeverageVariant = false
+            )
+        }
+
+        val emptyFallbackSlip = buildSlip(
             type = BetSlipType.VALUE_EV,
-            title = "Boletim 1 • Âncora Anti-Margem$adaptiveTag",
-            subtitle = "Seleções ≥${(slip1ProbFloor * 100).toInt()}% calibradas por Sentimento & histórico real • sem armadilhas",
-            selections = slip1Legs,
-            stake = stake1,
+            title = "Boletim 1 • Sem Jogos Elegíveis",
+            subtitle = "Aguarda atualização de jogos disponíveis",
+            selections = emptyList(),
+            stake = portfolioAlloc.perSlipStake,
             stakeMode = stakeMode,
             isFullLeverageVariant = false
         )
 
-        val slip2 = buildSlip(
-            type = BetSlipType.SOLID_BASE,
-            title = "Boletim 2 • Valor +EV & Margem Betclic",
-            subtitle = "Odds ≥ @${String.format(Locale.US, "%.2f", slip2OddMin)} com edge positivo real e jogos diversificados",
-            selections = slip2Legs,
-            stake = stake2,
-            stakeMode = stakeMode,
-            isFullLeverageVariant = false
-        )
+        val slip1 = portfolioSlips.getOrElse(0) { emptyFallbackSlip }
+        val slip2 = portfolioSlips.getOrElse(1) { slip1 }
+        val slip3Base = portfolioSlips.getOrElse(2) { slip2 }
+        val slip3Full = portfolioSlips.lastOrNull() ?: slip3Base
 
-        val slip3Base = buildSlip(
-            type = BetSlipType.ALL_IN_LEVERAGE,
-            title = "Boletim 3 • Múltipla Valor (Base)",
-            subtitle = "Acumulada realista de ${slip3BaseLegs.size} jogos otimizada para Edge +EV & Sentimento",
-            selections = slip3BaseLegs,
-            stake = stake3,
-            stakeMode = stakeMode,
-            isFullLeverageVariant = false
-        )
+        val allLegMatchIds = portfolioSlips.flatMap { it.selections }.map { it.matchId }
+        val uniqueMatches = allLegMatchIds.toSet().size
+        val repeatedMatches = (allLegMatchIds.size - uniqueMatches).coerceAtLeast(0)
 
-        val slip3Full = buildSlip(
-            type = BetSlipType.ALL_IN_LEVERAGE,
-            title = "Boletim 3 • Múltipla Completa",
-            subtitle = "Acumulada alargada com os ${slip3FullLegs.size} jogos filtrados por probabilidade, valor e sentimento",
-            selections = slip3FullLegs,
-            stake = stake3,
-            stakeMode = stakeMode,
-            isFullLeverageVariant = true
-        )
-
-        val mcBase = runCorrelatedMonteCarlo(
+        val mcPortfolio = runCorrelatedPortfolioMonteCarlo(
             matches = analyzedMatches,
-            slip1 = slip1,
-            slip2 = slip2,
-            slip3 = slip3Base,
+            slips = portfolioSlips,
             stakeMode = stakeMode,
-            protectedCash = protectedCash,
-            iterations = MONTE_CARLO_ITERATIONS
-        )
-
-        val mcFull = runCorrelatedMonteCarlo(
-            matches = analyzedMatches,
-            slip1 = slip1,
-            slip2 = slip2,
-            slip3 = slip3Full,
-            stakeMode = stakeMode,
-            protectedCash = protectedCash,
+            protectedCash = portfolioAlloc.protectedCash,
             iterations = MONTE_CARLO_ITERATIONS
         )
 
@@ -978,19 +1322,22 @@ object QuantEngine {
             slip2 = slip2,
             slip3Base = slip3Base,
             slip3Full = slip3Full,
-            monteCarloBase = mcBase,
-            monteCarloFull = mcFull,
+            monteCarloBase = mcPortfolio,
+            monteCarloFull = mcPortfolio,
             groundingSources = fetchResult.sources,
             searchQueries = fetchResult.searchQueries,
             modelSummaryNote = fetchResult.modelSummaryNote,
-            adaptiveProfile = adaptiveProfile
+            adaptiveProfile = adaptiveProfile,
+            slips = portfolioSlips,
+            uniqueMatchCount = uniqueMatches,
+            repeatedMatchCount = repeatedMatches
         )
     }
 
     /**
      * Computes the automatic risk-managed stake for a single bet / multiple.
-     * In REAL_BANKROLL mode, stakes [riskPercentPerBet]% of bankroll (default 3%, professional conservative risk).
-     * In FREEBET mode, returns the full freebet or slip allocation.
+     * In REAL_BANKROLL mode, stakes [riskPercentPerBet]% of bankroll (default 5%, e.g. €0.50 on €10).
+     * In FREEBET mode, returns the proportional freebet allocation.
      */
     fun computeSingleBetStake(
         stakeMode: StakeMode,
@@ -1003,6 +1350,64 @@ object QuantEngine {
             StakeMode.REAL_BANKROLL -> {
                 val clampedRisk = riskPercentPerBet.coerceIn(0.5, 25.0)
                 roundCents((safe * (clampedRisk / 100.0)).coerceIn(0.50, safe))
+            }
+        }
+    }
+
+    data class PortfolioStakeAllocation(
+        val perSlipStakes: List<Double>,
+        val perSlipStake: Double,
+        val totalDeployed: Double,
+        val protectedCash: Double
+    )
+
+    /**
+     * Disciplined N-slip bankroll allocation (default 6 independent slips):
+     * - REAL_BANKROLL: stakes [riskPercentPerBet]% per slip (e.g. 5% of €10 = €0.50 × 6 = €3.00 deployed,
+     *   keeping €7.00 = 70% strictly protected in reserve!). Automatically scales down if total exposure
+     *   would exceed available bankroll.
+     * - FREEBET: splits freebet evenly across all [slipCount] slips without exceeding total freebet.
+     */
+    fun computePortfolioStakeAllocation(
+        stakeMode: StakeMode,
+        totalBudget: Double,
+        riskPercentPerBet: Double = DEFAULT_RISK_PERCENT_PER_BET,
+        slipCount: Int = 6
+    ): PortfolioStakeAllocation {
+        val safe = totalBudget.coerceAtLeast(1.0)
+        val n = slipCount.coerceIn(1, 12)
+        return when (stakeMode) {
+            StakeMode.FREEBET -> {
+                val base = roundCents((safe / n.toDouble()).coerceAtLeast(0.10))
+                val stakes = MutableList(n) { base }
+                val remainder = roundCents(safe - base * n)
+                if (stakes.isNotEmpty() && remainder != 0.0) {
+                    stakes[0] = roundCents((stakes[0] + remainder).coerceAtLeast(0.10))
+                }
+                val deployed = roundCents(stakes.sum())
+                PortfolioStakeAllocation(
+                    perSlipStakes = stakes,
+                    perSlipStake = base,
+                    totalDeployed = deployed,
+                    protectedCash = 0.0
+                )
+            }
+            StakeMode.REAL_BANKROLL -> {
+                val desiredPerSlip = computeSingleBetStake(stakeMode, safe, riskPercentPerBet)
+                val perSlip = if (desiredPerSlip * n <= safe + 1e-6) {
+                    desiredPerSlip
+                } else {
+                    roundCents((safe / n.toDouble()).coerceAtLeast(0.10))
+                }
+                val stakes = List(n) { perSlip }
+                val deployed = roundCents(stakes.sum().coerceAtMost(safe))
+                val protectedCash = roundCents((safe - deployed).coerceAtLeast(0.0))
+                PortfolioStakeAllocation(
+                    perSlipStakes = stakes,
+                    perSlipStake = perSlip,
+                    totalDeployed = deployed,
+                    protectedCash = protectedCash
+                )
             }
         }
     }
@@ -1093,9 +1498,27 @@ object QuantEngine {
         protectedCash: Double,
         iterations: Int = MONTE_CARLO_ITERATIONS,
         seed: Long = 20261119L
+    ): MonteCarloReport = runCorrelatedPortfolioMonteCarlo(
+        matches = matches,
+        slips = listOf(slip1, slip2, slip3),
+        stakeMode = stakeMode,
+        protectedCash = protectedCash,
+        iterations = iterations,
+        seed = seed
+    )
+
+    fun runCorrelatedPortfolioMonteCarlo(
+        matches: List<MatchQuantAnalysis>,
+        slips: List<GeneratedSlip>,
+        stakeMode: StakeMode,
+        protectedCash: Double,
+        iterations: Int = MONTE_CARLO_ITERATIONS,
+        seed: Long = 20261119L
     ): MonteCarloReport {
-        val deployedStake = slip1.stake + slip2.stake + slip3.stake
-        if (matches.isEmpty() || iterations <= 0) {
+        val activeSlips = slips.filter { it.selections.isNotEmpty() }
+        val slipCount = activeSlips.size
+        val deployedStake = activeSlips.sumOf { it.stake }
+        if (matches.isEmpty() || slipCount == 0 || iterations <= 0) {
             return MonteCarloReport(
                 iterations = iterations,
                 probAtLeastOneWin = 0.0,
@@ -1108,8 +1531,10 @@ object QuantEngine {
                 percentile95Return = 0.0,
                 bankrollProtectedAmount = protectedCash,
                 totalDeployedStake = deployedStake,
-                histogramLabels = listOf("0", "1", "2", "3"),
-                histogramFrequencies = listOf(1f, 0f, 0f, 0f)
+                histogramLabels = listOf("0", "1"),
+                histogramFrequencies = listOf(1f, 0f),
+                slipCount = slipCount.coerceAtLeast(1),
+                probMajorityWin = 0.0
             )
         }
 
@@ -1130,36 +1555,38 @@ object QuantEngine {
             flatCdf
         }
 
-        fun compileLegs(slip: GeneratedSlip): Pair<IntArray, Array<MarketType>> {
-            val mIndices = IntArray(slip.selections.size)
-            val mMarkets = Array(slip.selections.size) { MarketType.HOME_WIN }
-            slip.selections.forEachIndexed { i, leg ->
-                mIndices[i] = matchIndexMap[leg.matchId] ?: -1
-                mMarkets[i] = leg.market
-            }
-            return mIndices to mMarkets
+        val compiledMatchIndices = Array(slipCount) { sIdx ->
+            val sel = activeSlips[sIdx].selections
+            IntArray(sel.size) { i -> matchIndexMap[sel[i].matchId] ?: -1 }
         }
-
-        val (s1MatchIdx, s1Markets) = compileLegs(slip1)
-        val (s2MatchIdx, s2Markets) = compileLegs(slip2)
-        val (s3MatchIdx, s3Markets) = compileLegs(slip3)
+        val compiledMarkets = Array(slipCount) { sIdx ->
+            val sel = activeSlips[sIdx].selections
+            Array(sel.size) { i -> sel[i].market }
+        }
+        val winReturns = DoubleArray(slipCount) { activeSlips[it].potentialGrossReturn }
 
         val sampledHome = IntArray(matches.size)
         val sampledAway = IntArray(matches.size)
         val netReturns = DoubleArray(iterations)
-
-        val winReturn1 = slip1.potentialGrossReturn
-        val winReturn2 = slip2.potentialGrossReturn
-        val winReturn3 = slip3.potentialGrossReturn
         val costBasis = if (stakeMode == StakeMode.FREEBET) 0.0 else deployedStake
+        val totalBankroll = (deployedStake + protectedCash).coerceAtLeast(deployedStake.coerceAtLeast(1.0))
+        val dailyTarget10Eur = totalBankroll * 0.10
+        val avgWinPayout = activeSlips.map { it.potentialGrossReturn }.average().coerceAtLeast(0.01)
+        val winsNeededForTarget10 = if (stakeMode == StakeMode.FREEBET) {
+            kotlin.math.ceil(dailyTarget10Eur / avgWinPayout).toInt().coerceIn(1, slipCount)
+        } else {
+            kotlin.math.ceil((costBasis + dailyTarget10Eur) / avgWinPayout).toInt().coerceIn(1, slipCount)
+        }
 
         var atLeastOneWins = 0
-        var s1Wins = 0
-        var s2Wins = 0
-        var s3Wins = 0
-        var allThreeWins = 0
+        var majorityWins = 0
+        var allWin = 0
+        var positiveDays = 0
+        var target10Days = 0
+        val majorityThreshold = ((slipCount + 1) / 2).coerceAtLeast(1)
+        val perSlipWins = IntArray(slipCount)
         var sumNetReturn = 0.0
-        val hitCounts = IntArray(4)
+        val hitCounts = IntArray(slipCount + 1)
         val rng = Random(seed)
 
         for (iter in 0 until iterations) {
@@ -1176,33 +1603,24 @@ object QuantEngine {
                 sampledAway[m] = lo % MATRIX_SIZE
             }
 
-            val w1 = evaluateCompiledSlip(s1MatchIdx, s1Markets, sampledHome, sampledAway)
-            val w2 = evaluateCompiledSlip(s2MatchIdx, s2Markets, sampledHome, sampledAway)
-            val w3 = evaluateCompiledSlip(s3MatchIdx, s3Markets, sampledHome, sampledAway)
-
             var winsThisIter = 0
             var grossPayout = 0.0
-            if (w1) {
-                s1Wins++
-                winsThisIter++
-                grossPayout += winReturn1
-            }
-            if (w2) {
-                s2Wins++
-                winsThisIter++
-                grossPayout += winReturn2
-            }
-            if (w3) {
-                s3Wins++
-                winsThisIter++
-                grossPayout += winReturn3
+            for (s in 0 until slipCount) {
+                if (evaluateCompiledSlip(compiledMatchIndices[s], compiledMarkets[s], sampledHome, sampledAway)) {
+                    perSlipWins[s]++
+                    winsThisIter++
+                    grossPayout += winReturns[s]
+                }
             }
 
             if (winsThisIter >= 1) atLeastOneWins++
-            if (winsThisIter == 3) allThreeWins++
+            if (winsThisIter >= majorityThreshold) majorityWins++
+            if (winsThisIter == slipCount) allWin++
             hitCounts[winsThisIter]++
 
             val net = grossPayout - costBasis
+            if (net > 0.005) positiveDays++
+            if (net >= dailyTarget10Eur - 1e-6) target10Days++
             netReturns[iter] = net
             sumNetReturn += net
         }
@@ -1212,20 +1630,31 @@ object QuantEngine {
         val expectedNet = sumNetReturn / iterations.toDouble()
         val expectedRoi = if (deployedStake > 0.0) (expectedNet / deployedStake) * 100.0 else 0.0
 
+        val labels = if (slipCount <= 3) {
+            (0..slipCount).map { if (it == 1) "1 Boletim" else "$it Boletins" }
+        } else {
+            (0..slipCount).map { "$it" }
+        }
+
         return MonteCarloReport(
             iterations = iterations,
             probAtLeastOneWin = atLeastOneWins.toDouble() / iterations,
-            probSlip1Win = s1Wins.toDouble() / iterations,
-            probSlip2Win = s2Wins.toDouble() / iterations,
-            probSlip3Win = s3Wins.toDouble() / iterations,
-            probAllThreeWin = allThreeWins.toDouble() / iterations,
+            probSlip1Win = perSlipWins.getOrElse(0) { 0 }.toDouble() / iterations,
+            probSlip2Win = perSlipWins.getOrElse(1) { 0 }.toDouble() / iterations,
+            probSlip3Win = perSlipWins.getOrElse(2) { 0 }.toDouble() / iterations,
+            probAllThreeWin = allWin.toDouble() / iterations,
             expectedNetReturn = expectedNet,
             expectedRoiPercent = expectedRoi,
             percentile95Return = netReturns[p95Index],
             bankrollProtectedAmount = protectedCash,
             totalDeployedStake = deployedStake,
-            histogramLabels = listOf("0 Boletins", "1 Boletim", "2 Boletins", "3 Boletins"),
-            histogramFrequencies = hitCounts.map { it.toFloat() / iterations.toFloat() }
+            histogramLabels = labels,
+            histogramFrequencies = hitCounts.map { it.toFloat() / iterations.toFloat() },
+            slipCount = slipCount,
+            probMajorityWin = majorityWins.toDouble() / iterations,
+            probPositiveDay = positiveDays.toDouble() / iterations,
+            probDailyTarget10 = target10Days.toDouble() / iterations,
+            winsNeededForTarget10 = winsNeededForTarget10
         )
     }
 

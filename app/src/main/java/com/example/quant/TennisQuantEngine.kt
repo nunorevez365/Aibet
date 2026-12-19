@@ -638,67 +638,150 @@ object TennisQuantEngine {
         fetchResult: TennisFetchResult,
         stakeMode: StakeMode,
         totalBudget: Double,
-        riskPercentPerBet: Double = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET
+        riskPercentPerBet: Double = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET,
+        adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT
     ): TennisAnalysisBundle {
         val analyses = fetchResult.matches.map { analyzeMatch(it) }
-        val allocation = QuantEngine.computeStakeAllocation(stakeMode, totalBudget, riskPercentPerBet)
+        val pool = analyses.filter { it.sentiment.level != SentimentLevel.CAUTION }
+            .let { if (it.size >= 4) it else analyses }
+        val isDefensive = adaptiveProfile.modeBadge == "AUTO-DEFESA"
+        val probBoost = if (isDefensive) 0.03 else 0.0
+        val maxOdd = if (isDefensive) 1.72 else 2.02
 
-        // BOLETIM 1: Resultados Mais Prováveis (Vencedor Claro ou Vence ≥1 Set) — ZERO Handicaps!
-        val slip1Legs = selectMostProbableSlip1Legs(analyses)
-        val slip1 = createSlip(
+        val usedMatchIds = LinkedHashSet<String>()
+        val usedMatchMarketKeys = LinkedHashSet<String>()
+        val matchUsageCount = LinkedHashMap<String, Int>()
+
+        fun pickDistinctTennisLegs(
+            preferredMarkets: Set<TennisMarketType>,
+            minProb: Double,
+            allowSecondaryMarketOnQuietDay: Boolean
+        ): List<TennisMarketEvaluation> {
+            val chosen = mutableListOf<TennisMarketEvaluation>()
+            val slipIds = LinkedHashSet<String>()
+
+            fun bestMarketFor(m: TennisMatchAnalysis): TennisMarketEvaluation? {
+                val eligible = m.markets.filter {
+                    it.market != TennisMarketType.P1_GAME_HANDICAP &&
+                        it.market != TennisMarketType.P2_GAME_HANDICAP &&
+                        "${m.rawMatch.id}:${it.market.name}" !in usedMatchMarketKeys
+                }
+                if (eligible.isEmpty()) return null
+                val tier1 = eligible.filter { it.market in preferredMarkets && it.trueProbability >= minProb && it.odd in 1.28..maxOdd }
+                val tier2 = tier1.ifEmpty { eligible.filter { it.market in preferredMarkets && it.odd in 1.16..maxOdd } }
+                val tier3 = tier2.ifEmpty { eligible.filter { it.trueProbability >= 0.62 && it.odd in 1.14..maxOdd } }
+                return tier3.ifEmpty { eligible }.maxByOrNull { eval ->
+                    val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, "${m.rawMatch.circuito} ${m.rawMatch.torneio}")
+                    val lRel = adaptiveProfile.leagueReliabilityFor(m.rawMatch.torneio)
+                    val sweetBonus = if (eval.odd in 1.35..1.68) 0.09 else if (eval.odd in 1.28..1.35) 0.04 else 0.0
+                    (eval.trueProbability * 1.48 + (m.sentiment.score / 100.0) * 0.32 + eval.edge * 0.95 + pop + sweetBonus) * lRel
+                }
+            }
+
+            // PASS 1: Strictly fresh matches
+            val fresh = pool
+                .filter { it.rawMatch.id !in usedMatchIds }
+                .mapNotNull { m -> bestMarketFor(m)?.let { m to it } }
+                .sortedByDescending { (m, e) ->
+                    val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, "${m.rawMatch.circuito} ${m.rawMatch.torneio}")
+                    (e.trueProbability * 1.45 + (m.sentiment.score / 100.0) * 0.32 + e.edge * 0.90 + pop) *
+                        adaptiveProfile.leagueReliabilityFor(m.rawMatch.torneio)
+                }
+            for ((m, e) in fresh) {
+                if (chosen.size >= 2) break
+                if (m.rawMatch.id in slipIds) continue
+                chosen.add(e)
+                slipIds.add(m.rawMatch.id)
+            }
+
+            // PASS 2: Quiet-day fallback (different market only, max 2 uses/match)
+            if (chosen.size < 2 && allowSecondaryMarketOnQuietDay) {
+                val reuse = pool
+                    .filter { it.rawMatch.id !in slipIds && (matchUsageCount[it.rawMatch.id] ?: 0) < 2 }
+                    .mapNotNull { m -> bestMarketFor(m)?.let { m to it } }
+                    .sortedByDescending { (_, e) -> e.trueProbability * 1.35 + e.edge * 0.85 }
+                for ((m, e) in reuse) {
+                    if (chosen.size >= 2) break
+                    chosen.add(e)
+                    slipIds.add(m.rawMatch.id)
+                }
+            }
+
+            for (leg in chosen) {
+                usedMatchIds.add(leg.matchId)
+                usedMatchMarketKeys.add("${leg.matchId}:${leg.market.name}")
+                matchUsageCount[leg.matchId] = (matchUsageCount[leg.matchId] ?: 0) + 1
+            }
+            return chosen
+        }
+
+        val anchorTennis = setOf(TennisMarketType.P1_ML, TennisMarketType.P2_ML, TennisMarketType.P1_WIN_A_SET, TennisMarketType.P2_WIN_A_SET)
+        val setAndGames = setOf(TennisMarketType.P1_SET1, TennisMarketType.P2_SET1, TennisMarketType.GAMES_SAFE_OVER, TennisMarketType.P1_WIN_A_SET, TennisMarketType.P2_WIN_A_SET)
+        val allSafeTennis = anchorTennis + setAndGames
+
+        data class TnBlueprint(val type: BetSlipType, val title: String, val subtitle: String, val legs: List<TennisMarketEvaluation>)
+        val specs = listOf(
+            Triple(BetSlipType.VALUE_EV, "Boletim 1 • Dupla Favoritos ATP/WTA" to "2 encontros exclusivos de máxima probabilidade (sem handicaps)", anchorTennis to (0.72 + probBoost)),
+            Triple(BetSlipType.SOLID_BASE, "Boletim 2 • Dupla Ganha ≥1 Set & Jogos" to "2 novos encontros em mercados seguros sem repetição", setAndGames to (0.69 + probBoost)),
+            Triple(BetSlipType.ALL_IN_LEVERAGE, "Boletim 3 • Dupla Consenso Serviço" to "2 novos encontros alinhados com serviço e superfície", allSafeTennis to (0.67 + probBoost)),
+            Triple(BetSlipType.PRECISION_4, "Boletim 4 • Dupla 1.º Set & Vencedores" to "2 novos encontros com forte vantagem estatística", allSafeTennis to (0.66 + probBoost)),
+            Triple(BetSlipType.VALUE_5, "Boletim 5 • Dupla Valor +EV Ténis" to "2 novos encontros com edge positivo e risco controlado", allSafeTennis to (0.64 + probBoost)),
+            Triple(BetSlipType.OPPORTUNITY_6, "Boletim 6 • Dupla Oportunidade Ténis" to "2 encontros independentes para diversificar os Greens", allSafeTennis to (0.62 + probBoost))
+        )
+
+        val blueprints = mutableListOf<TnBlueprint>()
+        specs.forEachIndexed { idx, (type, texts, cfg) ->
+            val legs = pickDistinctTennisLegs(
+                preferredMarkets = cfg.first,
+                minProb = cfg.second.coerceIn(0.60, 0.78),
+                allowSecondaryMarketOnQuietDay = idx > 0
+            )
+            if (legs.size >= 2 || (idx == 0 && legs.isNotEmpty())) {
+                blueprints.add(TnBlueprint(type, texts.first, texts.second, legs))
+            }
+        }
+
+        val alloc = QuantEngine.computePortfolioStakeAllocation(
+            stakeMode = stakeMode,
+            totalBudget = totalBudget,
+            riskPercentPerBet = riskPercentPerBet,
+            slipCount = blueprints.size.coerceAtLeast(1)
+        )
+
+        val portfolioSlips = blueprints.mapIndexed { idx, bp ->
+            createSlip(
+                type = bp.type,
+                title = bp.title,
+                subtitle = bp.subtitle,
+                selections = bp.legs,
+                stake = alloc.perSlipStakes.getOrElse(idx) { alloc.perSlipStake },
+                stakeMode = stakeMode
+            )
+        }
+
+        val fallbackSlip = createSlip(
             type = BetSlipType.VALUE_EV,
-            title = "Boletim 1 • Resultados Mais Prováveis",
-            subtitle = "Vencedores claros e Ganha ≥1 Set alinhados com o Sentimento de Mercado (sem handicaps)",
-            selections = slip1Legs,
-            stake = allocation.slip1Stake,
+            title = "Boletim 1 • Favoritos ATP/WTA",
+            subtitle = "Sem encontros elegíveis neste ciclo",
+            selections = emptyList(),
+            stake = alloc.perSlipStake,
             stakeMode = stakeMode
         )
 
-        // BOLETIM 2: Consenso de Mercado (Vencedor / 1.º Set / Mais Jogos Seguro) — ZERO Handicaps!
-        val slip2Legs = selectConsensusSlip2Legs(analyses)
-        val slip2 = createSlip(
-            type = BetSlipType.SOLID_BASE,
-            title = "Boletim 2 • Consenso Ténis",
-            subtitle = "Vencedor, 1.º Set e Total de Jogos Seguro com elevada probabilidade",
-            selections = slip2Legs,
-            stake = allocation.slip2Stake,
-            stakeMode = stakeMode
-        )
+        val slip1 = portfolioSlips.getOrElse(0) { fallbackSlip }
+        val slip2 = portfolioSlips.getOrElse(1) { slip1 }
+        val slip3Base = portfolioSlips.getOrElse(2) { slip2 }
+        val slip3Full = portfolioSlips.lastOrNull() ?: slip3Base
 
-        // BOLETIM 3: Sets Exatos (2-0 / 0-2) & Múltipla — ZERO Handicaps!
-        val slip3BaseLegs = selectExactAndMultiSlip3Legs(analyses, maxLegs = 3)
-        val slip3FullLegs = selectExactAndMultiSlip3Legs(analyses, maxLegs = 4)
+        val allLegIds = portfolioSlips.flatMap { it.selections }.map { it.matchId }
+        val uniqueMatches = allLegIds.toSet().size
+        val repeatedMatches = (allLegIds.size - uniqueMatches).coerceAtLeast(0)
 
-        val slip3Base = createSlip(
-            type = BetSlipType.ALL_IN_LEVERAGE,
-            title = "Boletim 3 • Sets Exatos & Vencedores (Base)",
-            subtitle = "Múltipla de 3 encontros (Vencedor, Sets Exatos 2-0 e Mais Jogos Seguro)",
-            selections = slip3BaseLegs,
-            stake = allocation.slip3Stake,
-            stakeMode = stakeMode,
-            isFullLeverageVariant = false
-        )
-        val slip3Full = createSlip(
-            type = BetSlipType.ALL_IN_LEVERAGE,
-            title = "Boletim 3 • Sets Exatos & Vencedores (Completa)",
-            subtitle = "Múltipla alargada de 4 encontros sem handicaps — foco nos resultados mais prováveis",
-            selections = slip3FullLegs,
-            stake = allocation.slip3Stake,
-            stakeMode = stakeMode,
-            isFullLeverageVariant = true
-        )
-
-        val mcBase = runSetBySetMonteCarlo(
+        val mcPortfolio = runSetBySetMonteCarlo(
             matches = analyses,
-            slips = listOf(slip1, slip2, slip3Base),
+            slips = portfolioSlips,
             stakeMode = stakeMode,
-            protectedBankroll = allocation.protectedCash
-        )
-        val mcFull = runSetBySetMonteCarlo(
-            matches = analyses,
-            slips = listOf(slip1, slip2, slip3Full),
-            stakeMode = stakeMode,
-            protectedBankroll = allocation.protectedCash
+            protectedBankroll = alloc.protectedCash
         )
 
         return TennisAnalysisBundle(
@@ -710,95 +793,15 @@ object TennisQuantEngine {
             slip2 = slip2,
             slip3Base = slip3Base,
             slip3Full = slip3Full,
-            monteCarloBase = mcBase,
-            monteCarloFull = mcFull,
+            monteCarloBase = mcPortfolio,
+            monteCarloFull = mcPortfolio,
             groundingSources = fetchResult.sources,
             searchQueries = fetchResult.searchQueries,
-            modelSummaryNote = fetchResult.modelSummaryNote
+            modelSummaryNote = fetchResult.modelSummaryNote,
+            slips = portfolioSlips,
+            uniqueMatchCount = uniqueMatches,
+            repeatedMatchCount = repeatedMatches
         )
-    }
-
-    private fun selectMostProbableSlip1Legs(analyses: List<TennisMatchAnalysis>): List<TennisMarketEvaluation> {
-        val poolMatches = analyses.filter { it.sentiment.level != SentimentLevel.CAUTION }
-            .let { if (it.size >= 2) it else analyses }
-        val allowed = setOf(
-            TennisMarketType.P1_ML,
-            TennisMarketType.P2_ML,
-            TennisMarketType.P1_WIN_A_SET,
-            TennisMarketType.P2_WIN_A_SET
-        )
-        val candidates = poolMatches.mapNotNull { m ->
-            val pool = m.markets.filter { it.market in allowed && it.trueProbability >= 0.66 && it.odd >= 1.15 }
-                .ifEmpty { m.markets.filter { it.market in allowed && it.odd >= 1.12 } }
-                .ifEmpty { m.markets.filter { it.market in allowed } }
-            pool.maxByOrNull { eval ->
-                val mlBonus = if (eval.market == TennisMarketType.P1_ML || eval.market == TennisMarketType.P2_ML) 0.04 else 0.0
-                val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, "${m.rawMatch.circuito} ${m.rawMatch.torneio}")
-                (eval.trueProbability * 1.38) + (m.sentiment.score / 100.0) * 0.35 + (eval.edge * 0.90) + mlBonus + pop
-            }
-        }.sortedByDescending {
-            val pop = BetclicMatchFinderHelper.betclicPopularityBonus(SportMode.TENNIS, it.competition)
-            it.trueProbability * 1.3 + (it.sentimentScore / 100.0) * 0.35 + it.edge * 0.7 + pop
-        }
-
-        return candidates.take(min(3, max(2, candidates.size)))
-    }
-
-    private fun selectConsensusSlip2Legs(analyses: List<TennisMatchAnalysis>): List<TennisMarketEvaluation> {
-        val slip1Ids = selectMostProbableSlip1Legs(analyses).map { it.matchId }.toSet()
-        val poolMatches = analyses.filter { it.sentiment.level != SentimentLevel.CAUTION }
-            .let { if (it.size >= 2) it else analyses }
-        val allowed = setOf(
-            TennisMarketType.P1_ML,
-            TennisMarketType.P2_ML,
-            TennisMarketType.P1_SET1,
-            TennisMarketType.P2_SET1,
-            TennisMarketType.GAMES_SAFE_OVER,
-            TennisMarketType.P1_WIN_A_SET,
-            TennisMarketType.P2_WIN_A_SET
-        )
-        val candidates = poolMatches.mapNotNull { m ->
-            val pool = m.markets.filter { it.market in allowed && it.trueProbability >= 0.60 && it.odd in 1.20..2.20 }
-                .ifEmpty { m.markets.filter { it.market in allowed } }
-            pool.maxByOrNull { eval ->
-                val freshBonus = if (m.rawMatch.id !in slip1Ids) 0.07 else 0.0
-                (eval.trueProbability * 1.20) + (m.sentiment.score / 100.0) * 0.30 + (eval.edge * 1.15) + freshBonus
-            }
-        }.sortedByDescending {
-            val freshBonus = if (it.matchId !in slip1Ids) 0.08 else 0.0
-            it.trueProbability * 1.15 + (it.sentimentScore / 100.0) * 0.30 + it.edge + freshBonus
-        }
-
-        return candidates.take(min(3, max(2, candidates.size)))
-    }
-
-    private fun selectExactAndMultiSlip3Legs(
-        analyses: List<TennisMatchAnalysis>,
-        maxLegs: Int
-    ): List<TennisMarketEvaluation> {
-        val allowed = setOf(
-            TennisMarketType.P1_ML,
-            TennisMarketType.P2_ML,
-            TennisMarketType.P1_STRAIGHT_SETS,
-            TennisMarketType.P2_STRAIGHT_SETS,
-            TennisMarketType.P1_SET1,
-            TennisMarketType.P2_SET1,
-            TennisMarketType.GAMES_SAFE_OVER,
-            TennisMarketType.OVER_SETS
-        )
-        val candidates = analyses.mapNotNull { m ->
-            val pool = m.markets.filter { it.market in allowed && it.trueProbability >= 0.48 && it.odd in 1.25..2.85 }
-                .ifEmpty { m.markets.filter { it.market in allowed } }
-            pool.maxByOrNull { eval ->
-                val exactBonus = if (
-                    (eval.market == TennisMarketType.P1_STRAIGHT_SETS || eval.market == TennisMarketType.P2_STRAIGHT_SETS) &&
-                    eval.trueProbability >= 0.52
-                ) 0.08 else 0.0
-                (eval.trueProbability * 1.05) + (m.sentiment.score / 100.0) * 0.25 + (eval.edge * 1.0) + exactBonus
-            }
-        }.sortedByDescending { it.trueProbability + (it.sentimentScore / 100.0) * 0.25 }
-
-        return candidates.take(min(maxLegs, candidates.size))
     }
 
     private fun createSlip(
@@ -885,12 +888,15 @@ object TennisQuantEngine {
         val hasTbArr = BooleanArray(matches.size)
 
         var atLeastOneWins = 0
+        var majorityWins = 0
         var slip1Wins = 0
         var slip2Wins = 0
         var slip3Wins = 0
         var allThreeWins = 0
         var sumNetReturn = 0.0
-        val winBuckets = IntArray(4)
+        val slipCount = slips.size.coerceAtLeast(1)
+        val majorityThreshold = ((slipCount + 1) / 2).coerceAtLeast(1)
+        val winBuckets = IntArray(slipCount + 1)
         val sampleReturns = DoubleArray(iterations)
 
         for (iter in 0 until iterations) {
@@ -963,16 +969,29 @@ object TennisQuantEngine {
             }
 
             if (wonCount >= 1) atLeastOneWins++
+            if (wonCount >= majorityThreshold) majorityWins++
             if (wonCount == slips.size) allThreeWins++
-            winBuckets[min(wonCount, 3)]++
+            winBuckets[min(wonCount, slipCount)]++
             sumNetReturn += netIter
             sampleReturns[iter] = netIter
         }
+
+        val totalBankroll = (totalRisked + protectedBankroll).coerceAtLeast(totalRisked.coerceAtLeast(1.0))
+        val dailyTarget10Eur = totalBankroll * 0.10
+        val avgWinPayout = slips.map { it.potentialGrossReturn }.average().coerceAtLeast(0.01)
+        val winsNeededForTarget10 = if (stakeMode == StakeMode.FREEBET) {
+            kotlin.math.ceil(dailyTarget10Eur / avgWinPayout).toInt().coerceIn(1, slipCount)
+        } else {
+            kotlin.math.ceil((totalRisked + dailyTarget10Eur) / avgWinPayout).toInt().coerceIn(1, slipCount)
+        }
+        val positiveDays = sampleReturns.count { it > 0.005 }
+        val target10Days = sampleReturns.count { it >= dailyTarget10Eur - 1e-6 }
 
         sampleReturns.sort()
         val p95Index = ((iterations - 1) * 0.95).toInt().coerceIn(0, iterations - 1)
         val expectedNet = sumNetReturn / iterations.toDouble()
         val roiPct = if (totalRisked > 0.0) (expectedNet / totalRisked) * 100.0 else 0.0
+        val labels = if (slipCount <= 3) (0..slipCount).map { "$it/$slipCount" } else (0..slipCount).map { "$it" }
 
         return MonteCarloReport(
             iterations = iterations,
@@ -986,8 +1005,13 @@ object TennisQuantEngine {
             percentile95Return = round2(sampleReturns[p95Index]),
             bankrollProtectedAmount = round2(protectedBankroll),
             totalDeployedStake = round2(totalRisked),
-            histogramLabels = listOf("0/3", "1/3", "2/3", "3/3"),
-            histogramFrequencies = winBuckets.map { it.toFloat() / iterations.toFloat() }
+            histogramLabels = labels,
+            histogramFrequencies = winBuckets.map { it.toFloat() / iterations.toFloat() },
+            slipCount = slipCount,
+            probMajorityWin = majorityWins.toDouble() / iterations,
+            probPositiveDay = positiveDays.toDouble() / iterations,
+            probDailyTarget10 = target10Days.toDouble() / iterations,
+            winsNeededForTarget10 = winsNeededForTarget10
         )
     }
 

@@ -107,10 +107,12 @@ class EspnBasketballDataSource {
             val allSources = primaryResult.second.toMutableList()
             val observedDates = primaryResult.third.toMutableSet()
 
-            // If NBA/WNBA has fewer than 4 games on the chosen days, also pull top NCAA Div I fixtures
+            // If NBA/WNBA has fewer than 4 games on the chosen days, pull ONLY Betclic/Betano-listed
+            // secondary leagues (NBL & NCAA Men's Div I — skip NCAA Women's & G-League which rarely appear on PT bookies)
             if (allMatches.size < 4) {
+                val bookieSecondary = secondaryLeagues.filter { it.slug == "nbl" || it.slug == "mens-college-basketball" }
                 val secResult = fetchLeagues(
-                    leagues = secondaryLeagues,
+                    leagues = bookieSecondary,
                     compactDays = queryCompactDays,
                     allowedDatesWet = allowedDatesWet,
                     priorityBase = 1,

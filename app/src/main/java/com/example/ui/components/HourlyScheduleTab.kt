@@ -112,6 +112,7 @@ private enum class HourlySportFilter(val labelPt: String, val labelEn: String, v
 
 private enum class HourlyStatusFilter(val labelPt: String, val labelEn: String, val tag: String) {
     ALL("Todos", "All", "hourly_status_all"),
+    BOOKIE_PT("Betclic/Betano PT", "Betclic/Betano PT", "hourly_status_bookie_pt"),
     LIVE("Ao Vivo", "Live", "hourly_status_live"),
     WATCHED("Marcados", "Watched", "hourly_status_watched"),
     PRE("Pré-Jogo", "Pre-Match", "hourly_status_pre"),
@@ -143,6 +144,7 @@ private sealed interface HourlyMatchEntry {
     val isLive: Boolean
     val liveScoreText: String
     val searchText: String
+    val isBookiePtVerified: Boolean
     val bestPick: BestSafePick?
 
     data class Football(
@@ -155,8 +157,13 @@ private sealed interface HourlyMatchEntry {
         override val kickoffLabel: String = analysis.rawMatch.dataHoraWet
         override val isLive: Boolean = analysis.rawMatch.isLive
         override val liveScoreText: String = analysis.rawMatch.liveScoreText
-        override val searchText: String =
-            "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao}".lowercase(Locale.ROOT)
+        override val searchText: String = com.example.quant.BetclicMatchFinderHelper.normalizeSearchText(
+            "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao}"
+        )
+        override val isBookiePtVerified: Boolean = com.example.quant.BetclicMatchFinderHelper.isBetclicBetanoPtVerified(
+            SportMode.FOOTBALL,
+            analysis.rawMatch.competicao
+        )
         override val bestPick: BestSafePick? = (
             analysis.markets
                 .filter { it.market != MarketType.DRAW && (!isLive || it.odd >= 1.10) }
@@ -176,8 +183,13 @@ private sealed interface HourlyMatchEntry {
         override val kickoffLabel: String = analysis.rawMatch.dataHoraWet
         override val isLive: Boolean = analysis.rawMatch.isLive
         override val liveScoreText: String = analysis.rawMatch.liveScoreText
-        override val searchText: String =
-            "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao}".lowercase(Locale.ROOT)
+        override val searchText: String = com.example.quant.BetclicMatchFinderHelper.normalizeSearchText(
+            "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao}"
+        )
+        override val isBookiePtVerified: Boolean = com.example.quant.BetclicMatchFinderHelper.isBetclicBetanoPtVerified(
+            SportMode.BASKETBALL,
+            analysis.rawMatch.competicao
+        )
         override val bestPick: BestSafePick? = (
             analysis.markets.firstOrNull { it.market == BasketballMarketType.OVER_SAFE_1SD }
                 ?: analysis.markets.firstOrNull { it.market == BasketballMarketType.OVER_ULTRA_SAFE_SD }
@@ -200,8 +212,13 @@ private sealed interface HourlyMatchEntry {
         override val kickoffLabel: String = analysis.rawMatch.dataHoraWet
         override val isLive: Boolean = analysis.rawMatch.isLive
         override val liveScoreText: String = analysis.rawMatch.liveScoreText
-        override val searchText: String =
-            "${analysis.rawMatch.jogador1} ${analysis.rawMatch.jogador2} ${analysis.rawMatch.torneio} ${analysis.rawMatch.circuito}".lowercase(Locale.ROOT)
+        override val searchText: String = com.example.quant.BetclicMatchFinderHelper.normalizeSearchText(
+            "${analysis.rawMatch.jogador1} ${analysis.rawMatch.jogador2} ${analysis.rawMatch.torneio} ${analysis.rawMatch.circuito}"
+        )
+        override val isBookiePtVerified: Boolean = com.example.quant.BetclicMatchFinderHelper.isBetclicBetanoPtVerified(
+            SportMode.TENNIS,
+            "${analysis.rawMatch.circuito} ${analysis.rawMatch.torneio}"
+        )
         override val bestPick: BestSafePick? = run {
             val winSet = if (analysis.probP1Win >= 0.5) {
                 analysis.markets.firstOrNull { it.market == TennisMarketType.P1_WIN_A_SET }
@@ -228,8 +245,13 @@ private sealed interface HourlyMatchEntry {
         override val kickoffLabel: String = analysis.rawMatch.dataHoraWet
         override val isLive: Boolean = analysis.rawMatch.isLive
         override val liveScoreText: String = analysis.rawMatch.liveScoreText
-        override val searchText: String =
-            "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao} ${analysis.rawMatch.sport.label}".lowercase(Locale.ROOT)
+        override val searchText: String = com.example.quant.BetclicMatchFinderHelper.normalizeSearchText(
+            "${analysis.rawMatch.equipaCasa} ${analysis.rawMatch.equipaFora} ${analysis.rawMatch.competicao} ${analysis.rawMatch.sport.label}"
+        )
+        override val isBookiePtVerified: Boolean = com.example.quant.BetclicMatchFinderHelper.isBetclicBetanoPtVerified(
+            analysis.rawMatch.sport,
+            analysis.rawMatch.competicao
+        )
         override val bestPick: BestSafePick? = (
             analysis.bestSafeMarket
                 ?: analysis.bestValueMarket
@@ -445,9 +467,12 @@ fun HourlyScheduleTab(
         list.sortedWith(compareByDescending<HourlyMatchEntry> { it.isLive }.thenBy { it.kickoffMillis })
     }
 
-    val normalizedQuery = remember(searchQuery) { searchQuery.trim().lowercase(Locale.ROOT) }
+    val normalizedQuery = remember(searchQuery) {
+        com.example.quant.BetclicMatchFinderHelper.normalizeSearchText(searchQuery)
+    }
 
     val watchedKeys = uiState.watchedMatchKeys
+    val totalBookiePtAll = remember(allCombinedEntries) { allCombinedEntries.count { it.isBookiePtVerified } }
     val filteredEntries = remember(allCombinedEntries, selectedSport, selectedStatus, normalizedQuery, watchedKeys) {
         allCombinedEntries.filter { entry ->
             val sportOk = when (selectedSport) {
@@ -464,6 +489,7 @@ fun HourlyScheduleTab(
 
             val statusOk = when (selectedStatus) {
                 HourlyStatusFilter.ALL -> true
+                HourlyStatusFilter.BOOKIE_PT -> entry.isBookiePtVerified
                 HourlyStatusFilter.LIVE -> entry.isLive
                 HourlyStatusFilter.WATCHED -> ProTipsterEngine.watchKey(entry.sport, entry.rawId) in watchedKeys
                 HourlyStatusFilter.PRE -> !entry.isLive
@@ -644,6 +670,7 @@ fun HourlyScheduleTab(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(HourlyStatusFilter.entries) { stFilter ->
                     val chipLabel = when (stFilter) {
+                        HourlyStatusFilter.BOOKIE_PT -> tr("Betclic/Betano ($totalBookiePtAll)", "Betclic/Betano ($totalBookiePtAll)")
                         HourlyStatusFilter.LIVE -> tr("Ao Vivo ($totalLiveAll)", "Live ($totalLiveAll)")
                         HourlyStatusFilter.WATCHED -> tr("Marcados (${watchedKeys.size})", "Watched (${watchedKeys.size})")
                         HourlyStatusFilter.PRE -> tr("Pré-Jogo ($totalPreAll)", "Pre-Match ($totalPreAll)")

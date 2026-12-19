@@ -125,26 +125,58 @@ fun HistoryRoiTab(
         }
 
         item(key = "filter_chips") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(HistoryFilter.entries) { filter ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HistoryFilter.entries.forEach { filter ->
                     val filterLabel = when (filter) {
                         HistoryFilter.ALL -> tr("Todos", "All")
                         HistoryFilter.PENDING -> tr("Pendentes", "Pending")
                         HistoryFilter.WON -> tr("Ganhos", "Won")
                         HistoryFilter.LOST -> tr("Perdidos", "Lost")
                     }
-                    FilterChip(
-                        selected = activeFilter == filter,
+                    val isSelected = activeFilter == filter
+                    Surface(
                         onClick = { onFilterChange(filter) },
                         modifier = Modifier
+                            .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("history_filter_${filter.name.lowercase()}"),
-                        label = { Text(filterLabel) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
                         )
-                    )
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = filterLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -953,8 +985,8 @@ private fun AutoSettleAndAdaptiveAiCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 RoiStatChip(
-                    label = tr("Margem Odd Mín.", "Min. Odd Margin"),
-                    value = "@${QuantFormatters.odd(adaptiveProfile.minOddMargin)}",
+                    label = tr("Faixa Odd IA", "AI Odd Range"),
+                    value = "@${QuantFormatters.odd(adaptiveProfile.minOddMargin)}–${QuantFormatters.odd(adaptiveProfile.maxSelectionOdd)}",
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
@@ -965,9 +997,9 @@ private fun AutoSettleAndAdaptiveAiCard(
                     modifier = Modifier.weight(1f)
                 )
                 RoiStatChip(
-                    label = tr("Peso Sentimento", "Sentiment Weight"),
-                    value = "${String.format(java.util.Locale.US, "%.0f%%", adaptiveProfile.sentimentWeight * 100.0)}",
-                    accent = accent,
+                    label = tr("Pausa Merc.", "Cooldowns"),
+                    value = "${adaptiveProfile.blockedMarketFamilies.size}",
+                    accent = if (adaptiveProfile.blockedMarketFamilies.isNotEmpty()) MaterialTheme.colorScheme.error else accent,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -975,7 +1007,9 @@ private fun AutoSettleAndAdaptiveAiCard(
             if (adaptiveProfile.marketStats.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(adaptiveProfile.marketStats) { stat ->
+                        val isBlocked = adaptiveProfile.blockedMarketFamilies.contains(stat.familyCode)
                         val chipColor = when {
+                            isBlocked -> MaterialTheme.colorScheme.error
                             stat.winRate >= 0.62 -> MaterialTheme.colorScheme.primary
                             stat.winRate < 0.45 -> MaterialTheme.colorScheme.error
                             else -> MaterialTheme.colorScheme.tertiary
@@ -986,7 +1020,7 @@ private fun AutoSettleAndAdaptiveAiCard(
                             border = BorderStroke(1.dp, chipColor.copy(alpha = 0.4f))
                         ) {
                             Text(
-                                text = "${loc(stat.displayLabel)}: ${stat.won}/${stat.total} (${(stat.winRate * 100).toInt()}%)",
+                                text = (if (isBlocked) "⏸ " else "") + "${loc(stat.displayLabel)}: ${stat.won}/${stat.total} (${(stat.winRate * 100).toInt()}%)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,

@@ -55,19 +55,33 @@ data class AdaptiveLearningProfile(
     val recentWinRate10: Double = 0.0,
     val modeLabel: String = "Modo Quant Calibrado",
     val modeBadge: String = "IA ATIVA",
-    val probabilityShrinkage: Double = 0.04, // pulls extreme probabilities toward consensus (Brier calibration)
-    val sentimentWeight: Double = 1.0,       // strength of Market Sentiment feedback on lambdas/probs
-    val cautionPenaltyMultiplier: Double = 1.0,
+    val probabilityShrinkage: Double = 0.06, // pulls extreme probabilities toward consensus (Brier calibration)
+    val sentimentWeight: Double = 1.05,      // strength of Market Sentiment feedback on lambdas/probs
+    val cautionPenaltyMultiplier: Double = 1.15,
     val minEdgeThreshold: Double = 0.005,
-    val minOddMargin: Double = 1.32,         // keeps Betclic odds margin worthwhile
-    val minSelectionProbFloor: Double = 0.50,
+    val minOddMargin: Double = 1.18,         // keeps Betclic/Betano odds realistic without forcing risky picks
+    val maxSelectionOdd: Double = 1.95,      // caps risky longshots automatically when defending win rate
+    val minSelectionProbFloor: Double = 0.68,
     val marketReliability: Map<String, Double> = emptyMap(),
+    val blockedMarketFamilies: Set<String> = emptySet(),
+    val boostedMarketFamilies: Set<String> = emptySet(),
+    val leagueReliability: Map<String, Double> = emptyMap(),
     val marketStats: List<MarketPerformanceStat> = emptyList(),
     val autoAdaptationSummary: String = "A calibrar com base nos jogos reais e sentimento de mercado. Guarda boletins para ativar auto-aprendizagem contínua.",
     val lastUpdatedLabel: String = ""
 ) {
     fun reliabilityFor(familyCode: String): Double {
         return marketReliability[familyCode] ?: 1.0
+    }
+
+    fun isMarketBlocked(familyCode: String): Boolean {
+        return familyCode in blockedMarketFamilies
+    }
+
+    fun leagueReliabilityFor(competition: String): Double {
+        val key = competition.lowercase(Locale.ROOT).trim()
+        if (key.isEmpty()) return 1.0
+        return leagueReliability[key] ?: 1.0
     }
 
     /**
@@ -127,7 +141,8 @@ object AdaptiveQuantCalibrator {
 
     /**
      * Analyses all settled slips (chronologically newest-first as returned by Room) and
-     * automatically adapts algorithm parameters if hit rate or ROI degrades.
+     * automatically adapts algorithm parameters, blocks repeatedly losing market families,
+     * penalizes cold leagues, and shifts toward higher-probability lines whenever ROI drops.
      */
     fun buildProfile(
         slips: List<BetSlipEntity>,
@@ -168,11 +183,27 @@ object AdaptiveQuantCalibrator {
         val last10 = orderedNewestFirst.take(10)
         val recentWinRate10 = last10.count { it.status == "WON" }.toDouble() / last10.size.coerceAtLeast(1)
 
-        // Per-market-family telemetry (uses structured legsJson when present, or infers from summary)
-        data class MutableFam(var won: Int = 0, var lost: Int = 0, var oddSum: Double = 0.0, var staked: Double = 0.0, var profit: Double = 0.0)
-        val famBuckets = LinkedHashMap<String, MutableFam>()
+        // Per-market-family and per-league telemetry (recency-weighted so recent losses adapt immediately!)
+        data class MutableFam(
+            var won: Int = 0,
+            var lost: Int = 0,
+            var weightedWon: Double = 0.0,
+            var weightedTotal: Double = 0.0,
+            var oddSum: Double = 0.0,
+            var staked: Double = 0.0,
+            var profit: Double = 0.0
+        )
+        data class MutableLeague(var won: Int = 0, var lost: Int = 0)
 
-        for (slip in orderedNewestFirst) {
+        val famBuckets = LinkedHashMap<String, MutableFam>()
+        val leagueBuckets = LinkedHashMap<String, MutableLeague>()
+
+        orderedNewestFirst.forEachIndexed { recencyIdx, slip ->
+            val recencyWeight = when {
+                recencyIdx < 6 -> 1.50
+                recencyIdx < 15 -> 1.15
+                else -> 0.80
+            }
             val legs = decodeLegsJson(slip.legsJson)
             val families = if (legs.isNotEmpty()) {
                 legs.map { it.marketFamily }.distinct()
@@ -180,7 +211,7 @@ object AdaptiveQuantCalibrator {
                 listOf(inferFamilyFromLegacySlip(slip))
             }
             val perLegOdd = if (legs.isNotEmpty()) legs.map { it.odd }.average() else slip.combinedOdd
-            val shareStake = (slip.stake.coerceAtLeast(1.0)) / families.size.coerceAtLeast(1)
+            val shareStake = (slip.stake.coerceAtLeast(0.50)) / families.size.coerceAtLeast(1)
             val shareProfit = when (slip.status) {
                 "WON" -> shareStake * (slip.combinedOdd - 1.0)
                 "LOST" -> -shareStake
@@ -188,26 +219,51 @@ object AdaptiveQuantCalibrator {
             }
             for (fam in families) {
                 val b = famBuckets.getOrPut(fam) { MutableFam() }
-                if (slip.status == "WON") b.won++ else b.lost++
+                if (slip.status == "WON") {
+                    b.won++
+                    b.weightedWon += recencyWeight
+                } else {
+                    b.lost++
+                }
+                b.weightedTotal += recencyWeight
                 b.oddSum += perLegOdd
                 b.staked += shareStake
                 b.profit += shareProfit
             }
+            for (comp in legs.map { it.competition.lowercase(Locale.ROOT).trim() }.filter { it.isNotBlank() }.distinct()) {
+                val lb = leagueBuckets.getOrPut(comp) { MutableLeague() }
+                if (slip.status == "WON") lb.won++ else lb.lost++
+            }
         }
 
         val reliabilityMap = LinkedHashMap<String, Double>()
+        val blockedFamilies = LinkedHashSet<String>()
+        val boostedFamilies = LinkedHashSet<String>()
         val statsList = mutableListOf<MarketPerformanceStat>()
+
         for ((fam, b) in famBuckets) {
             val n = b.won + b.lost
             if (n == 0) continue
             val famWr = b.won.toDouble() / n
+            val weightedWr = if (b.weightedTotal > 0.0) b.weightedWon / b.weightedTotal else famWr
             val famAvgOdd = b.oddSum / n
             val famRoi = if (b.staked > 0.0) (b.profit / b.staked) * 100.0 else 0.0
-            // Expected break-even hit rate for average odd
-            val expectedWr = (1.0 / famAvgOdd.coerceAtLeast(1.15)).coerceIn(0.20, 0.85)
-            // Bayesian smoothed performance multiplier: penalizes markets consistently underperforming
-            val rawDelta = (famWr - expectedWr) * (n.coerceAtMost(8) / 8.0)
-            val mult = (1.0 + rawDelta * 0.55).coerceIn(0.76, 1.18)
+            val expectedWr = (1.0 / famAvgOdd.coerceAtLeast(1.15)).coerceIn(0.30, 0.85)
+
+            // Real self-correction: aggressively penalize underperforming families & cool them down
+            val sampleConfidence = (n.coerceAtMost(6) / 6.0).coerceAtLeast(0.45)
+            val rawDelta = (weightedWr - expectedWr) * sampleConfidence
+            var mult = (1.0 + rawDelta * 1.15).coerceIn(0.48, 1.25)
+
+            val shouldBlock = (b.lost >= 2 && famWr < 0.40) || (b.lost >= 3 && famWr < 0.50 && famRoi < -15.0)
+            if (shouldBlock) {
+                blockedFamilies.add(fam)
+                mult = mult.coerceAtMost(0.50)
+            } else if (b.won >= 2 && famWr >= 0.65 && famRoi >= 0.0) {
+                boostedFamilies.add(fam)
+                mult = mult.coerceAtLeast(1.10)
+            }
+
             reliabilityMap[fam] = mult
             statsList.add(
                 MarketPerformanceStat(
@@ -223,9 +279,25 @@ object AdaptiveQuantCalibrator {
         }
         statsList.sortByDescending { it.total }
 
-        // Adaptive regime selection
-        val defensiveTrigger = (recentStreak <= -2) || (totalSettled >= 3 && recentWinRate10 < 0.45) || (totalSettled >= 4 && roiPercent < -15.0)
-        val hotValueTrigger = !defensiveTrigger && totalSettled >= 3 && recentWinRate10 >= 0.60 && roiPercent >= 5.0
+        val leagueReliabilityMap = LinkedHashMap<String, Double>()
+        for ((comp, lb) in leagueBuckets) {
+            val n = lb.won + lb.lost
+            if (n < 2) continue
+            val wr = lb.won.toDouble() / n
+            val mult = when {
+                lb.lost >= 3 && wr < 0.35 -> 0.62
+                lb.lost >= 2 && wr < 0.45 -> 0.78
+                lb.won >= 2 && wr >= 0.70 -> 1.12
+                else -> 1.0
+            }
+            if (mult != 1.0) leagueReliabilityMap[comp] = mult
+        }
+
+        // Fast-reacting adaptive regime selection
+        val defensiveTrigger = (recentStreak <= -2) ||
+            (totalSettled >= 3 && recentWinRate10 < 0.50) ||
+            (totalSettled >= 3 && roiPercent < -10.0)
+        val hotValueTrigger = !defensiveTrigger && totalSettled >= 3 && recentWinRate10 >= 0.62 && roiPercent >= 5.0
 
         val modeLabel: String
         val modeBadge: String
@@ -234,64 +306,74 @@ object AdaptiveQuantCalibrator {
         val cautionPenalty: Double
         val minEdge: Double
         val minOddMargin: Double
+        val maxSelectionOdd: Double
         val minProbFloor: Double
         val summary: String
 
-        val weakestFam = statsList.filter { it.total >= 2 }.minByOrNull { it.reliabilityMultiplier }
+        val blockedLabels = blockedFamilies.map { familyDisplayName(it) }
         val strongestFam = statsList.filter { it.total >= 2 }.maxByOrNull { it.reliabilityMultiplier }
 
         when {
             defensiveTrigger -> {
-                modeLabel = "Modo Precisão Defensiva (Auto-Ajustado)"
+                modeLabel = "Modo Auto-Defesa (Recalibrado)"
                 modeBadge = "AUTO-DEFESA"
-                // Stronger shrinkage when losing streak deepens -> eliminates overconfident picks
-                shrinkage = (0.14 + (abs(recentStreak).coerceAtMost(4) * 0.03)).coerceIn(0.14, 0.28)
-                sentimentWeight = 1.25
-                cautionPenalty = 1.40
-                minEdge = 0.015
-                // Still preserves useful Betclic odd margin (>= 1.38) while raising hit probability floor!
-                minOddMargin = 1.38
-                minProbFloor = 0.56
-                val weakHint = weakestFam?.takeIf { it.reliabilityMultiplier < 0.95 }
-                    ?.let { " Penalizou ${it.displayLabel} (${String.format(Locale.US, "%.0f%%", it.winRate * 100)})." }
-                    .orEmpty()
+                // Stronger shrinkage + LOWER odd band + HIGHER probability floor -> stops bleeding immediately!
+                shrinkage = (0.16 + (abs(recentStreak).coerceAtMost(5) * 0.03)).coerceIn(0.16, 0.32)
+                sentimentWeight = 1.30
+                cautionPenalty = 1.50
+                minEdge = 0.010
+                minOddMargin = 1.16
+                maxSelectionOdd = 1.72
+                minProbFloor = 0.73
+                val blockHint = if (blockedLabels.isNotEmpty()) {
+                    " Bloqueou temporariamente: ${blockedLabels.joinToString(", ")}."
+                } else {
+                    ""
+                }
                 summary = String.format(
                     Locale.US,
-                    "Auto-recalibração ativa (%dV/%dD, ROI %+.1f%%): algoritmo endureceu filtros de acerto (+%.0f%% consenso de mercado, maior peso do Sentimento e odd mínima @%.2f).%s",
-                    wonCount, lostCount, roiPercent, shrinkage * 100.0, minOddMargin, weakHint
+                    "Auto-ajuste ativo (%dV/%dD, ROI %+.1f%%): IA baixou teto de odd para ≤@%.2f, subiu piso de acerto para ≥%.0f%% e travou mercados perdedores.%s",
+                    wonCount, lostCount, roiPercent, maxSelectionOdd, minProbFloor * 100.0, blockHint
                 )
             }
             hotValueTrigger -> {
-                modeLabel = "Modo Caça-Valor +EV (Alta Precisão)"
+                modeLabel = "Modo Precisão +EV (Em Alta)"
                 modeBadge = "VALOR +EV"
-                shrinkage = 0.05
+                shrinkage = 0.06
                 sentimentWeight = 1.15
-                cautionPenalty = 1.05
-                minEdge = 0.02
-                minOddMargin = 1.45
-                minProbFloor = 0.52
-                val strongHint = strongestFam?.takeIf { it.reliabilityMultiplier > 1.02 }
-                    ?.let { " Foco reforçado em ${it.displayLabel} (${String.format(Locale.US, "%.0f%%", it.winRate * 100)})." }
+                cautionPenalty = 1.10
+                minEdge = 0.015
+                minOddMargin = 1.22
+                maxSelectionOdd = 2.05
+                minProbFloor = 0.66
+                val strongHint = strongestFam?.takeIf { it.reliabilityMultiplier > 1.05 }
+                    ?.let { " Prioridade em ${it.displayLabel} (${String.format(Locale.US, "%.0f%%", it.winRate * 100)})." }
                     .orEmpty()
                 summary = String.format(
                     Locale.US,
-                    "Performance forte (%dV/%dD, ROI %+.1f%%): IA prioriza odds de valor (+EV ≥ +2%%) com margem mínima @%.2f.%s",
-                    wonCount, lostCount, roiPercent, minOddMargin, strongHint
+                    "Performance forte (%dV/%dD, ROI %+.1f%%): IA mantém alta consistência com valor real (+EV) em 6 boletins independentes.%s",
+                    wonCount, lostCount, roiPercent, strongHint
                 )
             }
             else -> {
                 modeLabel = "Modo Quant Equilibrado"
                 modeBadge = "IA ATIVA"
-                shrinkage = 0.08
-                sentimentWeight = 1.05
-                cautionPenalty = 1.15
-                minEdge = 0.01
-                minOddMargin = 1.35
-                minProbFloor = 0.52
+                shrinkage = 0.09
+                sentimentWeight = 1.10
+                cautionPenalty = 1.20
+                minEdge = 0.008
+                minOddMargin = 1.18
+                maxSelectionOdd = 1.92
+                minProbFloor = 0.68
+                val blockHint = if (blockedLabels.isNotEmpty()) {
+                    " Evitou: ${blockedLabels.joinToString(", ")}."
+                } else {
+                    ""
+                }
                 summary = String.format(
                     Locale.US,
-                    "Histórico monitorizado (%dV/%dD, acerto %.0f%%, ROI %+.1f%%): equilíbrio automático entre taxa de acerto, sentimento de mercado e margem de odd ≥ @%.2f.",
-                    wonCount, lostCount, winRate * 100.0, roiPercent, minOddMargin
+                    "Histórico monitorizado (%dV/%dD, acerto %.0f%%, ROI %+.1f%%): calibração contínua em 6 boletins distintos sem jogos repetidos.%s",
+                    wonCount, lostCount, winRate * 100.0, roiPercent, blockHint
                 )
             }
         }
@@ -311,8 +393,12 @@ object AdaptiveQuantCalibrator {
             cautionPenaltyMultiplier = cautionPenalty,
             minEdgeThreshold = minEdge,
             minOddMargin = minOddMargin,
+            maxSelectionOdd = maxSelectionOdd,
             minSelectionProbFloor = minProbFloor,
             marketReliability = reliabilityMap,
+            blockedMarketFamilies = blockedFamilies,
+            boostedMarketFamilies = boostedFamilies,
+            leagueReliability = leagueReliabilityMap,
             marketStats = statsList,
             autoAdaptationSummary = summary,
             lastUpdatedLabel = nowLabel

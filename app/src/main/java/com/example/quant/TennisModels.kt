@@ -146,5 +146,8 @@ data class TennisAnalysisBundle(
     val monteCarloFull: MonteCarloReport,
     val groundingSources: List<GroundingSource>,
     val searchQueries: List<String>,
-    val modelSummaryNote: String
+    val modelSummaryNote: String,
+    val slips: List<TennisSlip> = listOf(slip1, slip2, slip3Base),
+    val uniqueMatchCount: Int = 0,
+    val repeatedMatchCount: Int = 0
 )

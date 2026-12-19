@@ -307,7 +307,7 @@ fun MainScreen(
                                     label = {
                                         Text(
                                             text = tabLabel,
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelSmall,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
                                             softWrap = false,
@@ -654,10 +654,10 @@ fun MainScreen(
                 Text(
                     text = tr(
                         stringResource(R.string.app_version_changelog),
-                        "• 1-Tap WhatsApp Copy on Every Matrix Market (v2.5.1): tap any Team Goal Over/Under tile, Bookie Checker verdict, Plan B alternative, Top-6 Exact Score, +EV Value chip, or market row across all sports to copy/send to WhatsApp.\n" +
-                            "• Strict Risk-Based ROI Stake: all single tips and Matrix picks automatically save using your configured risk % (e.g. 3% of bankroll) unless you manually edit the stake.\n" +
-                            "• Top Private Chat Link for Codes: direct private WhatsApp link pinned at the top banner (including the license screen) alongside automatic WhatsApp Group / Telegram button detection.\n" +
-                            "• Includes Real Bankroll default, 3 Extra Basketball/Tennis Multiples, Betclic.pt Match Finder, Cloud VIP Licenses, Admin Panel, bilingual PT/EN UI, Live Radar, and Auto-Adaptive Quant Engine."
+                        "• Daily +10% Net Target & Real Stop-Win / Stop-Loss (v2.7.1): Live daily P&L tracker counting both wins and losses settled today, triggering STOP-WIN at +10% (+€1.00 on €10) to lock in real profits and STOP-LOSS at -15% to protect 85% of your bankroll.\n" +
+                            "• +10% Net Sweet-Spot Calibration (4/6 Wins = +10%+ Net): All 6 independent zero-repeat slips are calibrated around the ~@2.00–@2.35 corridor so 3/6 holds breakeven and 4/6 reaches +10% net, with honest simulated P(>€0) and P(≥+10%) telemetry.\n" +
+                            "• True Self-Adjusting AI (Market Cooldowns): Blocks cold market families & leagues, caps risk in AUTO-DEFENSE (@1.16–@1.72), and recalibrates Football, Basketball, and Tennis live.\n" +
+                            "• Default €10 / 5% Bankroll Management (€0.50 × 6 = €3.00 deployed • €7.00 reserve), Betclic.pt & Betano.pt 40+ league coverage, 1-tap WhatsApp copy, Private Chat header link, Cloud VIP Licenses, and Live Radar."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -714,7 +714,7 @@ private fun AppVersionTopBar(
                 }
                 Text(
                     text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,

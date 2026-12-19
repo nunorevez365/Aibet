@@ -214,6 +214,12 @@ fun BoletinsTab(
             )
         }
 
+        if (uiState.stakeMode == StakeMode.REAL_BANKROLL) {
+            item(key = "daily_target_10_panel") {
+                DailyTargetProgressCard(report = uiState.dailyTargetReport)
+            }
+        }
+
         item(key = "cta_analyze") {
             AnalyzePipelineButton(
                 isLoading = isCurrentlyLoading,
@@ -250,8 +256,8 @@ fun BoletinsTab(
                 }
                 is BasketballUiState.Success -> {
                     val bundle = bkState.bundle
-                    val activeSlip3 = if (uiState.useFullLeverageSlip3) bundle.slip3Full else bundle.slip3Base
-                    val activeMc = if (uiState.useFullLeverageSlip3) bundle.monteCarloFull else bundle.monteCarloBase
+                    val activeSlips = bundle.slips.ifEmpty { listOf(bundle.slip1, bundle.slip2, bundle.slip3Base) }
+                    val activeMc = bundle.monteCarloBase
 
                     item(key = "bk_monte_carlo") {
                         MonteCarloTelemetryCard(
@@ -267,16 +273,21 @@ fun BoletinsTab(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = tr("Boletins Basquetebol (3)", "Basketball Slips (3)"),
+                                    text = tr("Boletins Basquetebol (${activeSlips.size})", "Basketball Slips (${activeSlips.size})"),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = tr("Projeção Inteligente de Pontos + Quartos + Tendência", "Smart Points Projection + Quarters + Trend"),
+                                    text = tr("Projeção Inteligente de Pontos + Quartos • Boletins Independentes", "Smart Points Projection + Quarters • Independent Slips"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                DiversificationBadgeStrip(
+                                    slipCount = activeSlips.size,
+                                    uniqueMatches = bundle.uniqueMatchCount,
+                                    repeatedMatches = bundle.repeatedMatchCount
                                 )
                             }
                             OutlinedButton(
@@ -295,7 +306,7 @@ fun BoletinsTab(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = tr("Guardar Todos os Boletins", "Save All Slips"),
+                                    text = tr("Guardar Todos os ${activeSlips.size} Boletins", "Save All ${activeSlips.size} Slips"),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.tertiary,
                                     maxLines = 1,
@@ -306,41 +317,23 @@ fun BoletinsTab(
                         }
                     }
 
-                    item(key = "bk_slip_1") {
+                    items(
+                        items = activeSlips,
+                        key = { "bk_slip_${it.type.code}" }
+                    ) { slip ->
+                        val idx = activeSlips.indexOf(slip)
+                        val (accentColor, accentContainer) = when (idx % 3) {
+                            0 -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer
+                            1 -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.tertiaryContainer
+                        }
                         BasketballSlipCard(
-                            slip = bundle.slip1,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            accentContainer = MaterialTheme.colorScheme.primaryContainer,
-                            isSaved = uiState.savedBasketballSlipKeys.contains("${bundle.slip1.type.code}_${bundle.slip1.isFullLeverageVariant}"),
+                            slip = slip,
+                            accentColor = accentColor,
+                            accentContainer = accentContainer,
+                            isSaved = uiState.savedBasketballSlipKeys.contains("${slip.type.code}_${slip.isFullLeverageVariant}"),
                             bundle = bundle,
-                            onSave = { onSaveBasketballSlip(bundle.slip1) },
-                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.BASKETBALL, id) }
-                        )
-                    }
-
-                    item(key = "bk_slip_2") {
-                        BasketballSlipCard(
-                            slip = bundle.slip2,
-                            accentColor = MaterialTheme.colorScheme.secondary,
-                            accentContainer = MaterialTheme.colorScheme.secondaryContainer,
-                            isSaved = uiState.savedBasketballSlipKeys.contains("${bundle.slip2.type.code}_${bundle.slip2.isFullLeverageVariant}"),
-                            bundle = bundle,
-                            onSave = { onSaveBasketballSlip(bundle.slip2) },
-                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.BASKETBALL, id) }
-                        )
-                    }
-
-                    item(key = "bk_slip_3") {
-                        BasketballSlipCard(
-                            slip = activeSlip3,
-                            accentColor = MaterialTheme.colorScheme.tertiary,
-                            accentContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                            isSaved = uiState.savedBasketballSlipKeys.contains("${activeSlip3.type.code}_${activeSlip3.isFullLeverageVariant}"),
-                            bundle = bundle,
-                            showLeverageToggle = true,
-                            isFullLeverage = uiState.useFullLeverageSlip3,
-                            onToggleLeverage = onToggleSlip3Variant,
-                            onSave = { onSaveBasketballSlip(activeSlip3) },
+                            onSave = { onSaveBasketballSlip(slip) },
                             onOpenMatchById = { id -> onOpenMatrixById(SportMode.BASKETBALL, id) }
                         )
                     }
@@ -383,8 +376,8 @@ fun BoletinsTab(
                 }
                 is TennisUiState.Success -> {
                     val bundle = tnState.bundle
-                    val activeSlip3 = if (uiState.useFullLeverageSlip3) bundle.slip3Full else bundle.slip3Base
-                    val activeMc = if (uiState.useFullLeverageSlip3) bundle.monteCarloFull else bundle.monteCarloBase
+                    val activeSlips = bundle.slips.ifEmpty { listOf(bundle.slip1, bundle.slip2, bundle.slip3Base) }
+                    val activeMc = bundle.monteCarloBase
 
                     item(key = "tn_monte_carlo") {
                         MonteCarloTelemetryCard(
@@ -400,16 +393,21 @@ fun BoletinsTab(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = tr("Boletins Ténis ATP/WTA (3)", "ATP/WTA Tennis Slips (3)"),
+                                    text = tr("Boletins Ténis ATP/WTA (${activeSlips.size})", "ATP/WTA Tennis Slips (${activeSlips.size})"),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = tr("Análise IA de Serviço + Sets Exatos + Total Jogos + Handicap", "AI Serve Analysis + Exact Sets + Total Games + Handicap"),
+                                    text = tr("Análise IA de Serviço + Sets + Jogos • Boletins Independentes", "AI Serve Analysis + Sets + Games • Independent Slips"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                DiversificationBadgeStrip(
+                                    slipCount = activeSlips.size,
+                                    uniqueMatches = bundle.uniqueMatchCount,
+                                    repeatedMatches = bundle.repeatedMatchCount
                                 )
                             }
                             OutlinedButton(
@@ -428,7 +426,7 @@ fun BoletinsTab(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = tr("Guardar Todos os Boletins", "Save All Slips"),
+                                    text = tr("Guardar Todos os ${activeSlips.size} Boletins", "Save All ${activeSlips.size} Slips"),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.secondary,
                                     maxLines = 1,
@@ -439,41 +437,23 @@ fun BoletinsTab(
                         }
                     }
 
-                    item(key = "tn_slip_1") {
+                    items(
+                        items = activeSlips,
+                        key = { "tn_slip_${it.type.code}" }
+                    ) { slip ->
+                        val idx = activeSlips.indexOf(slip)
+                        val (accentColor, accentContainer) = when (idx % 3) {
+                            0 -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer
+                            1 -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.tertiaryContainer
+                        }
                         TennisSlipCard(
-                            slip = bundle.slip1,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            accentContainer = MaterialTheme.colorScheme.primaryContainer,
-                            isSaved = uiState.savedTennisSlipKeys.contains("${bundle.slip1.type.code}_${bundle.slip1.isFullLeverageVariant}"),
+                            slip = slip,
+                            accentColor = accentColor,
+                            accentContainer = accentContainer,
+                            isSaved = uiState.savedTennisSlipKeys.contains("${slip.type.code}_${slip.isFullLeverageVariant}"),
                             bundle = bundle,
-                            onSave = { onSaveTennisSlip(bundle.slip1) },
-                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.TENNIS, id) }
-                        )
-                    }
-
-                    item(key = "tn_slip_2") {
-                        TennisSlipCard(
-                            slip = bundle.slip2,
-                            accentColor = MaterialTheme.colorScheme.secondary,
-                            accentContainer = MaterialTheme.colorScheme.secondaryContainer,
-                            isSaved = uiState.savedTennisSlipKeys.contains("${bundle.slip2.type.code}_${bundle.slip2.isFullLeverageVariant}"),
-                            bundle = bundle,
-                            onSave = { onSaveTennisSlip(bundle.slip2) },
-                            onOpenMatchById = { id -> onOpenMatrixById(SportMode.TENNIS, id) }
-                        )
-                    }
-
-                    item(key = "tn_slip_3") {
-                        TennisSlipCard(
-                            slip = activeSlip3,
-                            accentColor = MaterialTheme.colorScheme.tertiary,
-                            accentContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                            isSaved = uiState.savedTennisSlipKeys.contains("${activeSlip3.type.code}_${activeSlip3.isFullLeverageVariant}"),
-                            bundle = bundle,
-                            showLeverageToggle = true,
-                            isFullLeverage = uiState.useFullLeverageSlip3,
-                            onToggleLeverage = onToggleSlip3Variant,
-                            onSave = { onSaveTennisSlip(activeSlip3) },
+                            onSave = { onSaveTennisSlip(slip) },
                             onOpenMatchById = { id -> onOpenMatrixById(SportMode.TENNIS, id) }
                         )
                     }
@@ -519,8 +499,8 @@ fun BoletinsTab(
 
             is AnalysisUiState.Success -> {
                 val bundle = state.bundle
-                val activeSlip3 = if (uiState.useFullLeverageSlip3) bundle.slip3Full else bundle.slip3Base
-                val activeMc = if (uiState.useFullLeverageSlip3) bundle.monteCarloFull else bundle.monteCarloBase
+                val activeSlips = bundle.slips.ifEmpty { listOf(bundle.slip1, bundle.slip2, bundle.slip3Base) }
+                val activeMc = bundle.monteCarloBase
 
                 item(key = "monte_carlo") {
                     MonteCarloTelemetryCard(
@@ -543,16 +523,21 @@ fun BoletinsTab(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = tr("Boletins BetQuant AI (3)", "BetQuant AI Slips (3)"),
+                                text = tr("Boletins BetQuant AI (${activeSlips.size})", "BetQuant AI Slips (${activeSlips.size})"),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = tr("Motor BetQuant AI • Análise Avançada + Tendência de Mercado", "BetQuant AI Engine • Advanced Analysis + Market Trend"),
+                                text = tr("Motor Auto-Adaptativo • Carteira Independente de Alta Probabilidade", "Self-Adaptive Engine • Independent High-Probability Portfolio"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            DiversificationBadgeStrip(
+                                slipCount = activeSlips.size,
+                                uniqueMatches = bundle.uniqueMatchCount,
+                                repeatedMatches = bundle.repeatedMatchCount
                             )
                         }
                         OutlinedButton(
@@ -570,7 +555,7 @@ fun BoletinsTab(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = tr("Guardar Todos os Boletins", "Save All Slips"),
+                                text = tr("Guardar Todos os ${activeSlips.size} Boletins", "Save All ${activeSlips.size} Slips"),
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 softWrap = false,
@@ -580,41 +565,23 @@ fun BoletinsTab(
                     }
                 }
 
-                item(key = "slip_1") {
+                items(
+                    items = activeSlips,
+                    key = { "fb_slip_${it.type.code}" }
+                ) { slip ->
+                    val idx = activeSlips.indexOf(slip)
+                    val (accentColor, accentContainer) = when (idx % 3) {
+                        0 -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer
+                        1 -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
+                        else -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.tertiaryContainer
+                    }
                     GeneratedSlipCard(
-                        slip = bundle.slip1,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        accentContainer = MaterialTheme.colorScheme.primaryContainer,
-                        isSaved = uiState.savedSlipKeys.contains("${bundle.slip1.type.code}_${bundle.slip1.isFullLeverageVariant}"),
+                        slip = slip,
+                        accentColor = accentColor,
+                        accentContainer = accentContainer,
+                        isSaved = uiState.savedSlipKeys.contains("${slip.type.code}_${slip.isFullLeverageVariant}"),
                         bundle = bundle,
-                        onSave = { onSaveSlip(bundle.slip1) },
-                        onOpenMatchById = { id -> onOpenMatrixById(SportMode.FOOTBALL, id) }
-                    )
-                }
-
-                item(key = "slip_2") {
-                    GeneratedSlipCard(
-                        slip = bundle.slip2,
-                        accentColor = MaterialTheme.colorScheme.secondary,
-                        accentContainer = MaterialTheme.colorScheme.secondaryContainer,
-                        isSaved = uiState.savedSlipKeys.contains("${bundle.slip2.type.code}_${bundle.slip2.isFullLeverageVariant}"),
-                        bundle = bundle,
-                        onSave = { onSaveSlip(bundle.slip2) },
-                        onOpenMatchById = { id -> onOpenMatrixById(SportMode.FOOTBALL, id) }
-                    )
-                }
-
-                item(key = "slip_3") {
-                    GeneratedSlipCard(
-                        slip = activeSlip3,
-                        accentColor = MaterialTheme.colorScheme.tertiary,
-                        accentContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                        isSaved = uiState.savedSlipKeys.contains("${activeSlip3.type.code}_${activeSlip3.isFullLeverageVariant}"),
-                        bundle = bundle,
-                        showLeverageToggle = true,
-                        isFullLeverage = uiState.useFullLeverageSlip3,
-                        onToggleLeverage = onToggleSlip3Variant,
-                        onSave = { onSaveSlip(activeSlip3) },
+                        onSave = { onSaveSlip(slip) },
                         onOpenMatchById = { id -> onOpenMatrixById(SportMode.FOOTBALL, id) }
                     )
                 }
@@ -1226,16 +1193,21 @@ private fun BankrollControlCard(
     onBudgetPresetClick: (Double) -> Unit,
     onRiskPercentChange: (Double) -> Unit
 ) {
-    val allocation = QuantEngine.computeStakeAllocation(stakeMode, budgetAmount, riskPercentPerBet)
+    val portfolioAlloc = QuantEngine.computePortfolioStakeAllocation(
+        stakeMode = stakeMode,
+        totalBudget = budgetAmount,
+        riskPercentPerBet = riskPercentPerBet,
+        slipCount = 6
+    )
     val presets = if (stakeMode == StakeMode.FREEBET) {
         listOf(5.0, 10.0, 15.0, 25.0)
     } else {
-        listOf(25.0, 50.0, 100.0, 250.0)
+        listOf(10.0, 25.0, 50.0, 100.0)
     }
     val orderedModes = listOf(StakeMode.REAL_BANKROLL, StakeMode.FREEBET)
     val riskPctInt = riskPercentPerBet.toInt()
     val protectedPctInt = if (budgetAmount > 0.0) {
-        ((allocation.protectedCash / budgetAmount) * 100.0).toInt().coerceIn(0, 100)
+        ((portfolioAlloc.protectedCash / budgetAmount) * 100.0).toInt().coerceIn(0, 100)
     } else 0
 
     Card(
@@ -1390,22 +1362,34 @@ private fun BankrollControlCard(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = tr("Risco por Aposta (Gestão Profissional)", "Risk per Bet (Pro Bankroll Control)"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "${riskPctInt}% = ${QuantFormatters.euro(allocation.slip1Stake)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = MonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "${riskPctInt}% = ${QuantFormatters.euro(portfolioAlloc.perSlipStake)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1459,7 +1443,7 @@ private fun BankrollControlCard(
                 }
             }
 
-            // Live Stake Allocation Breakdown Strip
+            // Live Stake Allocation Breakdown Strip (6 Independent Slips)
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
@@ -1476,30 +1460,30 @@ private fun BankrollControlCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = tr("Gestão Automática de Stake", "Automatic Stake Management"),
+                            text = tr("Gestão Automática • 6 Boletins Independentes", "Automatic Management • 6 Independent Slips"),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         if (stakeMode == StakeMode.REAL_BANKROLL) {
                             Text(
                                 text = tr(
-                                    "Caixa Protegida ($protectedPctInt%): ${QuantFormatters.euro(allocation.protectedCash)}",
-                                    "Protected Reserve ($protectedPctInt%): ${QuantFormatters.euro(allocation.protectedCash)}"
+                                    "Caixa Protegida ($protectedPctInt%): ${QuantFormatters.euro(portfolioAlloc.protectedCash)}",
+                                    "Protected Reserve ($protectedPctInt%): ${QuantFormatters.euro(portfolioAlloc.protectedCash)}"
                                 ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = tr(
-                                    "Padrão recomendado 3% por aposta para proteger a banca. Se quiseres arriscar mais, escolhe 5%–10% ou edita a stake ao partilhar.",
-                                    "Recommended 3% default per bet to protect your bankroll. Pick 5%–10% or edit stake when sharing to risk more."
+                                    "Padrão 5% por boletim (6×0,50€ = 3,00€ em jogo; 7,00€ protegidos numa banca de 10€). Zero jogos repetidos entre boletins.",
+                                    "Default 5% per slip (6×€0.50 = €3.00 deployed; €7.00 protected on €10 bankroll). Zero repeated matches across slips."
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             Text(
-                                text = tr("SNR • Lucro Líquido em Saldo Real", "SNR • Net Profit in Real Balance"),
+                                text = tr("SNR • Freebet dividida pelos boletins independentes", "SNR • Freebet split across independent slips"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.tertiary
                             )
@@ -1511,20 +1495,20 @@ private fun BankrollControlCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AllocationPill(
-                            label = if (stakeMode == StakeMode.REAL_BANKROLL) tr("B1 ($riskPctInt%)", "S1 ($riskPctInt%)") else tr("B1 (40%)", "S1 (40%)"),
-                            value = QuantFormatters.euro(allocation.slip1Stake),
+                            label = if (stakeMode == StakeMode.REAL_BANKROLL) tr("Por Boletim ($riskPctInt%)", "Per Slip ($riskPctInt%)") else tr("Por Boletim", "Per Slip"),
+                            value = QuantFormatters.euro(portfolioAlloc.perSlipStake),
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )
                         AllocationPill(
-                            label = if (stakeMode == StakeMode.REAL_BANKROLL) tr("B2 ($riskPctInt%)", "S2 ($riskPctInt%)") else tr("B2 (40%)", "S2 (40%)"),
-                            value = QuantFormatters.euro(allocation.slip2Stake),
+                            label = tr("Total (6 Bol.)", "Total (6 Slips)"),
+                            value = QuantFormatters.euro(portfolioAlloc.totalDeployed),
                             accent = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.weight(1f)
                         )
                         AllocationPill(
-                            label = if (stakeMode == StakeMode.REAL_BANKROLL) tr("B3 ($riskPctInt%)", "S3 ($riskPctInt%)") else tr("B3 (20%)", "S3 (20%)"),
-                            value = QuantFormatters.euro(allocation.slip3Stake),
+                            label = tr("Reserva ($protectedPctInt%)", "Reserve ($protectedPctInt%)"),
+                            value = QuantFormatters.euro(portfolioAlloc.protectedCash),
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f)
                         )
@@ -1971,19 +1955,19 @@ private fun MonteCarloTelemetryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 KpiMetricTile(
-                    label = tr("P(≥1 Boletim)", "P(≥1 Slip)"),
+                    label = tr("P(≥1 Green)", "P(≥1 Win)"),
                     value = QuantFormatters.percent(report.probAtLeastOneWin),
                     accent = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 KpiMetricTile(
-                    label = if (stakeMode == StakeMode.FREEBET) tr("Retorno Médio", "Avg Return") else tr("EV Líquido", "Net EV"),
+                    label = if (stakeMode == StakeMode.FREEBET) tr("Retorno Méd.", "Avg Return") else tr("EV Líquido", "Net EV"),
                     value = QuantFormatters.signedEuro(report.expectedNetReturn),
                     accent = if (report.expectedNetReturn >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
                 )
                 KpiMetricTile(
-                    label = tr("ROI Esperado", "Expected ROI"),
+                    label = tr("ROI Esp.", "Exp. ROI"),
                     value = QuantFormatters.signedPercentDirect(report.expectedRoiPercent),
                     accent = if (report.expectedRoiPercent >= 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
@@ -1993,7 +1977,11 @@ private fun MonteCarloTelemetryCard(
             // Correlated Win Distribution Canvas Bar Chart
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = tr("Distribuição Conjunta de Boletins Ganhos (Correlacionada)", "Joint Distribution of Winning Slips (Correlated)"),
+                    text = if (report.slipCount >= 4) {
+                        tr("Distribuição de Boletins Ganhos (0 a ${report.slipCount} Greens)", "Winning Slips Distribution (0 to ${report.slipCount} Greens)")
+                    } else {
+                        tr("Distribuição Conjunta de Boletins Ganhos (Correlacionada)", "Joint Distribution of Winning Slips (Correlated)")
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2005,19 +1993,25 @@ private fun MonteCarloTelemetryCard(
                     val freqs = report.histogramFrequencies
                     val maxFreq = freqs.maxOrNull()?.coerceAtLeast(0.01f) ?: 1f
                     val count = freqs.size.coerceAtLeast(1)
-                    val gap = 14.dp.toPx()
+                    val gap = (if (count >= 5) 8.dp else 14.dp).toPx()
                     val barWidth = (size.width - gap * (count - 1)) / count
-                    val colors = listOf(barColorMuted, barColorSecondary, barColorPrimary, barColorTertiary)
+                    val majorityIdx = ((report.slipCount + 1) / 2).coerceAtLeast(1)
 
                     freqs.forEachIndexed { idx, freq ->
                         val ratio = (freq / maxFreq).coerceIn(0.05f, 1f)
                         val barH = size.height * ratio
                         val left = idx * (barWidth + gap)
+                        val barColor = when {
+                            idx == 0 -> barColorMuted
+                            idx < majorityIdx -> barColorSecondary
+                            idx == count - 1 -> barColorTertiary
+                            else -> barColorPrimary
+                        }
                         drawRoundRect(
-                            color = colors.getOrElse(idx) { barColorPrimary },
+                            color = barColor,
                             topLeft = Offset(left, size.height - barH),
                             size = Size(barWidth, barH),
-                            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                         )
                     }
                 }
@@ -2025,18 +2019,27 @@ private fun MonteCarloTelemetryCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    val compact = report.histogramLabels.size >= 5
                     report.histogramLabels.forEachIndexed { idx, label ->
                         val pct = report.histogramFrequencies.getOrElse(idx) { 0f } * 100f
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Text(
                                 text = loc(label),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
                             )
                             Text(
-                                text = String.format(java.util.Locale.US, "%.1f%%", pct),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = if (compact) String.format(java.util.Locale.US, "%.0f%%", pct) else String.format(java.util.Locale.US, "%.1f%%", pct),
+                                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -2052,12 +2055,96 @@ private fun MonteCarloTelemetryCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val majorityNeeded = ((report.slipCount + 1) / 2).coerceAtLeast(1)
                 Text(
-                    text = "P(3/3): ${QuantFormatters.percent(report.probAllThreeWin)}",
+                    text = if (report.slipCount >= 4) {
+                        "P(≥$majorityNeeded/${report.slipCount}): ${QuantFormatters.percent(report.probMajorityWin)}"
+                    } else {
+                        "P(${report.slipCount}/${report.slipCount}): ${QuantFormatters.percent(report.probAllThreeWin)}"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
+
+            if (stakeMode == StakeMode.REAL_BANKROLL && report.slipCount >= 4) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = tr(
+                                "Alvo +10%: ≥${report.winsNeededForTarget10}/${report.slipCount} Greens",
+                                "+10% Goal: ≥${report.winsNeededForTarget10}/${report.slipCount} Wins"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "P(>0€): ${QuantFormatters.percent(report.probPositiveDay)} • P(≥+10%): ${QuantFormatters.percent(report.probDailyTarget10)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = MonoFontFamily,
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiversificationBadgeStrip(
+    slipCount: Int,
+    uniqueMatches: Int,
+    repeatedMatches: Int
+) {
+    val isZeroRepeat = repeatedMatches == 0 && uniqueMatches > 0
+    val badgeColor = if (isZeroRepeat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+    val bgColor = if (isZeroRepeat) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Shield,
+                contentDescription = null,
+                tint = badgeColor,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (isZeroRepeat) {
+                    tr("$slipCount Boletins • $uniqueMatches Jogos Únicos • Zero Repetições", "$slipCount Slips • $uniqueMatches Unique Matches • Zero Repeats")
+                } else {
+                    tr("$slipCount Boletins • $uniqueMatches Jogos • Zero Mercados Repetidos", "$slipCount Slips • $uniqueMatches Matches • Zero Repeated Markets")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = badgeColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -2466,7 +2553,11 @@ private fun AdaptiveAiAndValueOddsCard(
                     color = accent.copy(alpha = 0.16f)
                 ) {
                     Text(
-                        text = "${loc(profile.modeBadge)} • ≥@${QuantFormatters.odd(profile.minOddMargin)}",
+                        text = if (profile.modeBadge == "AUTO-DEFESA") {
+                            "${loc(profile.modeBadge)} • ≤@${QuantFormatters.odd(profile.maxSelectionOdd)}"
+                        } else {
+                            "${loc(profile.modeBadge)} • ≥@${QuantFormatters.odd(profile.minOddMargin)}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -2483,6 +2574,51 @@ private fun AdaptiveAiAndValueOddsCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (profile.blockedMarketFamilies.isNotEmpty() || profile.boostedMarketFamilies.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(profile.blockedMarketFamilies.toList(), key = { "blk_$it" }) { fam ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = tr(
+                                    "Evitou: ${com.example.quant.AdaptiveQuantCalibrator.familyDisplayName(fam)}",
+                                    "Avoided: ${loc(com.example.quant.AdaptiveQuantCalibrator.familyDisplayName(fam))}"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    items(profile.boostedMarketFamilies.toList(), key = { "bst_$it" }) { fam ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = tr(
+                                    "Foco IA: ${com.example.quant.AdaptiveQuantCalibrator.familyDisplayName(fam)}",
+                                    "AI Focus: ${loc(com.example.quant.AdaptiveQuantCalibrator.familyDisplayName(fam))}"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             if (topValuePicks.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

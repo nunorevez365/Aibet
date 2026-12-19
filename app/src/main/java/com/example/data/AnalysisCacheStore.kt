@@ -61,10 +61,26 @@ class AnalysisCacheStore(
             StakeMode.valueOf(prefs.getString(KEY_STAKE_MODE, StakeMode.REAL_BANKROLL.name)!!)
         }.getOrDefault(StakeMode.REAL_BANKROLL)
 
-        val budget = prefs.getFloat(KEY_BUDGET_AMOUNT, QuantEngine.DEFAULT_BANKROLL_EUR.toFloat())
+        var budget = prefs.getFloat(KEY_BUDGET_AMOUNT, QuantEngine.DEFAULT_BANKROLL_EUR.toFloat())
             .toDouble().coerceIn(1.0, 50_000.0)
-        val riskPct = prefs.getFloat(KEY_RISK_PERCENT, QuantEngine.DEFAULT_RISK_PERCENT_PER_BET.toFloat())
+        var riskPct = prefs.getFloat(KEY_RISK_PERCENT, QuantEngine.DEFAULT_RISK_PERCENT_PER_BET.toFloat())
             .toDouble().coerceIn(0.5, 25.0)
+        if (!prefs.getBoolean(KEY_V260_DEFAULTS_MIGRATED, false)) {
+            if (mode == StakeMode.REAL_BANKROLL &&
+                kotlin.math.abs(budget - 100.0) < 0.01 &&
+                kotlin.math.abs(riskPct - 3.0) < 0.01
+            ) {
+                budget = QuantEngine.DEFAULT_BANKROLL_EUR
+                riskPct = QuantEngine.DEFAULT_RISK_PERCENT_PER_BET
+                prefs.edit()
+                    .putFloat(KEY_BUDGET_AMOUNT, budget.toFloat())
+                    .putFloat(KEY_RISK_PERCENT, riskPct.toFloat())
+                    .putBoolean(KEY_V260_DEFAULTS_MIGRATED, true)
+                    .apply()
+            } else {
+                prefs.edit().putBoolean(KEY_V260_DEFAULTS_MIGRATED, true).apply()
+            }
+        }
         val fullLev = prefs.getBoolean(KEY_FULL_LEVERAGE, false)
         val preset = runCatching {
             CyclePreset.valueOf(prefs.getString(KEY_ACTIVE_PRESET, CyclePreset.WEEKEND_FRI_SUN.name)!!)
@@ -170,6 +186,7 @@ class AnalysisCacheStore(
         private const val KEY_FULL_LEVERAGE = "full_leverage_slip3"
         private const val KEY_ACTIVE_PRESET = "active_preset"
         private const val KEY_SELECTED_DATES = "selected_dates_iso"
+        private const val KEY_V260_DEFAULTS_MIGRATED = "v260_bankroll_10_risk_5_migrated"
 
         private fun encodeCycleInfo(cycleInfo: TemporalCycleInfo): JSONObject = JSONObject().apply {
             put("cycleName", cycleInfo.cycle.name)

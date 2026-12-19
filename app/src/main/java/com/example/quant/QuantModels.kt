@@ -166,9 +166,12 @@ data class MatchQuantAnalysis(
 )
 
 enum class BetSlipType(val code: String, val badge: String) {
-    VALUE_EV("VALUE_EV", "BOLETIM 1 • ALTA PROB."),
-    SOLID_BASE("SOLID_BASE", "BOLETIM 2 • CONSENSO"),
-    ALL_IN_LEVERAGE("ALL_IN_LEVERAGE", "BOLETIM 3 • VALOR & MÚLTIPLA")
+    VALUE_EV("VALUE_EV", "BOLETIM 1 • ÂNCORA"),
+    SOLID_BASE("SOLID_BASE", "BOLETIM 2 • PROTEÇÃO"),
+    ALL_IN_LEVERAGE("ALL_IN_LEVERAGE", "BOLETIM 3 • GOLOS"),
+    PRECISION_4("PRECISION_4", "BOLETIM 4 • CONSENSO"),
+    VALUE_5("VALUE_5", "BOLETIM 5 • VALOR +EV"),
+    OPPORTUNITY_6("OPPORTUNITY_6", "BOLETIM 6 • TENDÊNCIA")
 }
 
 data class GeneratedSlip(
@@ -200,7 +203,12 @@ data class MonteCarloReport(
     val bankrollProtectedAmount: Double,
     val totalDeployedStake: Double,
     val histogramLabels: List<String>,
-    val histogramFrequencies: List<Float>
+    val histogramFrequencies: List<Float>,
+    val slipCount: Int = 3,
+    val probMajorityWin: Double = probAllThreeWin,
+    val probPositiveDay: Double = 0.0,
+    val probDailyTarget10: Double = 0.0,
+    val winsNeededForTarget10: Int = 4
 )
 
 data class GroundingSource(
@@ -230,7 +238,10 @@ data class AnalysisBundle(
     val groundingSources: List<GroundingSource>,
     val searchQueries: List<String>,
     val modelSummaryNote: String,
-    val adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT
+    val adaptiveProfile: AdaptiveLearningProfile = AdaptiveLearningProfile.DEFAULT,
+    val slips: List<GeneratedSlip> = listOf(slip1, slip2, slip3Base),
+    val uniqueMatchCount: Int = 0,
+    val repeatedMatchCount: Int = 0
 )
 
 enum class BetStatus(val dbValue: String, val label: String) {

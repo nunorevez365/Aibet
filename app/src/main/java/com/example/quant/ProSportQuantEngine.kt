@@ -939,11 +939,11 @@ object ProSportQuantEngine {
 
         val slip1Legs = pickUniqueMatchLegs(
             analyses = healthyPool,
-            maxLegs = 3,
+            maxLegs = 2,
             selector = { m ->
                 m.markets
-                    .filter { it.trueProbability >= 0.64 && it.odd in 1.16..1.85 }
-                    .maxByOrNull { it.trueProbability + it.edge * 1.6 }
+                    .filter { it.trueProbability >= 0.66 && it.odd in 1.16..1.85 }
+                    .maxByOrNull { it.trueProbability * 1.40 + it.edge * 1.30 }
                     ?: m.bestSafeMarket
             }
         )
@@ -956,38 +956,38 @@ object ProSportQuantEngine {
         }
         val slip2Legs = pickUniqueMatchLegs(
             analyses = slip2Pool,
-            maxLegs = 3,
+            maxLegs = 2,
             selector = { m ->
                 m.markets
-                    .filter { it.odd in 1.45..2.45 }
-                    .maxByOrNull { it.edge * 1.35 + it.trueProbability * 0.28 }
+                    .filter { it.trueProbability >= 0.58 && it.odd in 1.30..2.15 }
+                    .maxByOrNull { it.trueProbability * 1.25 + it.edge * 1.40 }
                     ?: m.bestValueMarket
             }
         )
         val slip3BaseLegs = pickUniqueMatchLegs(
-            analyses = analyses,
-            maxLegs = 4,
+            analyses = healthyPool,
+            maxLegs = 3,
             selector = { m ->
                 m.markets
-                    .filter { it.odd in 1.65..3.40 }
-                    .maxByOrNull { it.evPerEuroFreebet }
-                    ?: m.bestValueMarket
+                    .filter { it.trueProbability >= 0.58 && it.odd in 1.28..2.20 }
+                    .maxByOrNull { it.trueProbability * 1.30 + it.edge * 1.25 }
+                    ?: m.bestSafeMarket
             }
         )
         val slip3FullLegs = pickUniqueMatchLegs(
             analyses = analyses,
-            maxLegs = 5,
+            maxLegs = 4,
             selector = { m ->
                 m.markets
-                    .filter { it.odd >= 1.85 }
+                    .filter { it.odd >= 1.55 }
                     .maxByOrNull { it.evPerEuroFreebet }
                     ?: m.bestValueMarket
             }
         )
 
-        val s1 = buildSlip(BetSlipType.VALUE_EV, fetchResult.sport, "Boletim 1 • Âncora Segura", "Máxima probabilidade ${fetchResult.sport.shortLabel}", slip1Legs, allocation.slip1Stake, stakeMode)
-        val s2 = buildSlip(BetSlipType.SOLID_BASE, fetchResult.sport, "Boletim 2 • Valor +EV", "Melhor edge matemático vs mercado", slip2Legs, allocation.slip2Stake, stakeMode)
-        val s3b = buildSlip(BetSlipType.ALL_IN_LEVERAGE, fetchResult.sport, "Boletim 3 • Alavancagem Base", "Combinada de alto retorno", slip3BaseLegs, allocation.slip3Stake, stakeMode, false)
+        val s1 = buildSlip(BetSlipType.VALUE_EV, fetchResult.sport, "Boletim 1 • Dupla Âncora Segura", "2 seleções de máxima probabilidade ${fetchResult.sport.shortLabel}", slip1Legs, allocation.slip1Stake, stakeMode)
+        val s2 = buildSlip(BetSlipType.SOLID_BASE, fetchResult.sport, "Boletim 2 • Dupla Valor +EV", "2 seleções com melhor edge matemático vs mercado", slip2Legs, allocation.slip2Stake, stakeMode)
+        val s3b = buildSlip(BetSlipType.ALL_IN_LEVERAGE, fetchResult.sport, "Boletim 3 • Precisão +EV (Base)", "Combinada seletiva (${slip3BaseLegs.size} jogos) de alta taxa de acerto", slip3BaseLegs, allocation.slip3Stake, stakeMode, false)
         val s3f = buildSlip(BetSlipType.ALL_IN_LEVERAGE, fetchResult.sport, "Boletim 3 • Alavancagem Máxima", "Expansão para Freebet SNR", slip3FullLegs, allocation.slip3Stake, stakeMode, true)
 
         val mcBase = runMonteCarlo(listOf(s1, s2, s3b), stakeMode, allocation.protectedCash)
